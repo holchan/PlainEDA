@@ -8,9 +8,10 @@ from unittest.mock import patch
 
 import pytest
 
+from plaineda.board import conversion_contacts as contacts
 from plaineda.board import model as m
-from plaineda.board import unit_conversion as uc
 from plaineda.board.source import data, from_data
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Cubic, Line, Path, Point
 from plaineda.core.values import EntityId, Units
@@ -49,7 +50,7 @@ def test_public_tangent_and_overlap_open_is_refused(unit: str, width: str, rever
     )
     getcontext().clear_flags()
     with pytest.raises(PlainEDAError) as caught:
-        uc.convert_board_units(authored, Units(unit, 1))
+        convert_board_units(authored, Units(unit, 1))
     assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
     assert not any(getcontext().flags.values())
 
@@ -91,18 +92,18 @@ def test_lost_redundant_direct_contact_keeps_partition(bridge: str) -> None:
                 ),
             )
         authored = replace(authored, padstacks=(recipe,), routing=m.BoardRouting(routes, vias))
-    converted = uc.convert_board_units(accepted(authored), Units("mm", 1)).board
+    converted = convert_board_units(accepted(authored), Units("mm", 1)).board
     assert converted.units == Units("mm", 1)
 
 
 def test_disconnected_same_net_islands_and_existing_short_are_allowed() -> None:
     authored = accepted(board(track(".04"), track("20.04"), track(".04", net="B")))
-    uc.convert_board_units(authored, Units("mm", 1))
+    convert_board_units(authored, Units("mm", 1))
 
 
 def test_new_cross_net_short_keeps_existing_diagnostic() -> None:
     with pytest.raises(PlainEDAError) as caught:
-        uc.convert_board_units(
+        convert_board_units(
             accepted(board(track("0", width="1"), track("1.04", width="1", net="B"))),
             Units("mm", 1),
         )
@@ -133,7 +134,7 @@ def test_nested_public_conversion_refuses_open(nested: str) -> None:
             ),
         )
     with pytest.raises(PlainEDAError, match="physical same-net partition"):
-        uc.convert_board_units(accepted(authored), Units("mm", 1), source_only=True)
+        convert_board_units(accepted(authored), Units("mm", 1), source_only=True)
 
 
 @pytest.mark.parametrize("kind", ["arc", "copper", "via"])
@@ -168,7 +169,7 @@ def test_non_line_public_contacts_fail_closed_when_opened(kind: str) -> None:
             ),
         )
     with pytest.raises(PlainEDAError, match="physical same-net partition"):
-        uc.convert_board_units(accepted(authored), Units("mm", 1))
+        convert_board_units(accepted(authored), Units("mm", 1))
 
 
 def test_void_retains_disconnected_island() -> None:
@@ -185,7 +186,7 @@ def test_void_retains_disconnected_island() -> None:
             )
         ),
     )
-    uc.convert_board_units(accepted(authored), Units("mm", 1))
+    convert_board_units(accepted(authored), Units("mm", 1))
 
 
 def test_public_cross_unit_open_with_segment_widths_is_refused() -> None:
@@ -201,8 +202,8 @@ def test_public_cross_unit_open_with_segment_widths_is_refused() -> None:
     authored = accepted(board(*routes))
     assert len(authored.routing.routes) == 2
     with pytest.raises(PlainEDAError, match="physical same-net partition"):
-        uc.convert_board_units(authored, Units("mil", 1))
-    exact = uc.convert_board_units(authored, Units("um", 2)).board
+        convert_board_units(authored, Units("mil", 1))
+    exact = convert_board_units(authored, Units("um", 2)).board
     assert len(exact.routing.routes) == 2
     assert all(route.fixed for route in exact.routing.routes)
 
@@ -221,8 +222,10 @@ def test_sparse_partition_discovery_does_not_compare_every_pair() -> None:
             )
         )
     )
-    with patch.object(uc, "_exact_track_contact", wraps=uc._exact_track_contact) as contact:
-        uc.convert_board_units(authored, Units("mil", 1))
+    with patch.object(
+        contacts, "exact_track_contact", wraps=contacts.exact_track_contact
+    ) as contact:
+        convert_board_units(authored, Units("mil", 1))
     assert contact.call_count == 0
 
 
@@ -257,7 +260,7 @@ def test_large_via_offset_cannot_hide_public_partition_open(exponent: int, axis:
     )
     assert Fraction(shifted) - Fraction(base) - Fraction(".04") == Fraction("1.04")
     with pytest.raises(PlainEDAError, match="physical same-net partition"):
-        uc.convert_board_units(authored, Units("mm", 1))
+        convert_board_units(authored, Units("mm", 1))
 
 
 def test_cubic_copper_bounds_cannot_hide_public_partition_open() -> None:
@@ -277,4 +280,4 @@ def test_cubic_copper_bounds_cannot_hide_public_partition_open() -> None:
     assert Fraction("3.58") - Fraction("1.04") / 2 == Fraction("4.08") * 3 / 4
     assert Fraction("3.6") - Fraction(1) / 2 > Fraction("4.1") * 3 / 4
     with pytest.raises(PlainEDAError, match="physical same-net partition"):
-        uc.convert_board_units(authored, Units("mm", 1))
+        convert_board_units(authored, Units("mm", 1))

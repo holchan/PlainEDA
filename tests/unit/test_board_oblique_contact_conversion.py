@@ -181,7 +181,7 @@ def test_exact_width_and_round_cap_boundaries(
     expected: bool,
     reverse: bool,
 ) -> None:
-    from plaineda.board.unit_conversion import _exact_arc_line_contact
+    from plaineda.board.conversion_contacts import exact_arc_line_contact
 
     def rotate(x: str, y: str) -> Point:
         return Point(
@@ -193,7 +193,7 @@ def test_exact_width_and_round_cap_boundaries(
     line = Line(rotate(x1, y), rotate(x2, y))
     if reverse:
         line = Line(line.end, line.start)
-    assert _exact_arc_line_contact(arc, D(width_a), line, D(width_b)) is expected
+    assert exact_arc_line_contact(arc, D(width_a), line, D(width_b)) is expected
 
 
 @pytest.mark.parametrize(
@@ -207,20 +207,20 @@ def test_exact_width_and_round_cap_boundaries(
 def test_uncertified_frames_return_unknown(end: Point, kind: str) -> None:
     from decimal import localcontext
 
-    from plaineda.board.unit_conversion import _exact_arc_line_contact
+    from plaineda.board.conversion_contacts import exact_arc_line_contact
 
     arc = Arc(point(3, 4), point(-3, -4), point(0, 0))
     with localcontext() as context:
         context.prec = 2
         context.clear_flags()
-        result = _exact_arc_line_contact(arc, D(1), Line(point(0, 0), end), D(1))
+        result = exact_arc_line_contact(arc, D(1), Line(point(0, 0), end), D(1))
         assert result is (False if kind == "finite" else None)
         assert not any(context.flags.values())
 
 
 @pytest.mark.parametrize("bad", ["zero", "unequal"])
 def test_uncertified_arc_radii_remain_unknown(bad: str) -> None:
-    from plaineda.board.unit_conversion import _exact_arc_line_contact
+    from plaineda.board.conversion_contacts import exact_arc_line_contact
 
     if bad == "zero":
         with pytest.raises(PlainEDAError) as caught:
@@ -228,7 +228,7 @@ def test_uncertified_arc_radii_remain_unknown(bad: str) -> None:
         assert caught.value.diagnostic.code == "INVALID_ARC"
         return
     arc = Arc(point(3, 4), point(-6, -8), point(0, 0))
-    assert _exact_arc_line_contact(arc, D(1), Line(point(-3, 4), point(3, 12)), D(1)) is None
+    assert exact_arc_line_contact(arc, D(1), Line(point(-3, 4), point(3, 12)), D(1)) is None
 
 
 @pytest.mark.parametrize("managed", ["dynamic", "static", "taper"])

@@ -9,8 +9,9 @@ from hashlib import sha256
 import pytest
 
 from plaineda.board import model as m
+from plaineda.board.conversion_contacts import exact_arc_rectangle_contact
 from plaineda.board.source import load, write_source
-from plaineda.board.unit_conversion import _exact_arc_rectangle_contact, convert_board_units
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Line, Path, Point
 from plaineda.core.values import EntityId, Units
@@ -82,7 +83,7 @@ def test_literal_contact_cases(case, turns, mirrored):
             for signal in context.traps:
                 context.traps[signal] = True
             context.clear_flags()
-            assert _exact_arc_rectangle_contact(arc, D(width), edges) is expected
+            assert exact_arc_rectangle_contact(arc, D(width), edges) is expected
             assert not any(context.flags.values())
 
 
@@ -90,7 +91,7 @@ def test_unequal_endpoint_radii_remain_uncertified():
     arc = Arc(point(1, 0), point(0, 2), point(0, 0))
     vertices = (point(-3, -3), point(3, -3), point(3, 3), point(-3, 3))
     edges = tuple(Line(vertices[i], vertices[(i + 1) % 4]) for i in range(4))
-    assert _exact_arc_rectangle_contact(arc, D(".2"), edges) is None
+    assert exact_arc_rectangle_contact(arc, D(".2"), edges) is None
 
 
 def hashes(root):

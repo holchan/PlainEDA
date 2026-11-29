@@ -9,6 +9,7 @@ import pytest
 
 from plaineda.board import model as m
 from plaineda.board import source, unit_conversion
+from plaineda.board.conversion_contacts import exact_arc_disk_contact
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Point
 from plaineda.core.values import EntityId, Units
@@ -98,7 +99,7 @@ def test_exact_radial_inner_outer_sector_and_endpoint_contacts(center, radius, e
         for signal in context.traps:
             context.traps[signal] = True
         context.clear_flags()
-        assert unit_conversion._exact_arc_disk_contact(arc, D(0), disk, D(0)) is expected
+        assert exact_arc_disk_contact(arc, D(0), disk, D(0)) is expected
         assert not any(context.flags.values())
 
 
@@ -106,11 +107,9 @@ def test_exact_radial_inner_outer_sector_and_endpoint_contacts(center, radius, e
 def test_major_sweeps_and_reversed_endpoints(clockwise, expected):
     arc = Arc(point(5), point(0, 5), point(0), clockwise)
     disk = Circle(point(3, -4), D(".0001"))
-    assert unit_conversion._exact_arc_disk_contact(arc, D(0), disk, D(0)) is expected
+    assert exact_arc_disk_contact(arc, D(0), disk, D(0)) is expected
     assert (
-        unit_conversion._exact_arc_disk_contact(
-            Arc(arc.end, arc.start, arc.center, not clockwise), D(0), disk, D(0)
-        )
+        exact_arc_disk_contact(Arc(arc.end, arc.start, arc.center, not clockwise), D(0), disk, D(0))
         is expected
     )
 
@@ -118,14 +117,8 @@ def test_major_sweeps_and_reversed_endpoints(clockwise, expected):
 def test_sector_membership_near_sweep_boundary_controls_radial_contact():
     arc = Arc(point(1), point(0, 1), point(0))
     radius = D("999.0005002")
-    assert (
-        unit_conversion._exact_arc_disk_contact(arc, D(0), Circle(point(1000, 1), radius), D(0))
-        is True
-    )
-    assert (
-        unit_conversion._exact_arc_disk_contact(arc, D(0), Circle(point(1000, -1), radius), D(0))
-        is False
-    )
+    assert exact_arc_disk_contact(arc, D(0), Circle(point(1000, 1), radius), D(0)) is True
+    assert exact_arc_disk_contact(arc, D(0), Circle(point(1000, -1), radius), D(0)) is False
 
 
 @pytest.mark.parametrize(
@@ -134,10 +127,7 @@ def test_sector_membership_near_sweep_boundary_controls_radial_contact():
 )
 def test_irrational_radius_is_not_rounded(y, radius, expected):
     arc = Arc(point(1, 1), point(-1, 1), point(0))
-    assert (
-        unit_conversion._exact_arc_disk_contact(arc, D(0), Circle(point(0, y), D(radius)), D(0))
-        is expected
-    )
+    assert exact_arc_disk_contact(arc, D(0), Circle(point(0, y), D(radius)), D(0)) is expected
 
 
 @pytest.mark.parametrize("kind", ["copper", "via", "component"])
@@ -197,7 +187,7 @@ def test_relocated_source_only_fixed_point_and_independent_cross_net_refusal(tmp
 
 def test_invalid_radius_contract_has_no_exact_contact_witness():
     arc = Arc(point(1), point(0, 2), point(0))
-    assert unit_conversion._exact_arc_disk_contact(arc, D(0), Circle(point(0), D(1)), D(0)) is None
+    assert exact_arc_disk_contact(arc, D(0), Circle(point(0), D(1)), D(0)) is None
 
 
 def test_enclosing_disk_and_irrational_arc_radius_convert_without_rounded_geometry(tmp_path):

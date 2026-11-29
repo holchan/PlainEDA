@@ -11,8 +11,9 @@ import pytest
 
 from plaineda.board import model as m
 from plaineda.board import source
+from plaineda.board.conversion_topology import component_contact_items
 from plaineda.board.placement import component_pin_position
-from plaineda.board.unit_conversion import _component_contact_items, convert_board_units
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import Circle, Line, Point
@@ -173,7 +174,7 @@ def test_mirrored_centered_circle_remains_outside_contact_certificate(
     placed = next(item for item in value.footprints if item.id.value == "placed")
     pin = Pin.read_all(placed.footprint.section("pins"))[0]
     assert pin.mirrored and pin.rotation == D(rotation)
-    assert _component_contact_items(value, 0) == []
+    assert component_contact_items(value, 0) == []
     getcontext().clear_flags()
     exact = convert_board_units(value, Units("um", 2), source_only=True)
     assert not any(row.quantized for row in exact.report)
@@ -184,7 +185,7 @@ def test_mirrored_centered_circle_remains_outside_contact_certificate(
     placed = next(item for item in reloaded.footprints if item.id.value == "placed")
     pin = Pin.read_all(placed.footprint.section("pins"))[0]
     assert pin.mirrored and pin.rotation == D(rotation)
-    assert _component_contact_items(reloaded, 0) == []
+    assert component_contact_items(reloaded, 0) == []
     assert not any(getcontext().flags.values())
 
 
@@ -198,7 +199,7 @@ def test_literal_shared_anchor_and_contact_open(
     pin = Pin.read_all(footprint.section("pins"))[0]
     expected = point(*POSES[pose][3])
     assert component_pin_position(value, value.placement.components[0], footprint, pin) == expected
-    assert _component_contact_items(value, 0) == [
+    assert component_contact_items(value, 0) == [
         (POSES[pose][0].value.upper(), "A", Circle(expected, D(".03")), D(0), 0)
     ]
     # Literal tangent disks/strokes separate after independent half-even rounding.
@@ -218,7 +219,7 @@ def test_owner_units_exact_and_safe_quantized_relocated_reload(
 ) -> None:
     value = public(board(tmp_path, local, owner=owner), tmp_path / "authored")
     radius = D(".0254") if owner == "remote_mil" else D(".03")
-    assert _component_contact_items(value, 0)[0][2] == Circle(point(".098", ".048"), radius)
+    assert component_contact_items(value, 0)[0][2] == Circle(point(".098", ".048"), radius)
     getcontext().clear_flags()
     exact = convert_board_units(value, Units("um", 2), source_only=True)
     assert exact.report and not any(row.quantized for row in exact.report)
@@ -234,7 +235,7 @@ def test_owner_units_exact_and_safe_quantized_relocated_reload(
     if (tmp_path / "donor").exists():
         shutil.rmtree(tmp_path / "donor")
     reloaded = source.load(tmp_path / "relocated" / path.name).value
-    assert _component_contact_items(reloaded, 0)[0][2] == Circle(
+    assert component_contact_items(reloaded, 0)[0][2] == Circle(
         point(98, 48), D("25.4") if owner == "remote_mil" else D(30)
     )
     assert reloaded.routing == exact.board.routing
@@ -249,7 +250,7 @@ def test_owner_units_exact_and_safe_quantized_relocated_reload(
     quantized = convert_board_units(safe, Units("mm", 1), source_only=True)
     assert any(row.quantized for row in quantized.report)
     target = public(quantized.board, tmp_path / "safe")
-    assert _component_contact_items(target, 0)[0][2] == Circle(point(0), D(".05"))
+    assert component_contact_items(target, 0)[0][2] == Circle(point(0), D(".05"))
     assert not any(getcontext().flags.values())
 
 
@@ -316,7 +317,7 @@ def test_local_pose_recipe_certificate(
     value = public(
         replace(value, footprints=(m.FootprintDefinition(fp.id, fp),)), tmp_path / "authored"
     )
-    contacts = _component_contact_items(value, 0)
+    contacts = component_contact_items(value, 0)
     supported = local == ("90", False) and excluded in {"offset_x", "offset_y", "rectangle"}
     assert len(contacts) == int(supported)
     if supported:
@@ -348,7 +349,7 @@ def test_nonquarter_component_has_no_contact_certificate(
     value = board(tmp_path, local)
     component = replace(value.placement.components[0], rotation=D("37.5"))
     value = public(replace(value, placement=m.BoardPlacement((component,))), tmp_path / "authored")
-    assert _component_contact_items(value, 0) == []
+    assert component_contact_items(value, 0) == []
 
 
 @pytest.mark.parametrize("local", LOCAL_POSES)

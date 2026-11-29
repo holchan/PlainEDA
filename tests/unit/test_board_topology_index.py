@@ -11,9 +11,11 @@ from unittest.mock import patch
 
 import pytest
 
+from plaineda.board import conversion_contacts as contacts
+from plaineda.board import conversion_topology as topology
 from plaineda.board import model as m
-from plaineda.board import unit_conversion as uc
 from plaineda.board.source import data, from_data
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Line, Path, Point
 from plaineda.core.values import EntityId, Units
@@ -50,8 +52,8 @@ def bounded_range(*args: int) -> range:
 def test_huge_sparse_bounds_do_not_enumerate_cells(target: Units) -> None:
     authored = board(route("A", -1000000000, -1000000000, 1000000000), route("B", -10, 20))
     assert from_data(data(authored)).routing == authored.routing
-    with patch.object(uc, "range", bounded_range, create=True):
-        converted = uc.convert_board_units(authored, target).board
+    with patch.object(topology, "range", bounded_range, create=True):
+        converted = convert_board_units(authored, target).board
     assert converted.units == target
 
 
@@ -70,17 +72,17 @@ def test_huge_two_dimensional_bounds_do_not_allocate_area() -> None:
     )
     authored = replace(authored, copper=m.BoardCopper(shapes))
     assert from_data(data(authored)).copper == authored.copper
-    with patch.object(uc, "range", bounded_range, create=True):
-        uc.convert_board_units(authored, Units("um", 1))
+    with patch.object(topology, "range", bounded_range, create=True):
+        convert_board_units(authored, Units("um", 1))
 
 
 def test_public_quantization_short_and_same_net_control() -> None:
     first = route("A", -10, 0)
     second = route("B", -10, "1.04")
     with pytest.raises(PlainEDAError) as caught:
-        uc.convert_board_units(board(first, second), Units("mm", 1))
+        convert_board_units(board(first, second), Units("mm", 1))
     assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_ROUTE_COLLISION"
-    uc.convert_board_units(board(first, replace(second, net="A")), Units("mm", 1))
+    convert_board_units(board(first, replace(second, net="A")), Units("mm", 1))
 
 
 def test_arc_cardinal_boundary_remains_a_candidate() -> None:
@@ -90,7 +92,7 @@ def test_arc_cardinal_boundary_remains_a_candidate() -> None:
     original = board(arc, route("B", -2, 7, 2))
     changed = replace(original, routing=m.BoardRouting(routes=(arc, route("B", -2, 6, 2))))
     with pytest.raises(PlainEDAError) as caught:
-        uc._verify_converted_topology(original, changed)
+        topology.verify_no_new_shorts(original, changed)
     assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_ROUTE_COLLISION"
 
 
@@ -107,9 +109,9 @@ def test_layers_and_via_span_exclude_unrelated_contacts() -> None:
             vias=(replace(via, at=point(5, 0)),),
         ),
     )
-    uc._verify_converted_topology(original, changed)
+    topology.verify_no_new_shorts(original, changed)
     other_layer = board(first, replace(route("B", 0, 0), layer="BOTTOM"))
-    uc._verify_converted_topology(other_layer, other_layer)
+    topology.verify_no_new_shorts(other_layer, other_layer)
 
 
 @pytest.mark.parametrize("offset", [-100, -5, 0, 5, 100])
@@ -128,12 +130,12 @@ def test_boundary_short_mutation_and_existing_contact_controls(offset: int, same
         ),
     )
     if same_net:
-        uc._verify_converted_topology(original, changed)
+        topology.verify_no_new_shorts(original, changed)
     else:
         with pytest.raises(PlainEDAError, match="Unit quantization caused distinct-net tracks"):
-            uc._verify_converted_topology(original, changed)
-    uc._verify_converted_topology(changed, changed)
-    uc._verify_converted_topology(original, original)
+            topology.verify_no_new_shorts(original, changed)
+    topology.verify_no_new_shorts(changed, changed)
+    topology.verify_no_new_shorts(original, original)
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -150,13 +152,13 @@ def test_candidates_match_exhaustive_closed_bbox_filter(reverse: bool) -> None:
     expected: set[frozenset[Line | Arc]] = set()
     for a, b in combinations(routes, 2):
         ga, gb = a.segments[0].geometry, b.segments[0].geometry
-        ba, bb = uc._element_bounds(ga, a.width), uc._element_bounds(gb, b.width)
+        ba, bb = contacts.element_bounds(ga, a.width), contacts.element_bounds(gb, b.width)
         if a.net != b.net and not (
             bb[1] < ba[0] or bb[0] > ba[1] or bb[3] < ba[2] or bb[2] > ba[3]
         ):
             expected.add(frozenset((ga, gb)))
-    with patch.object(uc, "_item_touches", return_value=False) as touches:
-        uc._verify_converted_topology(authored, authored)
+    with patch.object(contacts, "item_touches", return_value=False) as touches:
+        topology.verify_no_new_shorts(authored, authored)
     actual = [frozenset((call.args[0], call.args[2])) for call in touches.call_args_list]
     assert set(actual) == expected
     assert len(actual) == len(expected)
@@ -201,17 +203,17 @@ def test_copper_via_and_void_short_mutations(kind: str) -> None:
             routing=m.BoardRouting(routes=(route("B", -1, 0, 1),)),
         )
         changed = replace(original, copper=m.BoardCopper((shell,)))
-    uc._verify_converted_topology(original, original)
+    topology.verify_no_new_shorts(original, original)
     with pytest.raises(PlainEDAError, match="Unit quantization caused distinct-net tracks"):
-        uc._verify_converted_topology(original, changed)
-    uc._verify_converted_topology(changed, changed)
+        topology.verify_no_new_shorts(original, changed)
+    topology.verify_no_new_shorts(changed, changed)
 
 
 def test_route_open_mutation_is_refused_by_model() -> None:
     first = m.RouteSegment(Line(point(-10, 0), point(0, 0)))
     second = m.RouteSegment(Line(point(0, 0), point(10, 0)))
     authored = board(m.Route("A", "TOP", D(1), (first, second)))
-    converted = uc.convert_board_units(authored, Units("um", 1)).board
+    converted = convert_board_units(authored, Units("um", 1)).board
     assert converted.routing.routes[0].segments[0].geometry.end == point(0, 0)
     with pytest.raises(PlainEDAError, match="Adjacent path segments"):
         replace(

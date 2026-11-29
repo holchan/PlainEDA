@@ -9,8 +9,9 @@ from hashlib import sha256
 import pytest
 
 from plaineda.board import model as m
+from plaineda.board.conversion_topology import component_contact_items
 from plaineda.board.source import load, write_source
-from plaineda.board.unit_conversion import _component_contact_items, convert_board_units
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Line, Point
 from plaineda.core.values import EntityId, Units, decimal_from_fraction
@@ -171,7 +172,7 @@ def test_unequal_smd_declaring_units_exact_reconstruction(tmp_path, declared, ki
     path = write_source(board, tmp_path / "source/board.toml")
     board = load(path).value
     before = hashes(path.parent)
-    contact = _component_contact_items(board, 0)[0][2]
+    contact = component_contact_items(board, 0)[0][2]
     assert isinstance(contact, m.CopperShape)
     result = convert_board_units(board, Units("um", 4), source_only=True)
     assert not any(row.quantized for row in result.report)

@@ -9,8 +9,9 @@ import pytest
 
 from plaineda.board import model as m
 from plaineda.board import source
+from plaineda.board.conversion_topology import component_contact_items
 from plaineda.board.placement import component_pin_position
-from plaineda.board.unit_conversion import _component_contact_items, convert_board_units
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
@@ -182,7 +183,7 @@ def turned(x: F, y: F, turns: int) -> tuple[F, F]:
 @pytest.mark.parametrize("owner", ["inherited", "inherited_mil", "board", "remote"])
 def test_square_smd_conversion_uses_declaring_recipe_units(owner: str, tmp_path: Path) -> None:
     board = smd_board(tmp_path, owner=owner)
-    contact = _component_contact_items(board, 0)[0]
+    contact = component_contact_items(board, 0)[0]
     points = start_points(contact)
     owner_units = Units("mm", 4) if owner in {"inherited", "board"} else Units("mil", 4)
     scale = F(owner_units.millimeters) / F(board.units.millimeters)
@@ -193,7 +194,7 @@ def test_square_smd_conversion_uses_declaring_recipe_units(owner: str, tmp_path:
     result = convert_board_units(board, Units("um", 2), source_only=True)
     converted = result.board
     assert not any(row.quantized for row in result.report)
-    converted_contact = _component_contact_items(converted, 0)[0]
+    converted_contact = component_contact_items(converted, 0)[0]
     assert {
         (F(value.x) * F(converted.units.millimeters), F(value.y) * F(converted.units.millimeters))
         for value in start_points(converted_contact)
@@ -220,7 +221,7 @@ def test_square_smd_exact_quarter_turn_pose(
         pin_position=local_position,
         pad_offset=offset,
     )
-    contact = _component_contact_items(board, 0)[0]
+    contact = component_contact_items(board, 0)[0]
     component = board.placement.components[0]
     footprint_value = board.footprints[0].footprint
     package_pin = Pin.read_all(footprint_value.section("pins"))[0]
@@ -250,7 +251,7 @@ def test_centered_square_arbitrary_angle_rotation_is_not_certified(
     local_rotation: str, component_rotation: int | str, tmp_path: Path
 ) -> None:
     board = smd_board(tmp_path, local_rotation=local_rotation, rotation=component_rotation)
-    assert _component_contact_items(board, 0) == []
+    assert component_contact_items(board, 0) == []
 
 
 def test_plain_smd_square_with_drill_is_not_certified(tmp_path: Path) -> None:
@@ -268,7 +269,7 @@ def test_plain_smd_square_with_drill_is_not_certified(tmp_path: Path) -> None:
         padstacks=(replacement,),
         placement=m.BoardPlacement((component,)),
     )
-    assert _component_contact_items(candidate, 0) == []
+    assert component_contact_items(candidate, 0) == []
 
 
 def test_square_replacement_recipe_owner_conflict_still_refuses(tmp_path: Path) -> None:
@@ -286,7 +287,7 @@ def test_square_replacement_recipe_owner_conflict_still_refuses(tmp_path: Path) 
         tmp_path / "conflict",
     )
     with pytest.raises(PlainEDAError, match="conflicting declared recipe owners or units"):
-        _component_contact_items(conflict, 0)
+        component_contact_items(conflict, 0)
 
 
 def via_square_board(root: Path) -> m.Board:
@@ -443,6 +444,6 @@ def test_uncertified_pin_keeps_the_square_contact_structural_slot(tmp_path: Path
         ),
         tmp_path / "source",
     )
-    assert _component_contact_items(board, 0)[0][4] == 1
+    assert component_contact_items(board, 0)[0][4] == 1
     converted = convert_board_units(board, Units("um", 2), source_only=True).board
-    assert _component_contact_items(converted, 0)[0][4] == 1
+    assert component_contact_items(converted, 0)[0][4] == 1

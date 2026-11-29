@@ -108,13 +108,13 @@ class BoardUnitConversionTopologyContracts(unittest.TestCase):
         self.assert_conversion_rejects_new_inter_net_contact(original)
 
     def test_oracle_line_arc_secant_intersection(self) -> None:
-        from plaineda.board.unit_conversion import _line_touches_arc
+        from plaineda.board.conversion_contacts import _line_touches_arc
         chord = Line(_point("-2", "0.6"), _point("2", "0.6"))
         upper = Arc(_point("1", "0"), _point("-1", "0"), _point("0", "0"))
         self.assertTrue(_line_touches_arc(chord, D("0.01"), upper, D("0.01")))
 
     def test_oracle_arc_arc_secant_intersection(self) -> None:
-        from plaineda.board.unit_conversion import _arc_touches_arc
+        from plaineda.board.conversion_contacts import _arc_touches_arc
         a = Arc(_point("1", "0"), _point("-1", "0"), _point("0", "0"))
         b = Arc(_point("2", "0"), _point("0", "0"), _point("1", "0"))
         self.assertTrue(_arc_touches_arc(a, D("0.01"), b, D("0.01")))

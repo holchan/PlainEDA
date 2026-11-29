@@ -11,7 +11,8 @@ import pytest
 
 from plaineda.board import model as m
 from plaineda.board import source
-from plaineda.board.unit_conversion import _exact_arc_line_contact, convert_board_units
+from plaineda.board.conversion_contacts import exact_arc_line_contact
+from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Line, Point
 from plaineda.core.values import EntityId, Units
@@ -111,7 +112,7 @@ def test_literal_axis_line_distances(
                 for sweep in (arc, Arc(arc.end, arc.start, arc.center, not arc.clockwise)):
                     for segment in (line, Line(line.end, line.start)):
                         assert (
-                            _exact_arc_line_contact(sweep, arc_width, segment, line_width)
+                            exact_arc_line_contact(sweep, arc_width, segment, line_width)
                             is expected
                         )
             assert not any(context.flags.values())
