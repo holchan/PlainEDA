@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn
 
+from plaineda.analysis.contacts import resolve_contacts
 from plaineda.analysis.model import BoardContact
 from plaineda.application import CapturedProject, capture_project
 from plaineda.core.composition import lookup
@@ -67,7 +68,6 @@ def contacts(
     occurrence: tuple[str, ...],
 ) -> tuple[BoardContact, BoardContact]:
     # Reuse the physical contact and polarity checks after logical resolution.
-    from plaineda.analysis.application import resolve_contacts
     from plaineda.board.validation import pin_selector_map
 
     schematic = captured.schematic

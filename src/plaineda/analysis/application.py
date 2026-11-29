@@ -39,6 +39,7 @@ from plaineda.analysis.source import SCHEMA as SCHEMA
 from plaineda.analysis.source import fail as _fail
 from plaineda.analysis.source import fields as _fields
 from plaineda.analysis.source import location as _location
+from plaineda.analysis.source import readiness_issue
 from plaineda.analysis.source import required as _required
 from plaineda.analysis.source import text as _text
 from plaineda.application import (
@@ -1159,7 +1160,7 @@ def _inspection(study: Study) -> Table:
     issues: list[Table] = []
 
     def issue(code: str, field: str, message: str, remedy: str) -> None:
-        issues.append(dc.readiness_issue(study.path, code, field, message, remedy))
+        issues.append(readiness_issue(study.path, code, field, message, remedy))
 
     issue(
         "NATIVE_EXECUTION_UNQUALIFIED",
