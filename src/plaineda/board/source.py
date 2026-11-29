@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import cast
 
 from plaineda.board import model as m
-from plaineda.board._codec import decode, encode, sort_rows
+from plaineda.board._codec import decode, encode, physical_route, sort_rows
 from plaineda.board.capabilities import Feature
 from plaineda.core.constraints import cset_from_document
 from plaineda.core.diagnostics import PlainEDAError
@@ -54,7 +54,7 @@ def section_data(name: str, value: object) -> Table:
     return _section_encoded(value).with_field("schema", section_schema(name))
 
 
-def _section_encoded(value: object) -> Table:
+def _section_encoded(value: object, *, authored_routing: bool = False) -> Table:
     if isinstance(value, m.BoardTechnology):
         value = replace(
             value,
@@ -69,11 +69,12 @@ def _section_encoded(value: object) -> Table:
                 if stack != m.Stackup("PRIMARY", ("TOP", "BOTTOM"))
             ),
         )
-    if isinstance(value, m.BoardRouting):
+    if isinstance(value, m.BoardRouting) and not authored_routing:
         from plaineda.board.routing import normalize
 
+        routes = tuple(physical_route(route) for route in value.routes)
         value = replace(
-            value, routes=normalize(value.routes, barriers=frozenset(via.at for via in value.vias))
+            value, routes=normalize(routes, barriers=frozenset(via.at for via in value.vias))
         )
     document = table(encode(value))
     if isinstance(value, m.BoardConstraints) and value.csets:
@@ -634,8 +635,14 @@ def data(board: m.Board) -> Table:
     return table(canonical_value(Table(tuple(sorted(fields_)))))
 
 
-def write_source(board: m.Board, path: Path, *, final_manifest: Path | None = None) -> Path:
-    """Write physical package bytes with Refs relative to the final manifest location."""
+def write_source(
+    board: m.Board,
+    path: Path,
+    *,
+    final_manifest: Path | None = None,
+    authored_routing: bool = False,
+) -> Path:
+    """Write a package, optionally retaining authored route defaults and width assignments."""
     board = _canonical_csets(_padstack_names(board))
     if any(
         binding.scope == "padstacks"
@@ -666,6 +673,8 @@ def write_source(board: m.Board, path: Path, *, final_manifest: Path | None = No
             continue
         if not selected.entries:
             continue
+        if authored_routing and name == "routing":
+            selected = _section_encoded(board.routing, authored_routing=True)
         child = package.child(name + ".toml")
         _write(child, table(canonical_value(selected)).with_field("schema", section_schema(name)))
         relationship = Table((("file", child.relative_to(path.parent).as_posix()),))

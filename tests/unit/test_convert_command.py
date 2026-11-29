@@ -24,7 +24,7 @@ from plaineda.board.source import write_source
 from plaineda.cli import main
 from plaineda.commands import convert as convert_command
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import load, table
+from plaineda.core.document import dumps, load, sequence, table
 from plaineda.core.geometry import Circle, Point
 from plaineda.core.resolution import Resolver
 from plaineda.core.transactions import content_digest
@@ -32,6 +32,16 @@ from plaineda.core.values import EntityId, Units
 from plaineda.core.workspace import initialize_workspace
 from plaineda.footprint.package import read as read_footprint
 from plaineda.native.allegro.observation import Observation
+from tests.board_width_support import (
+    QUERY,
+    width_ownership_route,
+)
+from tests.board_width_support import (
+    invoke as width_reading,
+)
+from tests.board_width_support import (
+    write as write_width_board,
+)
 from tests.support import temporary_directory
 
 
@@ -118,6 +128,193 @@ class ConvertCommandTests(unittest.TestCase):
             encoding="utf-8",
         )
         return package, shared
+
+    def test_board_conversion_preserves_equal_override_and_inherited_default_ownership(self):
+        for relationship in ("inline", "file"):
+            for in_place in (False, True):
+                for fixed in (False, True):
+                    with (
+                        self.subTest(relationship=relationship, in_place=in_place, fixed=fixed),
+                        temporary_directory() as root,
+                    ):
+                        workspace = self.workspace(root)
+                        package = root / "source"
+                        package.mkdir()
+                        path = write_width_board(
+                            package, width_ownership_route(fixed=fixed), relationship
+                        )
+                        path.write_text(path.read_text().replace("accuracy = 4", "accuracy = 2"))
+                        before = content_digest(package)
+                        destination = package if in_place else root / "converted"
+                        options = [] if in_place else ["--output", str(destination)]
+                        code, output = self.invoke(
+                            [
+                                "convert",
+                                str(path),
+                                "--accuracy",
+                                "3",
+                                *options,
+                                "--workspace",
+                                str(workspace.root),
+                                "--json",
+                            ]
+                        )
+                        self.assertEqual(code, 0, output)
+                        self.assertTrue(Path(json.loads(output)["report"]).is_file())
+                        if not in_place:
+                            self.assertEqual(content_digest(package), before)
+                        converted = destination / "board.toml"
+                        self.assertEqual(load_board(converted).value.units, Units("mm", 3))
+                        declaration = table(load(converted).require("routing"))
+                        routing_path = destination / str(declaration.require("file"))
+                        routing = load(routing_path)
+                        rows = sequence(routing.require("routes"))
+                        self.assertEqual(len(rows), 1)
+                        route = table(rows[0])
+                        segments = tuple(map(table, sequence(route.require("segments"))))
+                        self.assertEqual(len(segments), 2)
+                        self.assertEqual(segments[0].get("width"), Decimal("0.2"))
+                        self.assertIsNone(segments[1].get("width"))
+                        routing_path.write_text(
+                            dumps(
+                                routing.with_field(
+                                    "routes", (route.with_field("width", Decimal("0.3")),)
+                                )
+                            )
+                        )
+                        physical = load_board(converted).value.routing.routes[0]
+                        self.assertEqual(
+                            [
+                                segment.width if segment.width is not None else physical.width
+                                for segment in physical.segments
+                            ],
+                            [Decimal("0.2"), Decimal("0.3")],
+                        )
+                        for index, expected in ((0, 0.2), (1, 0.3)):
+                            status, reading = width_reading(
+                                converted, QUERY.replace("index=0", f"index={index}")
+                            )
+                            self.assertEqual(status, 0, reading)
+                            self.assertEqual(reading["value"], expected)
+                            field = "routes[index=0]."
+                            field += "segments[index=0].width" if index == 0 else "width"
+                            self.assertEqual(reading["origins"][0]["field"], field)
+                            self.assertEqual(Path(reading["origins"][0]["source"]), routing_path)
+
+    def test_board_conversion_keeps_independent_route_defaults_and_ordered_segments(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            package = root / "source"
+            package.mkdir()
+            first = width_ownership_route(fixed=False)
+            second = width_ownership_route(fixed=False, default="0.3", override="0.3")
+            second = second.replace("start=[0,0]", "start=[2,0]")
+            second = second.replace("to=[2,0]", "to=[4,0]").replace("to=[1,0]", "to=[3,0]")
+            path = write_width_board(package, first + second)
+            path.write_text(path.read_text().replace("accuracy = 4", "accuracy = 2"))
+            code, output = self.invoke(
+                [
+                    "convert",
+                    str(path),
+                    "--accuracy",
+                    "3",
+                    "--workspace",
+                    str(workspace.root),
+                    "--json",
+                ]
+            )
+            self.assertEqual(code, 0, output)
+            declaration = table(load(path).require("routing"))
+            routing_path = package / str(declaration.require("file"))
+            routing = load(routing_path)
+            rows = tuple(map(table, sequence(routing.require("routes"))))
+            self.assertEqual(len(rows), 2)
+            edited = []
+            for row in rows:
+                original = row.require("width")
+                segments = tuple(map(table, sequence(row.require("segments"))))
+                self.assertEqual(len(segments), 2)
+                self.assertEqual(segments[0].require("width"), original)
+                self.assertIsNone(segments[1].get("width"))
+                if original == Decimal("0.2"):
+                    self.assertEqual(row.require("start"), (0, 0))
+                    self.assertEqual(segments[0].require("to"), (1, 0))
+                    self.assertEqual(segments[1].require("to"), (2, 0))
+                    edited.append(row.with_field("width", Decimal("0.4")))
+                else:
+                    self.assertEqual(original, Decimal("0.3"))
+                    self.assertEqual(row.require("start"), (2, 0))
+                    self.assertEqual(segments[0].require("to"), (3, 0))
+                    self.assertEqual(segments[1].require("to"), (4, 0))
+                    edited.append(row.with_field("width", Decimal("0.5")))
+            routing_path.write_text(dumps(routing.with_field("routes", tuple(edited))))
+            routes = load_board(path).value.routing.routes
+            widths = {
+                segment.geometry.start.x: segment.width
+                if segment.width is not None
+                else route.width
+                for route in routes
+                for segment in route.segments
+            }
+            self.assertEqual(
+                widths,
+                {
+                    0: Decimal("0.2"),
+                    1: Decimal("0.4"),
+                    2: Decimal("0.3"),
+                    3: Decimal("0.5"),
+                },
+            )
+
+    def test_board_rounded_override_keeps_assignment_and_routing_source_fixed_point(self):
+        for relationship in ("inline", "file"):
+            for fixed in (False, True):
+                with (
+                    self.subTest(relationship=relationship, fixed=fixed),
+                    temporary_directory() as root,
+                ):
+                    workspace = self.workspace(root)
+                    package = root / "source"
+                    package.mkdir()
+                    path = write_width_board(
+                        package,
+                        width_ownership_route(fixed=fixed, override="0.204", default="0.200"),
+                        relationship,
+                    )
+                    path.write_text(path.read_text().replace("accuracy = 4", "accuracy = 3"))
+                    args = [
+                        "convert",
+                        str(path),
+                        "--accuracy",
+                        "2",
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ]
+                    code, output = self.invoke(args)
+                    self.assertEqual(code, 0, output)
+                    report = table(load(Path(json.loads(output)["report"])).require("report"))
+                    widths = [
+                        table(row)
+                        for row in sequence(report.require("conversions"))
+                        if table(row).get("field") == "segments[0].width"
+                    ]
+                    self.assertEqual(len(widths), 1)
+                    self.assertEqual(widths[0].get("observed"), Decimal("0.204"))
+                    self.assertEqual(widths[0].get("emitted"), Decimal("0.20"))
+                    self.assertTrue(widths[0].get("quantized"))
+                    declaration = table(load(path).require("routing"))
+                    routing_path = package / str(declaration.require("file"))
+                    before = routing_path.read_bytes()
+                    route = load_board(path).value.routing.routes[0]
+                    self.assertEqual(route.width, Decimal("0.20"))
+                    self.assertEqual(route.segments[0].width, Decimal("0.20"))
+                    self.assertIsNone(route.segments[1].width)
+                    code, output = self.invoke(args)
+                    self.assertEqual(code, 0, output)
+                    self.assertEqual(routing_path.read_bytes(), before)
+                    report = table(load(Path(json.loads(output)["report"])).require("report"))
+                    self.assertEqual(report.require("quantized_fields"), 0)
 
     def test_board_shared_ref_follows_original_after_copy_and_in_place_conversion(self):
         for in_place in (False, True):

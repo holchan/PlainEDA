@@ -1,63 +1,40 @@
 """Effective widths preserve sparse semantics and only identify exact authored owners."""
 
-import io
-import json
 import unittest
-from contextlib import redirect_stdout
 from decimal import Decimal
 from pathlib import Path
 
 from plaineda.application import Context, registry
-from plaineda.cli import main
+from plaineda.board.comparison import compare
+from plaineda.board.source import load as load_board
 from plaineda.core.composition import field_path
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import digest
 from plaineda.core.resolution import EMPTY_RESOLVER
+from tests.board_width_support import QUERY, invoke, route, width_ownership_route, write
 from tests.support import temporary_directory
-
-HEADER = """schema = "plaineda/board/1"
-id = "width-reading"
-name = "Width reading"
-units = "mm"
-accuracy = 4
-[logical]
-schema = "plaineda/board-logical/1"
-nets = [{name = "N"}, {name = "M"}]
-"""
-ROUTING = 'schema = "plaineda/board-routing/1"\n'
-QUERY = "routing.routes[net=N].segments[index=0].width"
-
-
-def route(net="N", start="[0,0]", end="[2,0]", extra="fixed=true", width=""):
-    return f'''[[routes]]
-net="{net}"
-layer="TOP"
-start={start}
-width=0.2
-{extra}
-segments=[{{kind="line",to={end}{width}}}]
-'''
-
-
-def write(root, body, relationship="inline"):
-    path = root / "board.toml"
-    if relationship == "inline":
-        body = body.replace("[[routes]]", "[[routing.routes]]")
-        path.write_text(HEADER + "[routing]\n" + ROUTING + body, encoding="utf-8")
-    else:
-        (root / "routes.toml").write_text(ROUTING + body, encoding="utf-8")
-        path.write_text(HEADER + f'[routing]\n{relationship}="routes.toml"\n', encoding="utf-8")
-    return path
-
-
-def invoke(path, field=QUERY, machine=True):
-    with redirect_stdout(io.StringIO()) as output:
-        status = main(["why", str(path), field, *(["--json"] if machine else [])])
-    text = output.getvalue()
-    return status, json.loads(text) if machine else text
 
 
 class BoardWidthReadingTests(unittest.TestCase):
+    def test_equal_and_inherited_collinear_widths_follow_their_owners_after_edit(self):
+        for fixed in (False, True):
+            for relationship in ("inline", "file", "ref"):
+                with (
+                    self.subTest(fixed=fixed, relationship=relationship),
+                    temporary_directory() as root,
+                ):
+                    path = write(root, width_ownership_route(fixed=fixed), relationship)
+                    source = path if relationship == "inline" else root / "routes.toml"
+                    source.write_text(source.read_text().replace("width=0.20\n", "width=0.30\n"))
+                    for index, expected in ((0, 0.2), (1, 0.3)):
+                        status, result = invoke(path, QUERY.replace("index=0", f"index={index}"))
+                        self.assertEqual(status, 0, result)
+                        self.assertEqual(result["value"], expected)
+                        prefix = "routing." if relationship == "inline" else ""
+                        field = prefix + "routes[index=0]."
+                        field += "segments[index=0].width" if index == 0 else "width"
+                        self.assertEqual(result["origins"][0]["field"], field)
+
     def test_arc_uses_board_unit_and_its_explicit_equal_override(self):
         body = """[[routes]]
 net="N"
@@ -110,12 +87,14 @@ segments=[
     def test_equal_override_changes_owner_and_input_only_then_controls_next_edit(self):
         with temporary_directory() as root:
             path = write(root, route())
+            before_board = load_board(path).value
             before = registry().load(path, Context(EMPTY_RESOLVER))
             self.assertEqual(
                 invoke(path)[1]["origins"][0]["field"], "routing.routes[index=0].width"
             )
             write(root, route(width=",width=0.2"))
             after = registry().load(path, Context(EMPTY_RESOLVER))
+            self.assertEqual(compare(before_board, load_board(path).value), ())
             self.assertEqual(after.document, before.document)
             self.assertEqual(digest(after.semantic), digest(before.semantic))
             self.assertNotEqual(after.snapshot.digest, before.snapshot.digest)
@@ -167,6 +146,15 @@ segments=[
                         all(row.category == "default/derived" for row in reading.origins)
                     )
                     self.assertTrue(all(not row.source for row in reading.origins))
+
+    def test_physically_equal_rows_with_different_width_owners_remain_ambiguous(self):
+        with temporary_directory() as root:
+            path = write(root, route() + route(width=",width=0.2"))
+            status, result = invoke(path, "routing.routes[index=0].segments[index=0].width")
+            self.assertEqual(status, 0, result)
+            self.assertEqual(result["value"], 0.2)
+            self.assertEqual(result["origins"][0]["category"], "default/derived")
+            self.assertNotIn("source", result["origins"][0])
 
     def test_duplicate_exact_rows_remain_derived_and_natural_selector_remains_ambiguous(self):
         with temporary_directory() as root:
