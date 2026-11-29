@@ -368,6 +368,68 @@ class BoardUnitConversionTests(unittest.TestCase):
         )
         self.assertTrue(any(row.quantized for row in converted.report))
 
+    def test_mm2_to_mm1_checks_oblique_arc_void_clearance_after_rounding(self) -> None:
+        start = Point(Decimal(9), Decimal(8))
+        end = Point(Decimal(6), Decimal(11))
+        hole = GeometryPath(
+            (Arc(start, end, Point(Decimal(6), Decimal(8))), Line(end, start)),
+            closed=True,
+        )
+        for radius in ("13.04", "13.06"):
+            shape = m.CopperShape(
+                "TOP_NET",
+                "TOP",
+                Circle(Point(Decimal(0), Decimal(0)), Decimal(radius)),
+                voids=(hole,),
+            )
+            authored = replace(
+                self.board(width="0.2", accuracy=2),
+                units=Units("mm", 2),
+                logical=m.BoardLogical(nets=(m.Net("TOP_NET"),)),
+                copper=m.BoardCopper(shapes=(shape,)),
+            )
+            self.assertFalse(authored.routing.routes)
+            self.assertFalse(authored.routing.vias)
+            for source_only in (False, True):
+                with self.subTest(radius=radius, source_only=source_only):
+                    if radius == "13.04":
+                        with self.assertRaises(PlainEDAError) as caught:
+                            convert_board_units(authored, Units("mm", 1), source_only=source_only)
+                        self.assertEqual(
+                            caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID"
+                        )
+                        self.assertEqual(
+                            caught.exception.diagnostic.location,
+                            "copper.shapes[index=0,net=TOP_NET].voids[0]",
+                        )
+                    else:
+                        converted = convert_board_units(
+                            authored, Units("mm", 1), source_only=source_only
+                        )
+                        self.assertEqual(converted.board.units, Units("mm", 1))
+                        target_shape = converted.board.copper.shapes[0]
+                        self.assertEqual(
+                            target_shape.boundary,
+                            Circle(Point(Decimal(0), Decimal(0)), Decimal("13.1")),
+                        )
+                        self.assertEqual(target_shape.voids, (hole,))
+                        rows = [
+                            row
+                            for row in converted.report
+                            if row.owner == "copper.shapes[index=0,net=TOP_NET]"
+                            and row.field == "boundary.radius"
+                        ]
+                        self.assertEqual(len(rows), 1)
+                        row = rows[0]
+                        self.assertEqual(row.observed, Decimal("13.06"))
+                        self.assertEqual(row.emitted, Decimal("13.1"))
+                        self.assertEqual(row.observed_units, Units("mm", 2))
+                        self.assertEqual(row.emitted_units, Units("mm", 1))
+                        self.assertEqual(row.difference_mm, Decimal("0.04"))
+                        self.assertTrue(row.quantized)
+                        self.assertEqual(row.quantization_rounding, "ROUND_HALF_EVEN")
+                    self.assertEqual(authored.copper.shapes, (shape,))
+
     def test_mil3_to_mil2_quantizes_negative_route_coordinates_and_reports_loss(self) -> None:
         first = Point(Decimal("-1.115"), Decimal("-1.125"))
         second = Point(Decimal("-3.375"), Decimal("-4.25"))

@@ -408,12 +408,12 @@ def _circle_circle_intersections(
     radicand = h_squared / distance_squared
     candidates: tuple[_Vector, _Vector] = (
         (
-            _radical(base_x - dy, 1, radicand),
-            _radical(base_y + dx, 1, radicand),
+            _radical(base_x, -dy, radicand),
+            _radical(base_y, dx, radicand),
         ),
         (
-            _radical(base_x + dy, -1, radicand),
-            _radical(base_y - dx, -1, radicand),
+            _radical(base_x, dy, radicand),
+            _radical(base_y, -dx, radicand),
         ),
     )
     return candidates[:1] if h_squared == 0 else candidates
@@ -532,11 +532,12 @@ def strictly_contains(parent: Circle | Path, hole: Circle | Path) -> bool:
             return False
         if not isinstance(parent, Path):
             return False
-        segments = tuple(
-            segment for segment in parent.segments if isinstance(segment, (Line, Arc))
-        )
-        return len(segments) == len(parent.segments) and not any(
-            _intersects(segment, hole) for segment in segments
+        segments = tuple(segment for segment in parent.segments if isinstance(segment, (Line, Arc)))
+        # Disjoint boundaries can also mean the circle surrounds the parent.
+        return (
+            len(segments) == len(parent.segments)
+            and not contains(parent.segments[0].start, hole)
+            and not any(_intersects(segment, hole) for segment in segments)
         )
     if isinstance(parent, Circle):
         if not _strictly_inside(hole.segments[0].start, parent):
