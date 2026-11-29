@@ -1162,6 +1162,42 @@ class ExecutionStateTests(unittest.TestCase):
             self.assertTrue(plan["required_before_close"]["L0"], category)
             self.assertTrue(plan["additional_release_gates"], category)
 
+    def test_external_queue_read_uses_selected_product_files_and_unit_order(self):
+        with temporary_directory() as root:
+            state = runnable_state_fixture(root)
+            product = root / "other checkout"
+            catalog = product / "tools/catalog/implementation.toml"
+            catalog.parent.mkdir(parents=True)
+            catalog.write_text(
+                "[execution.allegro]\nnative_regression_units = ['in', 'mm']\n",
+                encoding="utf-8",
+            )
+            source = product / "src/length.py"
+            source.parent.mkdir()
+            source.write_bytes(b"length = 1\n")
+            authority = state["authority"]
+            revision = execution_state.revision_fingerprints(
+                product, authority["product_spec_sha256"], authority["operations_spec_sha256"]
+            )
+            state["checkpoint"].update(revision_id=revision["revision"], fingerprints=revision)
+            path = root / "state.json"
+            path.write_text(json.dumps(state), encoding="utf-8")
+            saved = path.read_bytes()
+
+            def report():
+                return execution_state._load_and_validate_state(
+                    path, verify_evidence_hashes=True, product_root=product
+                )[1]
+
+            current = report()
+            self.assertEqual((current["queue"], current["checkpoint"]), ("VALID", "CURRENT"))
+            plan = impact_plan("units-accuracy", product_root=product)
+            self.assertEqual(plan["native_regression_units"], ["in", "mm"])
+            source.write_bytes(b"length = 2\n")
+            stale = report()
+            self.assertEqual((stale["queue"], stale["checkpoint"]), ("VALID", "STALE"))
+            self.assertEqual(path.read_bytes(), saved)
+
     def test_checkpoint_is_invalidated_by_revision_change(self):
         checkpoint = {"revision_id": "revision-a"}
         self.assertEqual(checkpoint_status(checkpoint, "revision-a"), "CURRENT")

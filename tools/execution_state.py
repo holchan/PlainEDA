@@ -270,10 +270,12 @@ def environment_fingerprint() -> tuple[dict[str, str], str]:
 
 def revision_fingerprints(root: Path, product_spec: str, operations_spec: str) -> dict[str, Any]:
     """Fingerprint code, tests, operational tools, docs, specs, and environment."""
+    if not root.is_dir():
+        raise NotADirectoryError(f"Product root is not a directory: {root}")
     values = {
-        "source": fingerprint((root / "src", root / "plaineda.py")),
-        "tests": fingerprint((root / "tests",)),
-        "harness": fingerprint((root / "tools", root / "pyproject.toml")),
+        "source": fingerprint((root / "src", root / "plaineda.py"), root=root),
+        "tests": fingerprint((root / "tests",), root=root),
+        "harness": fingerprint((root / "tools", root / "pyproject.toml"), root=root),
         "documentation": fingerprint(
             (
                 root / "README.adoc",
@@ -281,7 +283,8 @@ def revision_fingerprints(root: Path, product_spec: str, operations_spec: str) -
                 root / "docs/modules/ROOT/nav.adoc",
                 root / "docs/modules/ROOT/pages",
                 root / "docs/modules/ROOT/examples",
-            )
+            ),
+            root=root,
         ),
         "product_spec": product_spec,
         "operations_spec": operations_spec,
@@ -552,11 +555,15 @@ def next_ready_task(tasks: list[dict[str, Any]]) -> dict[str, Any] | None:
     return None
 
 
-def impact_plan(impact: str, *, release_candidate: bool = False) -> dict[str, Any]:
+def impact_plan(
+    impact: str, *, release_candidate: bool = False, product_root: Path | None = None
+) -> dict[str, Any]:
     if impact not in IMPACT_GATES:
         raise ValueError(f"Unknown impact category {impact!r}; select a known category explicitly.")
     gates = IMPACT_GATES[impact]
-    native_regression_units = _native_regression_units() if impact == "units-accuracy" else []
+    native_regression_units = (
+        _native_regression_units(product_root or ROOT) if impact == "units-accuracy" else []
+    )
     return {
         "impact": impact,
         "required_before_close": {level: list(gates[level]) for level in ("L0", "L1", "L2")},
@@ -566,10 +573,10 @@ def impact_plan(impact: str, *, release_candidate: bool = False) -> dict[str, An
     }
 
 
-def _native_regression_units() -> list[str]:
+def _native_regression_units(product_root: Path) -> list[str]:
     """Select the characterized Allegro unit profiles declared by the implementation catalog."""
     catalog = tomllib.loads(
-        (ROOT / "tools/catalog/implementation.toml").read_text(encoding="utf-8")
+        (product_root / "tools/catalog/implementation.toml").read_text(encoding="utf-8")
     )
     raw = catalog.get("execution", {}).get("allegro", {}).get("native_regression_units")
     if (
@@ -1795,7 +1802,12 @@ def _make_acceptance_event(
 
 
 def _validate_acceptance_decisions(
-    state: dict[str, Any], *, index: dict[str, Any], current_revision: str, current_head: str
+    state: dict[str, Any],
+    *,
+    index: dict[str, Any],
+    current_revision: str,
+    current_head: str,
+    product_root: Path,
 ) -> list[str]:
     errors: list[str] = []
     decisions = state.get("acceptance_decisions", [])
@@ -1969,7 +1981,11 @@ def _validate_acceptance_decisions(
             r"[0-9a-f]{64}", str(event.get("state_sha256_before", ""))
         ):
             errors.append(f"Prior state fingerprint is missing for {criterion_id}.")
-    errors.extend(_validate_acceptance_applicability_reviews(state, current_head=current_head))
+    errors.extend(
+        _validate_acceptance_applicability_reviews(
+            state, current_head=current_head, product_root=product_root
+        )
+    )
     snapshot = state.get("acceptance_snapshot")
     if not isinstance(snapshot, dict):
         errors.append("Acceptance summary snapshot is missing or malformed.")
@@ -1980,7 +1996,7 @@ def _validate_acceptance_decisions(
         snapshot_qualified = acceptance_qualified_count(
             decisions,
             str(snapshot_head),
-            ROOT,
+            product_root,
             applicability_reviews=state.get("acceptance_applicability_reviews", []),
         )
         if snapshot.get("current_revision_qualified") != snapshot_qualified:
@@ -1991,7 +2007,7 @@ def _validate_acceptance_decisions(
 
 
 def _validate_acceptance_applicability_reviews(
-    state: dict[str, Any], *, current_head: str
+    state: dict[str, Any], *, current_head: str, product_root: Path
 ) -> list[str]:
     """Validate the append-only applicability chain and its source objects."""
     errors: list[str] = []
@@ -2067,7 +2083,7 @@ def _validate_acceptance_applicability_reviews(
             )
             continue
         base_head = str(accepted_revision.get("head", ""))
-        if not _product_commit_is_ancestor(base_head, str(review_revision["head"]), ROOT):
+        if not _product_commit_is_ancestor(base_head, str(review_revision["head"]), product_root):
             errors.append(f"Applicability review Product history is divergent: {review_id}.")
             continue
         prior_for_decision = latest_by_decision.get(decision_id)
@@ -2076,7 +2092,9 @@ def _validate_acceptance_applicability_reviews(
             errors.append(f"Applicability review does not name the previous review: {review_id}.")
         if prior_for_decision is not None:
             prior_head = str(prior_for_decision.get("product_revision", {}).get("head", ""))
-            if not _product_commit_is_ancestor(prior_head, str(review_revision["head"]), ROOT):
+            if not _product_commit_is_ancestor(
+                prior_head, str(review_revision["head"]), product_root
+            ):
                 errors.append(f"Applicability review sequence diverges for {decision_id}.")
         latest_by_decision[decision_id] = event
 
@@ -2111,7 +2129,7 @@ def _validate_acceptance_applicability_reviews(
             continue
         try:
             actual_diff, actual_changes = _product_diff_snapshot(
-                base_head, str(review_revision["head"]), ROOT
+                base_head, str(review_revision["head"]), product_root
             )
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:
             errors.append(f"Applicability review diff cannot be reconstructed: {exc}")
@@ -2216,7 +2234,7 @@ def _validate_acceptance_applicability_reviews(
                     ):
                         path = dependency_record["path"]
                         dependency_hash_pairs.extend(((base_head, path), (review_head, path)))
-        dependency_hashes = _product_blob_sha256_many(dependency_hash_pairs, ROOT)
+        dependency_hashes = _product_blob_sha256_many(dependency_hash_pairs, product_root)
         dependency_paths: set[str] = set()
         for dependency in dependency_rows:
             if not isinstance(dependency, dict):
@@ -3142,7 +3160,7 @@ def resolve_state_path(
 
 
 def _state_report(
-    state: dict[str, Any], *, verify_evidence_hashes: bool
+    state: dict[str, Any], *, verify_evidence_hashes: bool, product_root: Path
 ) -> tuple[list[str], str | None]:
     """Validate queue and authority state without changing the source document."""
     errors: list[str] = []
@@ -3242,14 +3260,16 @@ def _state_report(
 
     try:
         current = revision_fingerprints(
-            ROOT, str(authority["product_spec_sha256"]), str(authority["operations_spec_sha256"])
+            product_root,
+            str(authority["product_spec_sha256"]),
+            str(authority["operations_spec_sha256"]),
         )
     except (OSError, ValueError, KeyError, TypeError) as exc:
         errors.append(f"Current implementation revision cannot be fingerprinted: {exc}")
         return errors, None
     if state.get("acceptance_decisions") or state.get("acceptance_applicability_reviews"):
         try:
-            current_head = product_head()
+            current_head = product_head(product_root)
         except (OSError, subprocess.CalledProcessError, ValueError) as exc:
             errors.append(f"Product HEAD cannot be identified for acceptance validation: {exc}")
         else:
@@ -3259,6 +3279,7 @@ def _state_report(
                     index=index,
                     current_revision=current["revision"],
                     current_head=current_head,
+                    product_root=product_root,
                 )
             )
     return errors, current["revision"]
@@ -3267,7 +3288,9 @@ def _state_report(
 def _load_and_validate_state_from_object(
     state_path: Path, state: dict[str, Any], *, verify_evidence_hashes: bool
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    errors, current_revision = _state_report(state, verify_evidence_hashes=verify_evidence_hashes)
+    errors, current_revision = _state_report(
+        state, verify_evidence_hashes=verify_evidence_hashes, product_root=ROOT
+    )
     report = {
         "state_path": str(state_path),
         "queue": "INVALID" if errors else "VALID",
@@ -3286,7 +3309,7 @@ def _load_and_validate_state_from_object(
 
 
 def _load_and_validate_state(
-    path: Path, *, verify_evidence_hashes: bool
+    path: Path, *, verify_evidence_hashes: bool, product_root: Path | None = None
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Return a read-only validation report for the selected state destination."""
     report: dict[str, Any] = {
@@ -3310,7 +3333,10 @@ def _load_and_validate_state(
         report["errors"] = ["Execution state must contain a JSON object."]
         return None, report
 
-    errors, current_revision = _state_report(state, verify_evidence_hashes=verify_evidence_hashes)
+    product_root = product_root or ROOT
+    errors, current_revision = _state_report(
+        state, verify_evidence_hashes=verify_evidence_hashes, product_root=product_root
+    )
     checkpoint = state.get("checkpoint")
     if isinstance(checkpoint, dict):
         report["active_work_id"] = checkpoint.get("active_work_id")
@@ -3328,13 +3354,13 @@ def _load_and_validate_state(
     decisions = state.get("acceptance_decisions", [])
     if isinstance(decisions, list) and decisions and current_revision is not None:
         try:
-            current_head = product_head()
+            current_head = product_head(product_root)
         except (OSError, subprocess.CalledProcessError, ValueError):
             current_head = None
         report["current_revision_qualified"] = acceptance_qualified_count(
             [event for event in decisions if isinstance(event, dict)],
             current_head or "",
-            ROOT,
+            product_root,
             require_clean=True,
             applicability_reviews=state.get("acceptance_applicability_reviews", []),
         )

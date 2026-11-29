@@ -80,11 +80,12 @@ def _source_files(paths: tuple[Path, ...]) -> list[Path]:
     return sorted(files)
 
 
-def fingerprint(paths: tuple[Path, ...]) -> str:
+def fingerprint(paths: tuple[Path, ...], *, root: Path | None = None) -> str:
     """Hash selected source trees by relative path and complete file contents."""
+    root = root or ROOT
     digest = hashlib.sha256(b"plaineda/fingerprint-tree/1\0")
     for path in _source_files(paths):
-        digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
+        digest.update(path.relative_to(root).as_posix().encode("utf-8"))
         digest.update(b"\0")
         with path.open("rb") as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b""):
