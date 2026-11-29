@@ -230,7 +230,6 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
         ".gitignore",
         MANIFEST,
     }
-    root_created = not root.exists()
     if root.exists():
         if not root.is_dir():
             raise WorkspaceError(f"Initialization requires an empty directory: {root}")
@@ -246,12 +245,13 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
         "project",
         "analysis",
     )
-    created_dirs: list[Path] = []
-    for relative in directories:
-        target_dir = root / relative
-        if not target_dir.exists():
-            target_dir.mkdir(parents=True, exist_ok=True)
-            created_dirs.append(target_dir)
+    for relative in (*directories, "library", "design", "native", ".plaineda"):
+        location = root / relative
+        if location.exists() and not location.is_dir():
+            raise WorkspaceError(f"Workspace location is not a directory: {location}")
+    ignore = root / ".gitignore"
+    if ignore.exists() and not ignore.is_file():
+        raise WorkspaceError(f"Workspace ignore policy is not a file: {ignore}")
 
     contents = (
         f'schema = "{SCHEMA}"\n'
@@ -259,32 +259,49 @@ def initialize_workspace(root: Path, name: str | None = None) -> tuple[Workspace
         '[paths]\nlibrary = "library"\ndesign = "design"\nproject = "project"\n'
         'analysis = "analysis"\nnative = "native"\nstate = ".plaineda"\n'
     )
-    created: list[Path] = []
+    created: list[tuple[Path, bool, os.stat_result]] = []
+
+    def create_directory(path: Path) -> None:
+        try:
+            path.mkdir()
+        except FileNotFoundError:
+            create_directory(path.parent)
+            create_directory(path)
+        except FileExistsError:
+            if not path.is_dir():
+                raise WorkspaceError(f"Workspace location is not a directory: {path}") from None
+        else:
+            created.append((path, True, path.stat()))
+
     try:
-        for filename, text in (
-            (MANIFEST, contents),
-            (".gitignore", "/native/\n/.plaineda/\n"),
-        ):
-            target = root / filename
-            if not target.exists():
-                with target.open("x", encoding="utf-8", newline="\n") as stream:
-                    created.append(target)
-                    stream.write(text)
-                    stream.flush()
-                    os.fsync(stream.fileno())
+        create_directory(root)
+        # Claim the manifest before sharing directories with another initializer.
+        with (root / MANIFEST).open("x", encoding="utf-8", newline="\n") as stream:
+            created.append((root / MANIFEST, False, os.fstat(stream.fileno())))
+            for relative in directories:
+                create_directory(root / relative)
+            try:
+                ignore_stream = ignore.open("x", encoding="utf-8", newline="\n")
+            except FileExistsError:
+                if not ignore.is_file():
+                    raise WorkspaceError(f"Workspace ignore policy is not a file: {ignore}") from None
+            else:
+                with ignore_stream:
+                    created.append((ignore, False, os.fstat(ignore_stream.fileno())))
+                    ignore_stream.write("/native/\n/.plaineda/\n")
+                    ignore_stream.flush()
+                    os.fsync(ignore_stream.fileno())
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
         workspace = load_workspace(root)
         return workspace, True
     except (OSError, WorkspaceError):
-        for path in reversed(created):
-            path.unlink(missing_ok=True)
-        if not (root / MANIFEST).exists():
-            for d in reversed(created_dirs):
-                with suppress(OSError):
-                    d.rmdir()
-            for parent_rel in ("library", "design"):
-                with suppress(OSError):
-                    (root / parent_rel).rmdir()
-            if root_created:
-                with suppress(OSError):
-                    root.rmdir()
+        for path, is_directory, identity in reversed(created):
+            with suppress(OSError):
+                if os.path.samestat(identity, path.stat(follow_symlinks=False)):
+                    if is_directory:
+                        path.rmdir()
+                    else:
+                        path.unlink()
         raise

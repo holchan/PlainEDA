@@ -94,24 +94,169 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(same, workspace)
         self.assertEqual(manifest.read_bytes(), before)
 
+    def snapshot(self, root):
+        if not root.exists():
+            return None
+        return {
+            path.relative_to(root).as_posix(): (
+                "directory" if path.is_dir() else "file",
+                None if path.is_dir() else path.read_bytes(),
+            )
+            for path in root.rglob("*")
+        }
+
+    def assert_authoring_directories(self, root):
+        for relative in (
+            "library/symbol",
+            "library/footprint",
+            "design/schematic",
+            "design/board",
+            "project",
+            "analysis",
+        ):
+            self.assertTrue((root / relative).is_dir(), relative)
+
+    def test_cli_initialization_refuses_obstructions_without_changing_tree(self):
+        for obstruction in ("design", "analysis", "library/symbol"):
+            with self.subTest(obstruction=obstruction):
+                target = self.base / obstruction.replace("/", "-")
+                target.mkdir()
+                if obstruction == "analysis":
+                    (target / "library").mkdir()
+                    (target / "design").mkdir()
+                blocked = target / obstruction
+                blocked.parent.mkdir(parents=True, exist_ok=True)
+                blocked.write_bytes(b"preserve this file\r\n\x00")
+                before = self.snapshot(target)
+                with (
+                    contextlib.redirect_stdout(io.StringIO()) as output,
+                    contextlib.redirect_stderr(io.StringIO()),
+                ):
+                    self.assertEqual(main(["init", str(target), "--json"]), 1)
+                message = json.loads(output.getvalue())["message"]
+                self.assertIn(obstruction, message.replace("\\", "/"))
+                self.assertEqual(self.snapshot(target), before)
+                blocked.rename(self.base / (target.name + "-obstruction"))
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main(["init", str(target), "--json"]), 0)
+                self.assertTrue(json.loads(output.getvalue())["created"])
+                self.assert_authoring_directories(target)
+                load_workspace(target)
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main(["init", str(target), "--json"]), 0)
+                self.assertFalse(json.loads(output.getvalue())["created"])
+
     def test_initialization_failure_does_not_leave_manifest_and_retry_repairs(self):
-        target = self.base / "failing_ws"
-        orig_mkdir = Path.mkdir
+        original_mkdir = Path.mkdir
+        custom_ignore = b"# custom policy\r\nlocal-data/\r\n"
+        for existing in (False, True):
+            with self.subTest(existing=existing):
+                parent = self.base / str(existing)
+                target = parent / "failing_ws"
+                if existing:
+                    (target / "library").mkdir(parents=True)
+                    (target / ".gitignore").write_bytes(custom_ignore)
+                before = self.snapshot(target)
 
-        def injection(path_self, *args, **kwargs):
-            if path_self == target / "project":
+                def injection(path, *args, **kwargs):
+                    if path == target / "project":
+                        raise OSError("simulated directory creation failure")
+                    return original_mkdir(path, *args, **kwargs)
+
+                with patch.object(Path, "mkdir", injection), self.assertRaisesRegex(
+                    OSError, "simulated directory creation failure"
+                ):
+                    initialize_workspace(target, "fail_test")
+                self.assertEqual(self.snapshot(target), before)
+                self.assertEqual(parent.exists(), existing)
+                _, created = initialize_workspace(target, "fail_test")
+                self.assertTrue(created)
+                self.assert_authoring_directories(target)
+                load_workspace(target)
+                if existing:
+                    self.assertEqual((target / ".gitignore").read_bytes(), custom_ignore)
+
+    def test_initialization_io_failure_removes_opened_output_and_created_directories(self):
+        for existing in (False, True):
+            with self.subTest(existing=existing):
+                parent = self.base / str(existing)
+                target = parent / "workspace"
+                custom_ignore = b"# keep bytes\r\nprivate/\r\n"
+                if existing:
+                    (target / "library").mkdir(parents=True)
+                    (target / ".gitignore").write_bytes(custom_ignore)
+                before = self.snapshot(target)
+
+                def fail_sync(descriptor):
+                    self.assertTrue((target / "plaineda.toml").is_file())
+                    self.assertTrue((target / ".gitignore").is_file())
+                    self.assert_authoring_directories(target)
+                    raise OSError("simulated output failure")
+
+                with patch("plaineda.core.workspace.os.fsync", side_effect=fail_sync):
+                    with self.assertRaisesRegex(OSError, "simulated output failure"):
+                        initialize_workspace(target)
+                self.assertEqual(self.snapshot(target), before)
+                self.assertEqual(parent.exists(), existing)
+                _, created = initialize_workspace(target)
+                self.assertTrue(created)
+                self.assert_authoring_directories(target)
+                if existing:
+                    self.assertEqual((target / ".gitignore").read_bytes(), custom_ignore)
+
+    def test_final_manifest_load_failure_rolls_back_initialization(self):
+        target = self.base / "missing-parent" / "workspace"
+        with patch(
+            "plaineda.core.workspace.load_workspace",
+            side_effect=WorkspaceError("simulated load failure"),
+        ), self.assertRaisesRegex(WorkspaceError, "simulated load failure"):
+            initialize_workspace(target)
+        self.assertFalse(target.parent.exists())
+        self.assertTrue(initialize_workspace(target)[1])
+
+    def test_directory_created_by_competing_caller_is_not_owned(self):
+        self.root.mkdir()
+        original_mkdir = Path.mkdir
+        library = self.root / "library"
+
+        def injection(path, *args, **kwargs):
+            if path == library:
+                original_mkdir(path)
+                raise FileExistsError("created by another caller")
+            if path == self.root / "project":
                 raise OSError("simulated directory creation failure")
-            return orig_mkdir(path_self, *args, **kwargs)
+            return original_mkdir(path, *args, **kwargs)
 
-        with patch.object(Path, "mkdir", injection), self.assertRaises(OSError):
-            initialize_workspace(target, "fail_test")
+        with patch.object(Path, "mkdir", injection), self.assertRaisesRegex(
+            OSError, "simulated directory creation failure"
+        ):
+            self.initialize()
+        self.assertEqual(self.snapshot(self.root), {"library": ("directory", None)})
 
-        self.assertFalse((target / "plaineda.toml").exists())
-        ws, created = initialize_workspace(target, "fail_test")
-        self.assertTrue(created)
-        self.assertTrue((target / "project").is_dir())
-        self.assertTrue((target / "analysis").is_dir())
-        self.assertTrue((target / "plaineda.toml").is_file())
+    def test_initialization_preserves_current_and_legacy_manifest_only_workspaces(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                target = self.base / str(legacy)
+                initialize_workspace(target)
+                manifest = target / "plaineda.toml"
+                if legacy:
+                    manifest.write_text(
+                        'id = "workspace:ae5481d7-14f4-47f5-8ab2-ea724d037c50"\n'
+                        + manifest.read_text(encoding="utf-8")
+                        + '\n[[mounts]]\nname = "local"\npath = "library"\nread_only = false\n',
+                        encoding="utf-8",
+                    )
+                for path in sorted(target.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+                    if path.is_dir():
+                        path.rmdir()
+                    elif path != manifest:
+                        path.unlink()
+                before = self.snapshot(target)
+                workspace, created = initialize_workspace(target, "Do not rewrite")
+                self.assertFalse(created)
+                self.assertEqual(workspace, load_workspace(target))
+                self.assertEqual(self.snapshot(target), before)
+                self.assertEqual(list(target.iterdir()), [manifest])
 
     def test_malformed_legacy_identity_is_rejected_without_rewriting_source(self):
         self.root.mkdir()
