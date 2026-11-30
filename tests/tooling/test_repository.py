@@ -33,6 +33,24 @@ from plaineda.symbol.engine import load_collection
 from tests.support import temporary_directory
 
 
+def documented_cli_args(command: str) -> list[str]:
+    """Parse an example's CLI arguments, including shell stdout redirections."""
+    parts = []
+    start = 0
+    for token in re.finditer(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|>>?""", command):
+        if token[0] in {">", ">>"}:
+            parts.append(command[start : token.start()])
+            start = token.end()
+    parts.append(command[start:])
+    args = shlex.split(parts[0])
+    for part in parts[1:]:
+        words = shlex.split(part)
+        if not words:
+            raise ValueError(f"Missing shell output destination in {command!r}")
+        args.extend(words[1:])
+    return args
+
+
 def catalog_document(support: str = "") -> str:
     return (
         'schema = "plaineda/implementation-support/3"\n\n'
@@ -451,8 +469,19 @@ class RepositoryTests(unittest.TestCase):
                     self.subTest(file=path.relative_to(ROOT), command=command),
                     contextlib.redirect_stderr(io.StringIO()),
                 ):
-                    parser.parse_args(shlex.split(command))
+                    parser.parse_args(documented_cli_args(command))
         self.assertGreater(count, 30)
+
+    def test_documented_stdout_redirection_preserves_actual_arguments(self):
+        self.assertEqual(
+            documented_cli_args(r"""inspect ">" >'a file' --library 'x=a>b' \>"""),
+            ["inspect", ">", "--library", "x=a>b", ">"],
+        )
+        self.assertEqual(
+            documented_cli_args("inspect board.toml>>output"), ["inspect", "board.toml"]
+        )
+        with self.assertRaises(ValueError):
+            documented_cli_args("inspect board.toml >")
 
     def test_capture_examples_resolve_declared_children_and_standalone_page(self):
         collection = load_collection(ROOT / "docs/examples/symbol/collection.toml")

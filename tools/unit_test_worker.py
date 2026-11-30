@@ -41,9 +41,7 @@ class UnitTestReportPlugin:
         self.infrastructure_messages: list[str] = []
         self.session_exit_code: int | None = None
         self.partial_output = partial_output
-        self.last_started_node_id: str | None = None
-        self.item_outcomes: dict[str, dict[str, Any]] = {}
-        self._write_partial()
+        self._write_inventory()
 
     def _relative_nodeid(self, nodeid: str) -> str:
         path_text, separator, suffix = nodeid.replace("\\", "/").partition("::")
@@ -96,14 +94,15 @@ class UnitTestReportPlugin:
             for item, node_id in zip(session.items, collected, strict=True)
             if node_id in selected
         ]
-        self._write_partial()
+        self._write_inventory()
 
     def pytest_runtest_logstart(self, nodeid: str, location: Any) -> None:
         try:
-            self.last_started_node_id = self._relative_nodeid(nodeid)
+            started = self._relative_nodeid(nodeid)
         except ValueError as exc:
             self.infrastructure_messages.append(str(exc))
-        self._write_partial()
+            return
+        self._append_progress({"started": started})
 
     def pytest_runtest_logreport(self, report: Any) -> None:
         try:
@@ -114,9 +113,14 @@ class UnitTestReportPlugin:
         if node_id not in self.node_ids:
             self.infrastructure_messages.append(f"Unexpected pytest item report: {node_id}")
         self.reports[node_id].append(report)
-        if self._item_complete(self.reports[node_id]):
-            self.item_outcomes[node_id] = self._item_outcome(node_id, self.reports[node_id])
-            self._write_partial()
+        reports = self.reports[node_id]
+        if self.partial_output is not None and self._item_complete(reports):
+            subtests = Counter(
+                entry.outcome for entry in reports if getattr(entry, "context", None) is not None
+            )
+            self._append_progress(
+                {"item": self._item_outcome(node_id, reports), "subtests": subtests}
+            )
 
     def pytest_sessionfinish(self, session: Any, exitstatus: int) -> None:
         self.session_exit_code = int(exitstatus)
@@ -174,16 +178,9 @@ class UnitTestReportPlugin:
             ),
         }
 
-    def _partial_record(self) -> dict[str, Any]:
-        completed = sorted(self.item_outcomes)
-        subtests = Counter(
-            report.outcome
-            for node_id in completed
-            for report in self.reports[node_id]
-            if getattr(report, "context", None) is not None
-        )
+    def _inventory_record(self) -> dict[str, Any]:
         return {
-            "schema": "plaineda/unit-run-partial/1",
+            "schema": "plaineda/unit-run-partial/2",
             "optimized": sys.flags.optimize > 0,
             "profile": self.profile,
             "selection": "all" if self.profile == "full" else "not slow",
@@ -194,12 +191,9 @@ class UnitTestReportPlugin:
             "collection_node_ids": self.collection_node_ids,
             "assigned_node_ids": self.node_ids,
             "collection_complete": self.collection_complete,
-            "items": [self.item_outcomes[node_id] for node_id in completed],
-            "subtests": {key: subtests.get(key, 0) for key in ("passed", "failed", "skipped")},
-            "last_started_node_id": self.last_started_node_id,
         }
 
-    def _write_partial(self) -> None:
+    def _write_inventory(self) -> None:
         if self.partial_output is None:
             return
         staged = self.partial_output.with_name(
@@ -207,7 +201,7 @@ class UnitTestReportPlugin:
         )
         try:
             with staged.open("x", encoding="utf-8", newline="\n") as stream:
-                json.dump(self._partial_record(), stream, separators=(",", ":"))
+                json.dump(self._inventory_record(), stream, separators=(",", ":"))
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
@@ -221,6 +215,16 @@ class UnitTestReportPlugin:
                     time.sleep(0.05)
         finally:
             staged.unlink(missing_ok=True)
+
+    def _append_progress(self, record: dict[str, Any]) -> None:
+        if self.partial_output is None:
+            return
+        # The trailing newline commits this record for recovery after process termination.
+        data = (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8")
+        with self.partial_output.open("ab") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
 
     def summary(self, exit_code: int) -> dict[str, Any]:
         collection_successful = (
