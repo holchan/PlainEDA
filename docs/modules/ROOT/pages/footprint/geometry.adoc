@@ -36,6 +36,16 @@ For Allegro materialization:
 
 The builder must not depend on Allegro heuristics to recover a primitive distinction that extraction discarded.
 
+A filled `RECTANGLE` on `ETCH/TOP` with a directly owned circular void is
+refused by Allegro Footprint build preflight with `NATIVE_CAPABILITY_UNAVAILABLE`
+at the supplying artwork's owner `kind` field, including artwork selected by a
+relative Ref. Allegro 25.1 S010 characterization shows that closing this voided
+region persists `SHAPE` semantics and loses rectangle identity.
+To retain the void, author `kind = "SHAPE"` on the four-edge filled owner.
+Portable validation and inspection retain the authored rectangle and its void.
+The no-void rectangle and voided SHAPE are paired native acceptance controls;
+their changed-implementation Allegro gate remains pending.
+
 == Paths
 
 Most paths use one `width` value.

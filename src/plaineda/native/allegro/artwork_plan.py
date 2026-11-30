@@ -108,6 +108,22 @@ def plan(
     units: Units,
     curve_tolerance: Decimal | None = None,
 ) -> list[str]:
+    for path, artwork in artworks:
+        # Nested voids occupy model rows but do not consume authored owner rows;
+        # legacy flat voids retain their parent string and do consume a row.
+        # Check before lowering so the diagnostic addresses the supplied kind.
+        row = 0
+        for entity in artwork.entities:
+            if voids.requires_shape_kind(entity, artwork.entities):
+                raise PlainEDAError(
+                    "NATIVE_CAPABILITY_UNAVAILABLE",
+                    "Allegro persists this filled ETCH/TOP RECTANGLE with a circular "
+                    "void as SHAPE, losing the authored rectangle kind.",
+                    f"{path}:entities[{row}].kind",
+                    'Author kind = "SHAPE" for this four-edge filled region to retain its void.',
+                )
+            if entity.owner is None or entity.parent:
+                row += 1
     native_artworks = tuple(
         (path, curves.lower_artwork(artwork, units, curve_tolerance)) for path, artwork in artworks
     )

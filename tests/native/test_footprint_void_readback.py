@@ -29,6 +29,7 @@ from plaineda.native.allegro.assets import Resource
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.observation import observe
 from plaineda.native.allegro.runtime import Runtime
+from plaineda.native.allegro.source_comparator import artwork as compare_artwork
 from plaineda.native.allegro.source_reader import read as decode
 from tests.fixtures.padstack_names import sources as pin_sources
 
@@ -62,6 +63,65 @@ def artwork(
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro gate.")
 class FootprintVoidReadbackTests(unittest.TestCase):
+    def test_rectangle_void_paired_controls_pending_native_acceptance(self):
+        """Pending: independently reopen the explicit rectangle and SHAPE controls."""
+        points = tuple(Point(D(x), D(y)) for x, y in ((0, 0), (2, 0), (2, 2), (0, 2)))
+        boundary = Boundary(tuple(Line(points[i], points[(i + 1) % 4]) for i in range(4)), True)
+        rectangle = Entity(None, Kind.RECTANGLE, "ETCH/TOP", boundary, filled=True)
+        shape = replace(rectangle, kind=Kind.SHAPE)
+        destination = self.root / "rectangle-control.dra"
+        for name, owner, hole in (
+            ("rectangle-without-void", rectangle, False),
+            ("shape-with-void", shape, True),
+        ):
+            children = (
+                (
+                    Entity(
+                        None,
+                        Kind.VOID,
+                        owner.layer,
+                        Circle(Point(D(1), D(1)), D("0.25")),
+                        owner=owner,
+                    ),
+                )
+                if hole
+                else ()
+            )
+            art = Artwork(owner.layer, self.complete.units, (owner, *children), owner.layer)
+            package = self.package(name, art)
+            status, response = self.command(package, destination, *(("--replace",) if hole else ()))
+            self.assertEqual(status, 0, response)
+            observed = observe(destination, self.root / (name + "-reopen"), self.runtime)
+            snapshot = artwork_reader.read(observed, self.complete.units, self.complete.id)
+            actual = next(item for item in snapshot.documents if item.layer == owner.layer)
+            actual_owner = next(item for item in actual.entities if item.owner is None)
+            self.assertIs(actual_owner.kind, owner.kind)
+            self.assertTrue(actual_owner.filled)
+            self.assertEqual(compare_artwork(art, actual), ())
+            actual_holes = tuple(item for item in actual.entities if item.owner is actual_owner)
+            self.assertEqual(len(actual.entities), 1 + int(hole))
+            self.assertEqual(len(actual_holes), int(hole))
+            if hole:
+                self.assertEqual(actual_holes[0].geometry, children[0].geometry)
+            previous = sha256(destination.read_bytes()).hexdigest()
+            bad_hole = Entity(
+                None,
+                Kind.VOID,
+                rectangle.layer,
+                Circle(Point(D(1), D(1)), D("0.25")),
+                owner=rectangle,
+            )
+            refused = self.package(
+                name + "-refusal",
+                Artwork(
+                    rectangle.layer, self.complete.units, (rectangle, bad_hole), rectangle.layer
+                ),
+            )
+            status, response = self.command(refused, destination, "--replace")
+            self.assertNotEqual(status, 0, response)
+            self.assertIn("NATIVE_CAPABILITY_UNAVAILABLE", json.dumps(response))
+            self.assertEqual(previous, sha256(destination.read_bytes()).hexdigest())
+
     @classmethod
     def setUpClass(cls):
         cls.root = Path(os.environ["PLAINEDA_NATIVE_TEST_ROOT"]) / "void-readback"
