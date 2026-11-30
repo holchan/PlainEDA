@@ -153,7 +153,12 @@ class GeometryEditSessionTests(unittest.TestCase):
         candidate = replace(
             self.artwork, entities=(replace(self.circle, width=D("0.3")), self.other)
         )
-        result = save(self.transport, candidate, self.state)
+        publications = []
+        result = save(
+            self.transport, candidate, self.state, observe_publication=publications.append
+        )
+        self.assertEqual(len(publications), 3)
+        self.assertTrue(all(publication.phase == "committed" for publication in publications))
         self.assertEqual(self.source.read_bytes(), before)
         self.assertTrue(result.source.is_relative_to(owner.root))
         self.assertEqual(semantic_data(read(owner.root).artworks[0][1]), semantic_data(candidate))

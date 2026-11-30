@@ -629,6 +629,8 @@ def _local_inherited_save(
     state: Path,
     resolver: Resolver,
     transport: Path,
+    *,
+    observe_publication: Callable[[Publication], None] | None = None,
 ) -> Path:
     """Publish a local canvas delta and index delta together; shared definitions stay shared."""
     if session.owner is None:
@@ -792,6 +794,9 @@ def _local_inherited_save(
     canvas_publication = Publication(local, state, inputs=guarded)
     index_publication = Publication(index, state, inputs=guarded)
     owner_publication = Publication(manifest_path, state, replace=True, inputs=guarded)
+    if observe_publication is not None:
+        for publication in (canvas_publication, index_publication, owner_publication):
+            observe_publication(publication)
     with PublicationGroup((canvas_publication, index_publication, owner_publication)) as group:
         canvas_publication.staged.write_text(dumps(canvas), encoding="utf-8", newline="\n")
         index_publication.staged.write_text(dumps(index_document), encoding="utf-8", newline="\n")
@@ -852,6 +857,7 @@ def save(
     *,
     resolver: Resolver = EMPTY_RESOLVER,
     expected_baseline: str = "",
+    observe_publication: Callable[[Publication], None] | None = None,
 ) -> GeometryEditSession:
     session = read_session(session_file)
     if expected_baseline and expected_baseline != digest(artwork_data(session.baseline)):
@@ -895,7 +901,14 @@ def save(
                 and resolver_document(session).get("id") is not None
             )
             if declared.get("ref") is not None or session.source not in owned or legacy:
-                local = _local_inherited_save(session, candidate, state, resolver, session_file)
+                local = _local_inherited_save(
+                    session,
+                    candidate,
+                    state,
+                    resolver,
+                    session_file,
+                    observe_publication=observe_publication,
+                )
                 refreshed = replace(
                     open_session(local, owner=session.owner, resolver=resolver),
                     baseline=candidate,
@@ -930,12 +943,15 @@ def save(
                     )
 
         try:
-            with Publication(
+            pub = Publication(
                 session.source,
                 state,
                 replace=True,
                 inputs=(*session.inputs, (session_file.resolve(), content_digest(session_file))),
-            ) as pub:
+            )
+            if observe_publication is not None:
+                observe_publication(pub)
+            with pub:
                 pub.staged.write_text(dumps(updated), encoding="utf-8", newline="\n")
                 pub.commit(validate)
         except PlainEDAError as exc:

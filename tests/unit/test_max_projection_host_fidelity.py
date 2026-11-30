@@ -32,6 +32,7 @@ def host_runtime(monkeypatch):
     assert spec is not None and spec.loader is not None
     host = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(host)
+    host._transport_core = host._core
 
     owners = {}
 
@@ -93,9 +94,7 @@ def connected_host(host_runtime, monkeypatch):
         output, errors = io.StringIO(), io.StringIO()
         with redirect_stdout(output), redirect_stderr(errors):
             status = main(list(map(str, args)))
-        if status:
-            raise RuntimeError(errors.getvalue() + output.getvalue())
-        return output.getvalue()
+        return host._core_output(status, output.getvalue(), errors.getvalue())
 
     monkeypatch.setattr(host, "_core", core)
     return host
@@ -436,15 +435,22 @@ def test_staged_binding_failure_preserves_destination_and_session(
         host.export_artwork(copy, replace=True, bind_source=True)
     assert (source.read_bytes(), copy.read_bytes(), transport.read_bytes()) == before
     assert host.source_path() == str(source)
+    assert not host._document_record().get("pending_save")
+    monkeypatch.setattr(artwork_io, "write", original_write)
+    host.export_artwork(copy, replace=True, bind_source=True)
+    host.save_artwork()
 
 
+@pytest.mark.parametrize("operation", ["save", "save_as"])
 def test_lost_command_acknowledgement_identifies_path_and_blocks_save(
-    tmp_path, connected_host, monkeypatch
+    tmp_path, connected_host, monkeypatch, operation
 ):
     host = connected_host
     source, copy = tmp_path / "original.toml", tmp_path / "copy.toml"
     artwork_io.write(source, mixed_artwork())
-    open_host(host, source, tmp_path / "session.json")
+    nodes = open_host(host, source, tmp_path / "session.json")
+    separate = next(node for node in nodes if len(node.geometry["segments"]) == 1)
+    separate.PlainEDAArtwork.semanticWidth = 0.25
     core = host._core
 
     def lose_acknowledgement(*args):
@@ -453,9 +459,13 @@ def test_lost_command_acknowledgement_identifies_path_and_blocks_save(
 
     monkeypatch.setattr(host, "_core", lose_acknowledgement)
     with pytest.raises(RuntimeError, match="Publication may have completed") as error:
-        host.export_artwork(copy, bind_source=True)
-    assert str(copy) in str(error.value) and str(source) in str(error.value)
-    assert copy.is_file()
+        if operation == "save":
+            host.save_artwork()
+        else:
+            host.export_artwork(copy, bind_source=True)
+    target = source if operation == "save" else copy
+    assert str(target) in str(error.value) and str(source) in str(error.value)
+    assert any(entity.width == D("0.25") for entity in artwork_io.read(target).entities)
     with pytest.raises(RuntimeError, match="Reopen the committed source"):
         host.save_artwork()
 
@@ -477,3 +487,163 @@ def test_pending_save_survives_real_catalog_validation(tmp_path, connected_host,
     catalog["documents"][0]["pending_save"] = True
     with pytest.raises(RuntimeError, match="Invalid PlainEDA document metadata"):
         host._validated_scene_catalog()
+
+
+@pytest.mark.parametrize("operation", ["save", "save_as"])
+@pytest.mark.parametrize("refusal", ["candidate", "source_conflict"])
+def test_proven_rejection_keeps_live_document_correctable_and_retryable(
+    tmp_path, connected_host, operation, refusal
+):
+    host = connected_host
+    source, copy = tmp_path / "original.toml", tmp_path / "copy.toml"
+    artwork_io.write(source, mixed_artwork())
+    artwork_io.write(copy, mixed_artwork())
+    transport = tmp_path / "session.json"
+    nodes = open_host(host, source, transport)
+    separate = next(node for node in nodes if len(node.geometry["segments"]) == 1)
+    separate.PlainEDAArtwork.semanticWidth = 0.25
+    original_bytes = source.read_bytes()
+    if refusal == "candidate":
+        separate.PlainEDAArtwork.layerName = "ETCH/TOP"
+        diagnostic = "MAX_SCOPE_CHANGED"
+    else:
+        source.write_bytes(original_bytes + b"\n# external edit\n")
+        diagnostic = "SOURCE_CHANGED_DURING_EDIT"
+    before = source.read_bytes(), copy.read_bytes(), transport.read_bytes(), host._document_record()
+
+    def attempt():
+        return (
+            host.save_artwork()
+            if operation == "save"
+            else host.export_artwork(copy, replace=True, bind_source=True)
+        )
+
+    with pytest.raises(RuntimeError, match=diagnostic) as error:
+        attempt()
+    assert "Publication may have completed" not in str(error.value)
+    assert (
+        source.read_bytes(),
+        copy.read_bytes(),
+        transport.read_bytes(),
+        host._document_record(),
+    ) == before
+    # Correct the witness or restore the captured bytes; keep the live nodes/session.
+    separate.PlainEDAArtwork.layerName = mixed_artwork().layer
+    source.write_bytes(original_bytes)
+    assert attempt() == (source if operation == "save" else copy)
+    assert host.source_path() == str(source if operation == "save" else copy)
+    assert not host._document_record().get("pending_save")
+    host.save_artwork()
+    if operation == "save_as":
+        assert source.read_bytes() == original_bytes
+
+
+def test_save_staged_validation_refusal_can_retry_without_reopening(
+    tmp_path, connected_host, monkeypatch
+):
+    from plaineda.native.max import edit_session
+
+    host = connected_host
+    source = tmp_path / "original.toml"
+    artwork_io.write(source, mixed_artwork())
+    transport = tmp_path / "session.json"
+    nodes = open_host(host, source, transport)
+    separate = next(node for node in nodes if len(node.geometry["segments"]) == 1)
+    separate.PlainEDAArtwork.semanticWidth = 0.25
+    before = source.read_bytes(), transport.read_bytes(), host._document_record()
+    updated_source = edit_session._updated_source
+
+    def corrupt(session, candidate):
+        return updated_source(session, candidate).with_field("entities", ())
+
+    monkeypatch.setattr(edit_session, "_updated_source", corrupt)
+    with pytest.raises(host.CoreRejection, match="MAX_SAVE_MISMATCH"):
+        host.save_artwork()
+    assert (source.read_bytes(), transport.read_bytes(), host._document_record()) == before
+    monkeypatch.setattr(edit_session, "_updated_source", updated_source)
+    host.save_artwork()
+    assert source.read_bytes() != before[0]
+    host.save_artwork()
+
+
+@pytest.mark.parametrize("operation", ["save", "save_as"])
+def test_post_commit_refresh_failure_stays_uncertain_even_with_conflict_diagnostic(
+    tmp_path, connected_host, monkeypatch, operation
+):
+    from plaineda.core.diagnostics import PlainEDAError
+    from plaineda.native.max import edit_session
+
+    host = connected_host
+    source, copy = tmp_path / "original.toml", tmp_path / "copy.toml"
+    artwork_io.write(source, mixed_artwork())
+    nodes = open_host(host, source, tmp_path / "session.json")
+    before = source.read_bytes()
+    separate = next(node for node in nodes if len(node.geometry["segments"]) == 1)
+    separate.PlainEDAArtwork.semanticWidth = 0.25
+    outcomes = []
+    decode = host._core_output
+
+    def capture(returncode, stdout, stderr):
+        if returncode:
+            outcomes.append(json.loads(stdout))
+        return decode(returncode, stdout, stderr)
+
+    def fail(*args):
+        raise PlainEDAError("SOURCE_CHANGED_DURING_EDIT", "Failure after source publication.")
+
+    monkeypatch.setattr(host, "_core_output", capture)
+    monkeypatch.setattr(edit_session, "write_session", fail)
+    with pytest.raises(RuntimeError, match="Publication may have completed"):
+        if operation == "save":
+            host.save_artwork()
+        else:
+            host.export_artwork(copy, bind_source=True)
+    assert outcomes[0]["publication"] == "uncertain"
+    if operation == "save":
+        assert outcomes[0]["error"] == "SOURCE_CHANGED_DURING_EDIT"
+    target = source if operation == "save" else copy
+    assert target.is_file()
+    assert any(entity.width == D("0.25") for entity in artwork_io.read(target).entities)
+    if operation == "save_as":
+        assert source.read_bytes() == before
+    with pytest.raises(RuntimeError, match="Reopen the committed source"):
+        host.save_artwork()
+
+
+@pytest.mark.parametrize("operation", ["save", "save_as"])
+@pytest.mark.parametrize("reply", ["legacy", "malformed", "uncertain"])
+def test_unproven_transport_failure_blocks_even_when_prose_claims_rejection(
+    tmp_path, connected_host, monkeypatch, operation, reply
+):
+    host = connected_host
+    source, copy = tmp_path / "original.toml", tmp_path / "copy.toml"
+    artwork_io.write(source, mixed_artwork())
+    open_host(host, source, tmp_path / "session.json")
+    outcome = {
+        "ok": False,
+        "error": "SOURCE_CHANGED_DURING_EDIT",
+        "message": "Candidate rejected before publication.",
+    }
+    if reply != "legacy":
+        outcome.update(schema="plaineda/max-save-outcome/1", publication="uncertain")
+    if reply == "malformed":
+        outcome["publication"] = "rejected"
+    stdout = json.dumps(outcome)
+    if reply == "malformed":
+        stdout = stdout[:-1]
+    monkeypatch.setattr(host, "PYTHON", Path(sys.executable))
+    monkeypatch.setattr(
+        host.subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(returncode=1, stdout=stdout, stderr=""),
+    )
+    # Use the actual subprocess response decoder, rather than the in-process CLI relay.
+    monkeypatch.setattr(host, "_core", host._transport_core)
+    with pytest.raises(RuntimeError, match="Publication may have completed"):
+        if operation == "save":
+            host.save_artwork()
+        else:
+            host.export_artwork(copy, bind_source=True)
+    assert host._document_record()["pending_save"] == str(source if operation == "save" else copy)
+    with pytest.raises(RuntimeError, match="Reopen the committed source"):
+        host.save_artwork()

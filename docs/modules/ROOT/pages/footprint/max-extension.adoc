@@ -87,6 +87,8 @@ The engine captures the complete declared input snapshot when the session opens.
 Save checks both source bytes and semantic baseline before publishing atomically.
 An AI, text editor or Git change made during a Max session produces `SOURCE_CHANGED_DURING_EDIT`.
 The source and editor changes are preserved; reload or reconcile the changes before retrying.
+A proven candidate-validation or source-conflict rejection leaves the active target and session unchanged.
+Correct the candidate or reconcile the source before retrying with the same live document.
 A previously saved `.max` scene cannot replace a newer committed source through an older baseline.
 If publication finishes but the scene cannot acknowledge the result, the error identifies the committed destination.
 Further Save is blocked for that document; reopen the committed source to select its current snapshot explicitly.

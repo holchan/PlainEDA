@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
@@ -117,6 +118,44 @@ def _selection(
 def run(
     args: argparse.Namespace, workspace: Workspace | None, resolver: Resolver | None = None
 ) -> int:
+    """Report rejected mutations separately from missing publication acknowledgements."""
+    publications: list[Publication] = []
+    try:
+        return _run(args, workspace, resolver, observe_publication=publications.append)
+    except Exception as exc:
+        if not args.json or args.artwork_command not in {"save", "reconcile"}:
+            raise
+        # Only completed rejection/rollback states prove that retry cannot overwrite
+        # a committed generation. Unknown failures retain the host's pending guard.
+        rejected = all(
+            publication.phase in {"created", "aborted", "rolled_back"}
+            and not publication.destination_mutated
+            and not publication.previous_retained
+            for publication in publications
+        )
+        diagnostic = exc.diagnostic if isinstance(exc, PlainEDAError) else None
+        fields = {
+            "schema": "plaineda/max-save-outcome/1",
+            "ok": False,
+            "publication": "rejected" if rejected else "uncertain",
+            "error": diagnostic.code if diagnostic else "OPERATION_FAILED",
+            "message": diagnostic.message if diagnostic else str(exc),
+            "location": diagnostic.location if diagnostic else "",
+            "remedy": diagnostic.remedy if diagnostic else "",
+        }
+        if diagnostic is not None and diagnostic.report_path:
+            fields["report_path"] = diagnostic.report_path
+        print(canonical_json(table(freeze(fields))))
+        return 1
+
+
+def _run(
+    args: argparse.Namespace,
+    workspace: Workspace | None,
+    resolver: Resolver | None,
+    *,
+    observe_publication: Callable[[Publication], None],
+) -> int:
     action: str = args.artwork_command
     resolver = resolver if resolver is not None else Resolver.workspace(workspace)
     context = Context(resolver, workspace)
@@ -218,6 +257,7 @@ def run(
                     state_directory(workspace, session.source),
                     resolver=resolver,
                     expected_baseline=args.baseline,
+                    observe_publication=observe_publication,
                 )
                 print(
                     canonical_json(refreshed.envelope(args.file).with_field("bindings", bindings))
@@ -269,9 +309,11 @@ def run(
         if action == "reconcile" and saved_bindings(data, artwork, observed) != bindings:
             raise PlainEDAError("MAX_SAVE_MISMATCH", "Staged artwork bindings differ.")
 
-    with Publication(
+    publication = Publication(
         destination, state_directory(workspace, destination), replace=args.replace, inputs=inputs
-    ) as publication:
+    )
+    observe_publication(publication)
+    with publication:
         artwork_io.write(publication.staged, artwork)
         publication.commit(validate_saved)
     if action == "reconcile" and args.bind:
