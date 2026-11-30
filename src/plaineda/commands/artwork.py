@@ -247,10 +247,10 @@ def _run(
             if args.baseline and args.baseline != digest(artwork_data(session.baseline)):
                 raise PlainEDAError("SOURCE_CHANGED_DURING_EDIT", "Reload this older projection.")
             if action == "save":
+                context.writable(session.source)
                 bindings = saved_bindings(
                     witness, candidate, artwork_from_data(artwork_io.source_data(candidate))
                 )
-                context.writable(session.source)
                 refreshed = save(
                     args.file,
                     candidate,
