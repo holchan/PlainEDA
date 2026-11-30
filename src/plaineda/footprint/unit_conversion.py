@@ -40,6 +40,7 @@ from plaineda.footprint.contacts import (
     pin_source_reference,
     via_source_reference,
 )
+from plaineda.footprint.land_contact import check_land_separation
 from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.materials import convert_material_units
 from plaineda.footprint.parameters import convert_parameter_units
@@ -484,6 +485,7 @@ def convert_sources_units(
         vias=vias,
         font_styles=font_styles,
     )
+    check_land_separation(sources, converted_sources)
     return ConvertedFootprint(converted_sources, tuple(report))
 
 

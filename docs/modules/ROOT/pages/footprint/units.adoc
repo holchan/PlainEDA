@@ -47,7 +47,22 @@ Only converted values are written to the Footprint TOML; the source package carr
 
 Footprint conversion traverses design extents; classified stackup dimensions; pad recipes, drills, tolerances, pins and vias; Artwork and named pad-master geometry; text anchors and text-block metrics; classified Settings and grid values; STEP offsets; declared material thicknesses; catalog-classified CSet lengths; and numeric properties whose type declares a length.
 When converted coordinates change a natural owner selector, property and constraint assignments follow the converted pin, via or text owner. Stable numbered-pin selectors remain unchanged.
-Angles, topology, connectivity, names, enums, non-length properties, material model coefficients and STEP rotations remain unchanged.
+Angles, declared net membership, names, enums, non-length properties, material model coefficients and STEP rotations remain unchanged.
+Rounded geometry can nevertheless change physical copper contact.
+For numbered pins assigned to different declared nets, Footprint conversion checks undrilled SMD recipes with one effective plain REGULAR land on TOP or BOTTOM.
+The covered figures are CIRCLE, SQUARE and RECTANGLE without a flash override; the pin must be unmirrored and rotated by an exact multiple of 90 degrees.
+Each grid resolves its own recipe and effective slots, rotates the land offset and axes with the pin, and translates by the pin position.
+Exact disk and rectangle tests include edge and corner tangency.
+A disjoint source pair that touches or overlaps on the target conductor refuses with `FOOTPRINT_UNIT_CONVERSION_PAD_COLLISION`, identifying both pin numbers, nets and layer and recommending a finer grid.
+Existing contact on both grids passes this check, as do same-net pairs, unassigned pins and lands on different conductors.
+Other recipes and poses are outside this contact check; accepted conversion does not prove their connectivity or native persistence.
+
+For example, copy `docs/examples/footprint/smd-pair`, assign pin `1` to SIG and pin `2` to GND, set their centers to `(-0.44,0)` and `(0.54,0)` mm, and set the TOP REGULAR width to `0.96 mm`.
+The source clearance is `0.02 mm`.
+`convert footprint.toml --accuracy 1 --output converted` would round the centers to `-0.4` and `0.5 mm` and the widths to `1 mm`, creating `0.10 mm` of overlap, so it refuses before publishing the destination or a loss report.
+In-place refusal preserves the source bytes.
+Moving pin `2` to `0.56 mm` also refuses because the rounded lands just touch.
+At `0.74 mm`, conversion succeeds with `0.10 mm` of clearance; keeping the original centers and using `--unit um --accuracy 0` instead preserves `20 um` of clearance.
 Legacy numeric constraints without catalog unit classification refuse conversion instead of being guessed.
 For scalar pad figures, conversion evidence and the loss report identify the canonical authored field: `diameter` for `CIRCLE`, `OCTAGON`, `DONUT`, and `N_SIDED_POLY`, or `width` for `SQUARE`.
 Modeled `height` is derived and is not a second authored dimension.
