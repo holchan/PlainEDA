@@ -252,11 +252,16 @@ def _ordered_entries(entries: tuple[tuple[str, Value], ...]) -> tuple[tuple[str,
     )
 
 
+def format_string(value: str) -> str:
+    """Quote a TOML basic string for authored values and literal field tokens."""
+    return json.dumps(value, ensure_ascii=False, allow_nan=False).replace("\x7f", "\\u007f")
+
+
 def format_key(key: str) -> str:
     """Format one literal table key using canonical TOML quoting."""
     if re.fullmatch(r"[A-Za-z0-9_-]+", key):
         return key
-    return json.dumps(key, ensure_ascii=False).replace("\x7f", "\\u007f")
+    return format_string(key)
 
 
 def _inline(value: Value) -> str:
@@ -274,7 +279,7 @@ def _inline(value: Value) -> str:
     if isinstance(value, Decimal):
         return decimal_text(value)
     if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False, allow_nan=False).replace("\x7f", "\\u007f")
+        return format_string(value)
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 

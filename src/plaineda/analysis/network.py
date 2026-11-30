@@ -468,7 +468,7 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
                     + str(projection.require("field")),
                 )
             )
-        else:
+        if projection.get("route") is not None:
             ports = tuple(table(raw) for raw in sequence(document.require("ports")))
             first_positive = table(ports[0].require("positive"))
             last_positive = table(ports[-1].require("positive"))
@@ -483,7 +483,11 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
             )
             rows.append(
                 (
-                    "Return projection",
+                    (
+                        "Return projection"
+                        if projection.get("status") == "described"
+                        else "Signal trace"
+                    ),
                     str(projection.require("signal_net"))
                     + "/"
                     + str(projection.require("signal_layer"))
@@ -491,65 +495,70 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
                     + str(first_positive.require("contact"))
                     + " to "
                     + str(last_positive.require("contact"))
-                    + "; return "
-                    + str(projection.require("return_net"))
-                    + "/"
-                    + str(projection.require("return_layer"))
+                    + (
+                        "; return "
+                        + str(projection.require("return_net"))
+                        + "/"
+                        + str(projection.require("return_layer"))
+                        if projection.get("return_layer") is not None
+                        else ""
+                    )
                     + "; "
                     + width_description,
                 )
             )
-            lengths = table(projection.require("lengths"))
-            rows.append(
-                (
-                    "Return coverage",
-                    ", ".join(
-                        str(lengths.require(state))
-                        + " "
-                        + str(projection.require("unit"))
-                        + " "
-                        + label
-                        for state, label in (
-                            ("covered", "covered"),
-                            ("opening", "opening"),
-                            ("layer-absent", "layer absent"),
-                            ("uncovered", "uncovered"),
-                        )
-                    ),
-                )
-            )
-            for raw_interval in sequence(projection.require("intervals")):
-                interval = table(raw_interval)
-                state = str(interval.require("state"))
-                if state == "covered":
-                    continue
-                start_point = sequence(interval.require("from"))
-                end_point = sequence(interval.require("to"))
-                cause = "no declared same-net copper"
-                openings = tuple(str(item) for item in sequence(interval.require("openings")))
-                if state == "opening":
-                    cause = "opening " + ", ".join(openings)
-                elif state == "layer-absent":
-                    zone = interval.get("zone")
-                    cause = (
-                        str(projection.require("return_layer"))
-                        + " absent from "
-                        + str(interval.require("stackup"))
-                        + (" zone " + str(zone) if zone is not None else " stackup")
-                    )
+            if projection.get("lengths") is not None:
+                lengths = table(projection.require("lengths"))
                 rows.append(
                     (
-                        "Return gap",
-                        "from "
-                        + canonical_json(start_point)
-                        + " to "
-                        + canonical_json(end_point)
-                        + " "
-                        + str(projection.require("unit"))
-                        + ": "
-                        + cause,
+                        "Return coverage",
+                        ", ".join(
+                            str(lengths.require(state))
+                            + " "
+                            + str(projection.require("unit"))
+                            + " "
+                            + label
+                            for state, label in (
+                                ("covered", "covered"),
+                                ("opening", "opening"),
+                                ("layer-absent", "layer absent"),
+                                ("uncovered", "uncovered"),
+                            )
+                        ),
                     )
                 )
+                for raw_interval in sequence(projection.require("intervals")):
+                    interval = table(raw_interval)
+                    state = str(interval.require("state"))
+                    if state == "covered":
+                        continue
+                    start_point = sequence(interval.require("from"))
+                    end_point = sequence(interval.require("to"))
+                    cause = "no declared same-net copper"
+                    openings = tuple(str(item) for item in sequence(interval.require("openings")))
+                    if state == "opening":
+                        cause = "opening " + ", ".join(openings)
+                    elif state == "layer-absent":
+                        zone = interval.get("zone")
+                        cause = (
+                            str(projection.require("return_layer"))
+                            + " absent from "
+                            + str(interval.require("stackup"))
+                            + (" zone " + str(zone) if zone is not None else " stackup")
+                        )
+                    rows.append(
+                        (
+                            "Return gap",
+                            "from "
+                            + canonical_json(start_point)
+                            + " to "
+                            + canonical_json(end_point)
+                            + " "
+                            + str(projection.require("unit"))
+                            + ": "
+                            + cause,
+                        )
+                    )
             scope_limit = projection.get("width_scope_limitation")
             if isinstance(scope_limit, Table):
                 rows.append(

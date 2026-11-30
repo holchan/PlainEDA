@@ -62,7 +62,7 @@ Test code is grouped by responsibility under `tests/`.
 
 `tools/repo.py` coordinates source checks, generation, documentation builds, and preview.
 `tools/launch.py` prepares the checkout runtime and invokes the product.
-`tools/catalog/implementation.toml` owns the implementation inventory.
+`tools/catalog/implementation.toml` owns public operation support and execution profiles; it does not inventory source paths.
 Development dependency manifests and their local `node_modules/` live under `tools/`.
 
 == Workspaces and generated state

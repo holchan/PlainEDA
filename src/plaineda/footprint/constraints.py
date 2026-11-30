@@ -1,8 +1,6 @@
 """Constraint definitions and assignments keep their semantic ownership explicit."""
 
 from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path
 
 from plaineda.core.constraints import (
     AnalysisMode as Mode,
@@ -11,31 +9,19 @@ from plaineda.core.constraints import (
     ConstraintRule,
     CSet,
     CSetLayerGroup,
-    RuleCatalog,
-    catalog_from_data,
+    cset_catalog,
     csets_document,
     csets_from_document,
     normalize_csets,
 )
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Scalar, Table, freeze, load, sequence, table, text
+from plaineda.core.document import Scalar, Table, freeze, sequence, table, text
 from plaineda.core.values import EntityId
 from plaineda.footprint.schema import validate
 from plaineda.footprint.text import source_target, target_document
 
 LEGACY_SCHEMA = "plaineda/footprint-constraints/1"
 CONSTRAINTS_SCHEMA = "plaineda/constraints/1"
-
-
-@lru_cache(maxsize=1)
-def cset_catalog() -> RuleCatalog:
-    path = Path(__file__).parents[1] / "native/allegro/profiles/constraints-25.1-s010.toml"
-    try:
-        return catalog_from_data(load(path))
-    except OSError as exc:
-        raise PlainEDAError(
-            "PROFILE_UNAVAILABLE", "Constraint rule profile is missing.", str(path)
-        ) from exc
 
 
 @dataclass(frozen=True)

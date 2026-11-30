@@ -45,6 +45,31 @@ def shared_cset_board(root):
 
 
 class BoardApplicationTests(unittest.TestCase):
+    def test_lazy_display_uses_captured_board_and_field_reads_guard_snapshot(self):
+        with temporary_directory() as root:
+            path = root / "board.toml"
+            shutil.copyfile(EXAMPLE.parent / "blank/board.toml", path)
+            selected = registry()
+            loaded = selected.load(path, Context(EMPTY_RESOLVER))
+            original = loaded.document.require("name")
+            path.write_text(
+                path.read_text(encoding="utf-8").replace(str(original), "Edited Board"),
+                encoding="utf-8",
+            )
+            self.assertEqual(loaded.display.require("name"), original)
+            self.assertIs(loaded.display, loaded.display)
+            self.assertEqual(
+                table(
+                    table(loaded.display.require("native_capabilities")).require("preflight")
+                ).require("status"),
+                "supported",
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                selected.read(loaded, ("units",))
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            fresh = selected.load(path, Context(EMPTY_RESOLVER))
+            self.assertEqual(fresh.display.require("name"), "Edited Board")
+
     def test_why_cset_fields_follow_family_and_authored_row_across_file_and_ref(self):
         for shared in (False, True):
             for reverse in (False, True):

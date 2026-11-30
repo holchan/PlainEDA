@@ -116,8 +116,8 @@ options:
 ----
 usage: plaineda result [-h] [--at AT] [--at-s AT_S]
                        [--voltage POSITIVE NEGATIVE] [--events]
-                       [--coordinates] [--json] [--workspace PATH]
-                       [--library NAME=PATH]
+                       [--input-impedance PORT] [--coordinates] [--json]
+                       [--workspace PATH] [--library NAME=PATH]
                        report [quantity]
 
 positional arguments:
@@ -130,6 +130,9 @@ options:
   --at-s AT_S           Exact stored time in seconds (CSDF only)
   --voltage POSITIVE NEGATIVE
   --events              Stored CSDF digital updates
+  --input-impedance PORT
+                        Input impedance at port 1 or 2; other port terminated
+                        in the common reference
   --coordinates         List exact stored coordinates and source lines
   --json                Emit JSON for automation
   --workspace PATH      Select a workspace explicitly

@@ -22,11 +22,11 @@ from plaineda.footprint.constraints import (
     CONSTRAINTS_SCHEMA,
     LEGACY_SCHEMA,
     Constraints,
-    cset_catalog,
 )
 from plaineda.native.allegro import constraints as native
 from plaineda.native.allegro.board import connections
 from plaineda.native.allegro.board.connections import read_net_classes
+from plaineda.native.allegro.constraint_profile import NativeRuleCatalog, cset_catalog
 from plaineda.native.allegro.contacts import numeric
 from plaineda.native.allegro.observation import Observation
 from plaineda.native.allegro.properties import decimal_text
@@ -63,9 +63,7 @@ def plan(board: m.Board, *, allow_physical_via_lists: bool = False) -> tuple[str
     result: list[str] = []
     if board.constraints.csets:
         layers, eligible = board_constraints.topology(board)
-        state = board_constraints.cset_state(
-            board, allow_physical_via_lists=allow_physical_via_lists
-        )
+        state = cset_state(board, allow_physical_via_lists=allow_physical_via_lists)
         electrical_csets = tuple(cset for cset in state.csets if cset.family == "electrical")
         generic_state = replace(
             state,
@@ -92,7 +90,7 @@ def plan(board: m.Board, *, allow_physical_via_lists: bool = False) -> tuple[str
                 spec = catalog.find("electrical", rule.name)
                 result.append(
                     f"(unless ({spec.setter_api} {cset_name} '{spec.native_name} "
-                    f"{native.literal(rule.value)}) (error \"CONSTRAINT_VALUE_FAILED\"))"
+                    f'{native.literal(rule.value)}) (error "CONSTRAINT_VALUE_FAILED"))'
                 )
             if cset.locked:
                 result.append(
@@ -123,10 +121,7 @@ def _profiled_modes(modes: tuple[m.ConstraintMode, ...]) -> tuple[m.ConstraintMo
         if mode.family == "Electrical":
             # Keep Board Electrical modes restricted to named checks in this
             # product profile; Allegro's available checks vary by installation.
-            if (
-                mode.name not in _ELECTRICAL_MODE_CHECKS
-                or mode.name not in native.DEFAULT_MODES
-            ):
+            if mode.name not in _ELECTRICAL_MODE_CHECKS or mode.name not in native.DEFAULT_MODES:
                 raise PlainEDAError(
                     "BOARD_CONSTRAINT_MODE_UNSUPPORTED",
                     "Only characterized Electrical Impedance, Maximum_Via_Count, and "
@@ -358,9 +353,7 @@ def read_state(observed: Observation, units: Units, board: m.Board) -> m.BoardCo
         layer_order = {name: index for index, name in enumerate(layers)}
         for layer, layer_rules in per_layer.items():
             if layer_rules:
-                grouped[
-                    tuple(layer_rules[name] for name in sorted(layer_rules))
-                ].append(layer)
+                grouped[tuple(layer_rules[name] for name in sorted(layer_rules))].append(layer)
         groups = tuple(
             CSetLayerGroup(tuple(sorted(names, key=layer_order.__getitem__)), rules)
             for rules, names in sorted(
@@ -494,7 +487,7 @@ def plan_overrides(board: m.Board) -> tuple[str, ...]:
                         f"constraints.overrides[{target_name}].vias",
                     )
                 encoded = "VIA:" + ":".join(via_names) + ":" if via_names else "VIA:"
-                props.append(f'(list {native.string(prop_name)} {native.string(encoded)})')
+                props.append(f"(list {native.string(prop_name)} {native.string(encoded)})")
             else:
                 assert isinstance(value, Decimal)
                 props.append(f"(list {native.string(prop_name)} {decimal_text(value)})")
@@ -728,9 +721,7 @@ def constraints_signature(board: m.Board) -> tuple[object, ...]:
     """Canonical semantic signature across CSets, modes, NetClasses, ClassPairs, and Overrides."""
     csets_sig = signature(board)
     modes_sig = tuple((mode.family, mode.name, mode.value) for mode in board.constraints.modes)
-    classes_sig = tuple(
-        (nc.name, nc.domain.value, nc.cset) for nc in board.constraints.net_classes
-    )
+    classes_sig = tuple((nc.name, nc.domain.value, nc.cset) for nc in board.constraints.net_classes)
     pairs_sig = tuple(
         (pair.region or "", pair.classes, pair.cset) for pair in board.constraints.class_pairs
     )
@@ -758,3 +749,93 @@ def constraints_signature(board: m.Board) -> tuple[object, ...]:
 def compare_constraints(expected: m.Board, actual: m.Board) -> bool:
     """Return True iff expected and actual Boards have semantically identical constraints."""
     return constraints_signature(expected) == constraints_signature(actual)
+
+
+_NATIVE_CONTEXT = "board_brd_25.1_s010"
+
+
+def _require_board_cset_rule(
+    catalog: NativeRuleCatalog, family: str, rule_name: str, location: str
+) -> None:
+    """Require owner-specific native evidence before emitting a Board CSet rule."""
+    spec = catalog.find(family, rule_name)
+    if _NATIVE_CONTEXT not in spec.verified_contexts:
+        raise PlainEDAError(
+            "BOARD_CSET_RULE_UNVERIFIED",
+            f"Constraint rule {rule_name!r} has no verified Board route for the current "
+            "native profile.",
+            location,
+            "Keep the source unchanged; this rule remains gated until its Board owner is "
+            "characterized.",
+        )
+
+
+def cset_state(board: m.Board, *, allow_physical_via_lists: bool = False) -> Constraints:
+    unsupported = tuple(
+        item.family
+        for item in board.constraints.csets
+        if item.family not in {"physical", "spacing", "same_net", "electrical"}
+    )
+    if unsupported:
+        raise PlainEDAError(
+            "BOARD_CSET_FAMILY_UNSUPPORTED",
+            "This Board CSet family has no native transport.",
+            unsupported[0],
+        )
+    board_constraints.validate_zero_special_values(board)
+    catalog = cset_catalog()
+    for index, cset in enumerate(board.constraints.csets):
+        authored_groups = [("rules", cset.rules)]
+        authored_groups.extend(
+            (f"layers[{group_index}]", group.rules) for group_index, group in enumerate(cset.layers)
+        )
+        for group_name, rules in authored_groups:
+            for rule in rules:
+                if allow_physical_via_lists and cset.family == "physical" and rule.name == "vias":
+                    if isinstance(rule.value, tuple) and any(":" in name for name in rule.value):
+                        raise PlainEDAError(
+                            "BOARD_CSET_VIA_NAME_UNREPRESENTABLE",
+                            "A Via List name cannot contain the native ':' separator.",
+                            f"constraints.csets[{index}].{group_name}.{rule.name}",
+                        )
+                    continue
+                if cset.family == "electrical":
+                    continue
+                _require_board_cset_rule(
+                    catalog,
+                    cset.family,
+                    rule.name,
+                    f"constraints.csets[{index}].{group_name}.{rule.name}",
+                )
+        if cset.family == "electrical":
+            if cset.layers:
+                raise PlainEDAError(
+                    "BOARD_ELECTRICAL_CSET_LAYERS_UNSUPPORTED",
+                    "Electrical CSet layer scopes are not characterized.",
+                    f"constraints.csets[{index}].layers",
+                )
+            if not cset.locked:
+                raise PlainEDAError(
+                    "BOARD_CSET_FAMILY_UNSUPPORTED",
+                    "Electrical CSet definitions in this Board profile must be locked.",
+                    f"constraints.csets[{index}].locked",
+                )
+            for rule in cset.rules:
+                try:
+                    spec = catalog.find("electrical", rule.name)
+                except PlainEDAError as exc:
+                    raise PlainEDAError(
+                        "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
+                        f"Electrical CSet rule {rule.name!r} is not in the RuleCatalog.",
+                        f"constraints.csets[{index}].rules.{rule.name}",
+                    ) from exc
+                if (
+                    spec.scope is not RuleScope.GLOBAL_CSET
+                    or _NATIVE_CONTEXT not in spec.verified_contexts
+                ):
+                    raise PlainEDAError(
+                        "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
+                        f"Electrical CSet rule {rule.name!r} is not verified for Board.",
+                        f"constraints.csets[{index}].rules.{rule.name}",
+                    )
+    return Constraints(csets=board.constraints.csets, source_schema=CONSTRAINTS_SCHEMA)

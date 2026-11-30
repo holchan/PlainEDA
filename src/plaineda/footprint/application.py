@@ -226,6 +226,34 @@ def _pad_query(recipe: Table, document: Table, path: tuple[str, ...]) -> tuple[s
     return (f"pads[selector={canonical_json(native_selector)}]", *path[1:])
 
 
+def _material_query(value: Loaded, document: Table, path: tuple[str, ...]) -> tuple[str, ...]:
+    """Resolve inspected library positions through material names and model types."""
+    if not path:
+        return path
+    library = table(value.semantic.require("materials"))
+    collection, selector = field_part(path[0])
+    if not selector:
+        return path
+    if collection == "removed":
+        selected = lookup(library, path[:1])
+        rows = sequence(document.get("removed", ()))
+        return (f"removed[index={rows.index(selected)}]", *path[1:])
+    if collection != "materials":
+        return path
+    material = table(lookup(library, path[:1]))
+    query = (f"materials[name={canonical_json(material.require('name'))}]", *path[1:])
+    if len(path) > 1:
+        collection, selector = field_part(path[1])
+        if collection == "models" and selector:
+            model = table(lookup(material, path[1:2]))
+            query = (
+                query[0],
+                f"models[type={canonical_json(model.require('type'))}]",
+                *path[2:],
+            )
+    return query
+
+
 def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     if value.graph is None or value.path is None:
         raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Provenance requires a source closure.")
@@ -244,6 +272,9 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
         query = path[1:]
         if domain == "pins":
             query = _pin_query(value, query)
+        if domain == "materials":
+            document = graph.resolve_table(source(raw), owner=graph.owner(raw, owner))
+            query = _material_query(value, document, query)
         if domain == "text" and query and field_part(query[0])[1]:
             # Re-resolve the selected presentation relationship with complete
             # source metadata before explaining its normalized inspection rows.

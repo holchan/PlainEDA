@@ -28,6 +28,12 @@ def parser(sub: CommandGroup) -> argparse.ArgumentParser:
     result.add_argument("--voltage", nargs=2, metavar=("POSITIVE", "NEGATIVE"))
     result.add_argument("--events", action="store_true", help="Stored CSDF digital updates")
     result.add_argument(
+        "--input-impedance",
+        type=int,
+        metavar="PORT",
+        help="Input impedance at port 1 or 2; other port terminated in the common reference",
+    )
+    result.add_argument(
         "--coordinates", action="store_true", help="List exact stored coordinates and source lines"
     )
     return result
@@ -97,8 +103,7 @@ def _show_inventory(
             ("S22", 2, 2),
         ):
             print(
-                f"  {name} [1] (dimensionless; outgoing port {outgoing}, "
-                f"incident port {incident})"
+                f"  {name} [1] (dimensionless; outgoing port {outgoing}, incident port {incident})"
             )
     print("Use --coordinates for exact stored query points.")
     return 0
@@ -112,7 +117,14 @@ def run(args: argparse.Namespace) -> int:
         args.events
         or any(
             value is not None
-            for value in (args.quantity, args.at, args.at_s, args.at_hz, args.voltage)
+            for value in (
+                args.quantity,
+                args.at,
+                args.at_s,
+                args.at_hz,
+                args.voltage,
+                args.input_impedance,
+            )
         )
     ):
         raise PlainEDAError(
@@ -128,6 +140,13 @@ def run(args: argparse.Namespace) -> int:
             or re.match(rb"#H[ \t]*(?:\r|\n|$)", raw.lstrip()) is not None
         )
         if csdf:
+            if args.input_impedance is not None:
+                raise PlainEDAError(
+                    "RESULT_QUERY_INVALID",
+                    "Input impedance requires Touchstone S RI data.",
+                    str(args.report),
+                    "Use a two-port Touchstone export.",
+                )
             waveform = csdf_readback.read(raw)
             if args.coordinates:
                 return _show_coordinates(waveform.coordinates(), raw, machine=args.json)
@@ -197,9 +216,18 @@ def run(args: argparse.Namespace) -> int:
             (b"!", b"#", b"[")
         )
         report = touchstone_readback.read(raw) if touchstone else pspice_readback.read(raw)
+        if args.input_impedance is not None and (
+            not touchstone or args.quantity is not None or args.input_impedance not in (1, 2)
+        ):
+            raise PlainEDAError(
+                "RESULT_QUERY_INVALID",
+                "Select input impedance alone on Touchstone S RI data.",
+                str(args.report),
+                "Use --input-impedance 1 or 2 with one frequency.",
+            )
         if args.coordinates:
             return _show_coordinates(report.coordinates(), raw, machine=args.json)
-        if args.quantity is None:
+        if args.quantity is None and args.input_impedance is None:
             if args.at is not None or args.at_hz is not None:
                 raise PlainEDAError(
                     "RESULT_QUERY_INVALID",
@@ -223,6 +251,26 @@ def run(args: argparse.Namespace) -> int:
                 bare_hz=args.at_hz is not None,
                 allow_zero=touchstone,
             )
+            if args.input_impedance is not None and isinstance(report, touchstone_readback.Network):
+                impedance = report.input_impedance(args.input_impedance, hz)
+                result = impedance.document()
+                if not args.json:
+                    print(
+                        f"Input impedance port {impedance.port}: {impedance.value[0]} + "
+                        f"({impedance.value[1]})j ohm at {impedance.operand.at_hz} Hz "
+                        f"(derived; port {3 - impedance.port} assumed terminated in "
+                        f"{report.basis.reference} ohm)"
+                    )
+                else:
+                    print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+                return 0
+            if args.quantity is None:
+                raise PlainEDAError(
+                    "RESULT_QUERY_INVALID",
+                    "Supply one result query.",
+                    str(args.report),
+                    "Select a stored quantity or input impedance.",
+                )
             sample = report.query(args.quantity, hz)
             result = sample.document()
             if not args.json:

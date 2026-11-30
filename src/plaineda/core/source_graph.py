@@ -205,6 +205,26 @@ class Snapshot:
                 raise PlainEDAError("INPUT_CHANGED", "A resolved input changed.", str(item.path))
         self.verify_bindings()
 
+    def verify_consistent(self, other: Snapshot) -> None:
+        """Guard a comparison without combining its operands' captured closures."""
+        inputs = {_path_key(item.path): item for item in self.inputs}
+        for item in other.inputs:
+            previous = inputs.get(_path_key(item.path))
+            if previous is not None and previous.digest != item.digest:
+                raise PlainEDAError("INPUT_CHANGED", "A resolved input changed.", str(item.path))
+        bindings = {_path_key(item.alias): item for item in self.path_bindings}
+        for binding in other.path_bindings:
+            previous = bindings.get(_path_key(binding.alias))
+            if previous is not None and _path_key(previous.target) != _path_key(binding.target):
+                raise PlainEDAError(
+                    "INPUT_CHANGED",
+                    "A source path selected a different filesystem target during comparison.",
+                    str(binding.alias),
+                    "Restore the original link target or resolve the source again.",
+                )
+        self.verify()
+        other.verify()
+
     def verify_bindings(self) -> None:
         """Ensure every selected alias still resolves to its captured target."""
         for binding in self.path_bindings:

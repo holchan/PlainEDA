@@ -406,11 +406,9 @@ def rendered_outputs() -> dict[str, str]:
     fields = read("src/plaineda/footprint/catalog/fields.toml")["fields"]
     rules = read("src/plaineda/native/allegro/profiles/footprint-25.1.toml")["rules"]
     implementation = read("tools/catalog/implementation.toml")
-    areas = implementation["areas"]
     output: dict[str, str] = {}
     support = {
         "schema": "plaineda/allegro-support/1",
-        "implementation": next(area["status"] for area in areas if area["id"] == "allegro-adapter"),
         **implementation["execution"]["allegro"],
     }
     output["../../../../../src/plaineda/native/allegro/support.toml"] = (

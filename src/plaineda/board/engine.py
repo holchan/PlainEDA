@@ -25,7 +25,7 @@ from plaineda.core.constraints import csets_document
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, freeze, sequence, table, text
 from plaineda.core.geometry import Circle, Line, Point
-from plaineda.core.source_graph import Resolved, SourceGraph
+from plaineda.core.source_graph import Resolved, Snapshot, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.core.values import Units, resolve_extraction_units
 from plaineda.core.values import number as exact_number
@@ -1131,6 +1131,7 @@ def extract(
     accuracy: int | None = None,
     project_unit: str | None = None,
     project_accuracy: int | None = None,
+    project_snapshot: Snapshot | None = None,
     report_output: Path | None = None,
     mode: Literal["normal", "debug"] = "normal",
     operation_report_output: Path | None = None,
@@ -1156,7 +1157,13 @@ def extract(
             destination,
             state,
             replace=replace,
-            inputs=((native, input_digest_before),),
+            inputs=(
+                (native, input_digest_before),
+                *(project_snapshot.publication_inputs if project_snapshot is not None else ()),
+            ),
+            input_guard=(
+                project_snapshot.verify_bindings if project_snapshot is not None else None
+            ),
             keep_previous=keep_previous,
         ) as publication:
             isolated = publication.directory / "observe"
@@ -1191,6 +1198,12 @@ def extract(
                 stage_results,
                 operation_report,
             )
+            operation_report.value(
+                "grid_conversion_status",
+                "COMPUTED" if target_units != observed_units else "UNCHANGED",
+            )
+            operation_report.value("grid_conversion_target_units", target_units.name)
+            operation_report.value("grid_conversion_target_accuracy", target_units.accuracy)
             board = converted.board
             root = _run_stage(
                 "canonical_source_serialization",

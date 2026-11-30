@@ -9,9 +9,11 @@ from typing import Literal
 
 from plaineda.capture.ports import CapturePort, SchematicProjection
 from plaineda.capture.report import CaptureExtractionReport
+from plaineda.core.comparison import compare
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
+from plaineda.schematic.comparison import state as authoring_state
 from plaineda.schematic.model import (
     Schematic,
 )
@@ -117,11 +119,7 @@ def extract(
             source = write_sources(value, publication.staged)
             report.complete("canonical_source_serialization")
             report.begin("canonical_source_validation")
-            loaded = load(source)
-            if projection(loaded.value) != projection(value):
-                raise PlainEDAError(
-                    "CANONICAL_ROUNDTRIP_MISMATCH", "Schematic source serialization changed state."
-                )
+            _validate_sources(value, source)
             report.complete("canonical_source_validation")
 
             if mode == "debug":
@@ -191,7 +189,9 @@ def extract(
                 )
             report.complete("input_integrity")
             report.begin("canonical_source_publication")
-            publication.commit(lambda candidate: load(candidate / "schematic.toml"))
+            publication.commit(
+                lambda candidate: _validate_sources(value, candidate / "schematic.toml")
+            )
             report.complete("canonical_source_publication")
         report.finish(
             input_after=_raw_file_sha256(native),
@@ -312,9 +312,30 @@ def _extract_candidate(
     capture.verify_flat(value, copied, isolated / "flat")
     destination.parent.mkdir(parents=True, exist_ok=True)
     source_path = write_sources(value, destination)
-    loaded = load(source_path)
-    if projection(loaded.value) != projection(value):
-        raise PlainEDAError(
-            "CANONICAL_ROUNDTRIP_MISMATCH", "Schematic source serialization changed state."
-        )
+    _validate_sources(value, source_path)
     return value, source_path
+
+
+def _validate_sources(expected: Schematic, source: Path) -> None:
+    """Check authored state and the self-contained published source closure."""
+    resolved = load(source)
+    changes = compare(
+        authoring_state(expected, published=True),
+        authoring_state(resolved.value, published=True),
+    )
+    if changes:
+        change = changes[0]
+        raise PlainEDAError(
+            "CANONICAL_ROUNDTRIP_MISMATCH",
+            f"Schematic source serialization changed {change.path}: "
+            f"{change.before!r} -> {change.after!r}.",
+            change.path,
+        )
+    for item in resolved.snapshot.inputs:
+        if not item.path.resolve().is_relative_to(source.parent.resolve()):
+            raise PlainEDAError(
+                "CANONICAL_ROUNDTRIP_MISMATCH",
+                "Extracted Schematic sources must include their dependencies within the package.",
+                str(item.path),
+            )
+    resolved.snapshot.verify()

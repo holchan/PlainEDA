@@ -361,6 +361,12 @@ Its `[sweep]` table declares `start = "1 GHz"`, `stop = "10 GHz"` and `sampling 
 Voltage, current, impedance and frequency quantities require explicit dimensionally correct units and positive values; sweep start must be lower than stop.
 
 For a supported horizontal or vertical single-segment TOP route with both signal pins anchored, `return_projection` reports centerline coverage and physical width-rule scopes.
+Signal width and Region-Class scopes are measured independently of return coverage on a Board in millimeters.
+If return ports, outline, stackup or copper prevent coverage measurement, `status`, `reason` and `field` retain the coverage verdict.
+A resolved signal trace still supplies `route`, `signal_net`, `signal_layer`, `unit` and available width readings or their own limitations; unmeasured `intervals` and `lengths` are absent and querying them returns `FIELD_NOT_FOUND`.
+For example, removing all return copper reports `return-copper-missing` at `copper.shapes` while preserving drawn width, rule minima and `below_minimum` comparisons with their authored origins.
+Human inspection displays the coverage refusal alongside the signal readings.
+An ambiguous or unsupported signal route supplies only the refusal, without inferred width or scopes.
 Rectangular outline, stackup zones, return copper, voids and active Regions are intersected along the routing axis; endpoints follow the declared port order and lengths use Board units.
 Diagonal routes remain unavailable; a route running along a copper, void, zone or active Region rectangle edge reports `boundary-coincidence`.
 Route, `copper` and `openings` selectors use the Board inspection row order. Follow an `openings` selector directly in `plaineda inspect BOARD`; use `plaineda why STUDY 'return_projection.intervals[index=N].from'` to locate the authored void edge, including after source rows are reordered or through a shared Ref. `why` on a copper interval or width-scope endpoint identifies its contributing authored edge; a port-clipped endpoint retains its port and route anchor.

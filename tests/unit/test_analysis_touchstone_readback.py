@@ -14,8 +14,10 @@ from decimal import ROUND_UP, Decimal, DefaultContext, Inexact, Rounded, localco
 from pathlib import Path
 from unittest.mock import patch
 
+from plaineda.analysis.readback import ReportError
 from plaineda.analysis.touchstone_readback import read
 from plaineda.cli import main
+from plaineda.core.diagnostics import PlainEDAError
 
 RAW = (
     b"! directional control\n# GHz S RI R +5.0e1\n"
@@ -25,6 +27,117 @@ RAW = (
 
 
 class TouchstoneResultTests(unittest.TestCase):
+    def test_input_impedance_diagonals_provenance_and_termination(self):
+        raw = b"# GHz S RI R +5.0e1\n1 0 +0.5 0.25 -0.50 0 0.125 -0.5 0\n"
+        repeating = "16.666666666666666666666666666666666666666666666667"
+        for labels in (b"", b"!Port1::launch\n!Port2::load\n"):
+            for off_diagonal in (b"0.25 -0.50 0 0.125", b"-2 3 4 -5"):
+                data = labels + raw.replace(b"0.25 -0.50 0 0.125", off_diagonal)
+                self.path.write_bytes(data)
+                network = read(data)
+                for port, expected, flags, columns in (
+                    (1, ("30", "40"), (False, False), [2, 3]),
+                    (2, (repeating, "0"), (True, False), [8, 9]),
+                ):
+                    with self.subTest(labels=labels, port=port, off_diagonal=off_diagonal):
+                        reading = network.input_impedance(port, Decimal("1e9"))
+                        self.assertEqual(reading.value, expected)
+                        self.assertEqual(reading.rounded, flags)
+                        status, document = self.invoke(
+                            "--input-impedance", str(port), "--at", "1 GHz"
+                        )
+                        self.assertEqual(status, 0, document)
+                        self.assertEqual(document["value"], list(expected))
+                        self.assertEqual(document["rounded"], list(flags))
+                        self.assertEqual(document["selected_port"], port)
+                        self.assertEqual(document["terminated_port"], 3 - port)
+                        self.assertEqual(document["reference_ohm"], "+5.0e1")
+                        self.assertEqual(document["option_line"], 1 + labels.count(b"\n"))
+                        self.assertEqual(document["sha256"], hashlib.sha256(data).hexdigest())
+                        self.assertEqual(document["sampling"], "derived")
+                        self.assertEqual(document["unit"], "ohm")
+                        self.assertEqual(document["at_hz"], "1E+9")
+                        self.assertEqual(document["phasor_time_convention"], "unspecified")
+                        _, stored = self.invoke(f"S{port}{port}", "--at", "1 GHz")
+                        self.assertEqual(document["operand"], stored)
+                        self.assertEqual(document["operand"]["origin"]["columns"], columns)
+                        with localcontext() as context:
+                            context.prec = 2
+                            context.Emin, context.Emax = -2, 2
+                            context.rounding = ROUND_UP
+                            context.traps[Inexact] = context.traps[Rounded] = True
+                            context.clear_flags()
+                            self.assertEqual(network.input_impedance(port, Decimal("1e9")), reading)
+                            self.assertFalse(any(context.flags.values()))
+                self.assertEqual(self.path.read_bytes(), data)
+        self.assertEqual(
+            read(raw.replace(b"+5.0e1", b"75")).input_impedance(1, Decimal("1e9")).value,
+            ("45", "60"),
+        )
+        status, human = self.invoke("--input-impedance", "1", "--at", "1 GHz", human=True)
+        self.assertEqual(status, 0, human)
+        self.assertIn("port 2 assumed terminated in +5.0e1 ohm", human)
+        self.assertIn("30 + (40)j ohm", human)
+
+    def test_input_impedance_extremes_and_located_refusals(self):
+        raw = b"# Hz S RI R 50\n" + b"".join(
+            f"{index} {gamma} 0 0 0 0 0 0 0\n".encode()
+            for index, gamma in enumerate(("0", "-1", "1", "0.9999", "2"))
+        )
+        network = read(raw)
+        for hz, expected in ((0, "50"), (1, "0"), (3, "999950"), (4, "-150")):
+            self.assertEqual(network.input_impedance(1, Decimal(hz)).value, (expected, "0"))
+        with self.assertRaises(ReportError) as caught:
+            network.input_impedance(1, Decimal(2))
+        self.assertEqual(caught.exception.line, 4)
+        self.assertEqual(caught.exception.diagnostic.code, "RESULT_QUANTITY_UNAVAILABLE")
+        self.assertIn("singular", caught.exception.diagnostic.message)
+        self.assertEqual(network.query("S11", Decimal(2)).value, ("1", "0"))
+        for port in (0, 3, True, "1"):
+            with self.assertRaises(PlainEDAError) as caught:
+                network.input_impedance(port, Decimal(0))
+            self.assertEqual(caught.exception.diagnostic.code, "RESULT_QUERY_INVALID")
+        self.path.write_bytes(raw)
+        _, error = self.invoke("--input-impedance", "1", "--at", "2.5 Hz")
+        self.assertEqual(error["error"], "RESULT_FREQUENCY_UNAVAILABLE")
+        self.assertIn("2, 3", error["message"])
+        extreme = b"# Hz S RI R 1e99\n1 1 1e-99 0 0 0 0 0 0\n"
+        self.path.write_bytes(extreme)
+        status, stored = self.invoke("S11", "--at", "1 Hz")
+        self.assertEqual(status, 0, stored)
+        self.assertEqual(stored["value"], ["1", "1e-99"])
+        status, error = self.invoke("--input-impedance", "1", "--at", "1 Hz")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_QUANTITY_UNAVAILABLE")
+        self.assertEqual(error["location"], f"{self.path}:line 2")
+        self.assertIn("imaginary component", error["message"])
+        self.assertIn("range", error["message"])
+        self.path.write_bytes(extreme + b"2 0 0\n")
+        _, error = self.invoke("--input-impedance", "1", "--at", "1 Hz")
+        self.assertEqual(error["error"], "RESULT_TOUCHSTONE_INVALID")
+        self.assertEqual(error["location"], f"{self.path}:line 3")
+
+    def test_input_impedance_cli_rejects_conflicting_queries_and_other_formats(self):
+        for args in (
+            ("S11", "--input-impedance", "1", "--at", "1 GHz"),
+            ("--input-impedance", "1"),
+            ("--input-impedance", "3", "--at", "1 GHz"),
+            ("--input-impedance", "1", "--at", "1 GHz", "--at-hz", "1e9"),
+            ("--input-impedance", "1", "--coordinates"),
+            ("--input-impedance", "1", "--voltage", "a", "b", "--at", "1 GHz"),
+        ):
+            status, error = self.invoke(*args)
+            self.assertEqual(status, 1, error)
+            self.assertEqual(error["error"], "RESULT_QUERY_INVALID")
+        fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "analysis"
+        for fixture in (fixtures / "csdf" / "osc-excerpt.csd", fixtures / "pspice-ac-print"):
+            if fixture.is_dir():
+                fixture = next(fixture.rglob("*.out"))
+            self.path = fixture
+            status, error = self.invoke("--input-impedance", "1", "--at", "1 GHz")
+            self.assertEqual(status, 1, error)
+            self.assertEqual(error["error"], "RESULT_QUERY_INVALID")
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="two port result ")
         self.addCleanup(temporary.cleanup)

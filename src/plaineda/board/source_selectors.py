@@ -37,6 +37,22 @@ def route_positions(board: model.Board) -> dict[int, int]:
     return _positions(source_rows, visible)
 
 
+def inspected_routing(
+    board: model.Board,
+) -> tuple[tuple[tuple[model.Route, str], ...], tuple[tuple[model.Via, str], ...]]:
+    """Return normalized physical conductors in the order exposed by Board inspection."""
+    routing = source.inspected_routing(board.routing)
+    routes = routing.routes
+    inspected_routes = tuple(
+        (route, f"routing.routes[index={index}]") for index, route in enumerate(routes)
+    )
+
+    inspected_vias = tuple(
+        (via, f"routing.vias[index={index}]") for index, via in enumerate(routing.vias)
+    )
+    return inspected_routes, inspected_vias
+
+
 def copper_positions(board: model.Board) -> dict[int, int]:
     """Map copper model rows to the canonical order shown by Board inspection."""
     visible = sequence(_canonical_section("copper", board.copper).get("shapes", ()))

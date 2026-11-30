@@ -1,0 +1,1847 @@
+schema = "plaineda/constraint-rule-catalog/1"
+profile = "portable-cset-rules"
+
+[[rules]]
+family = "physical"
+name = "allow_etch"
+scope = "per_layer"
+type = "boolean"
+unit = "none"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "allow_padconnect"
+scope = "per_layer"
+type = "enum"
+unit = "none"
+eligible_layers = "conductor"
+choices = ["ALL_ALLOWED", "VIAS_PINS_ONLY", "VIAS_VIAS_ONLY", "NOT_ALLOWED"]
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "allow_ts"
+scope = "per_layer"
+type = "enum"
+unit = "none"
+eligible_layers = "conductor"
+choices = ["NOT_ALLOWED", "ANYWHERE", "PINS_ONLY", "PIN_VIAS_ONLY"]
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "bbvia_stagger_max"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "bbvia_stagger_min"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "dp_coupled_minus"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "dp_coupled_plus"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "dp_min_gap"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "dp_neck_gap"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "dp_primary_gap"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "necklength_max"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "neckwidth_min"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "vias"
+scope = "global_cset"
+type = "ordered_padstack_list"
+unit = "none"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "width_max"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "physical"
+name = "width_min"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_bbvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_gap"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_hole_bbvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_hole_pin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_hole_pin_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_hole_uvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_testpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_testvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bbvia_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bondpad_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bondpad_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "bondpad_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "hole_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "hole_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "line_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "line_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "pin_hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "pin_hole_pin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "pin_hole_pin_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "pin_hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "pin_hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "shape_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "smdpin_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "smdpin_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "smdpin_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "smdpin_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "smdpin_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testpin_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testpin_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testpin_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testpin_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testpin_testpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testpin_testvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testpin_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testpin_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testvia_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testvia_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testvia_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testvia_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testvia_testvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testvia_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "testvia_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thrupin_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thrupin_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thrupin_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thrupin_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thrupin_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thrupin_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thvia_hole_bbvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thvia_hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thvia_hole_pin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thvia_hole_pin_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thvia_hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thvia_hole_thvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thvia_hole_uvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "thvia_hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_bbvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_hole_pin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_hole_pin_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_hole_uvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_testpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_testvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_uvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "uvia_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "via_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "via_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "via_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "spacing"
+name = "via_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_bbvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_hole_bbvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_hole_pin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_hole_pin_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_hole_uvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_testpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_testvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bbvia_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bondpad_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bondpad_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "bondpad_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "hole_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "hole_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "line_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "line_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "pin_hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "pin_hole_pin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "pin_hole_pin_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "pin_hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "pin_hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "same_net"
+scope = "per_layer"
+type = "boolean"
+unit = "none"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "shape_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "smdpin_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "smdpin_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "smdpin_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "smdpin_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "smdpin_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testpin_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testpin_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testpin_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testpin_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testpin_testpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testpin_testvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testpin_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testpin_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testvia_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testvia_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testvia_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testvia_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testvia_testvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testvia_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "testvia_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thrupin_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thrupin_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thrupin_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thrupin_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thrupin_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thrupin_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thvia_hole_bbvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thvia_hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thvia_hole_pin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thvia_hole_pin_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thvia_hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thvia_hole_thvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thvia_hole_uvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "thvia_hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_bbvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_hole_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_hole_pin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_hole_pin_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_hole_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_hole_uvia_hole"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_hole_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_smdpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_testpin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_testvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_thrupin"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_uvia"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "uvia_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "via_bondpad"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "via_line"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "via_shape"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "same_net"
+name = "via_via"
+scope = "per_layer"
+type = "length"
+unit = "design"
+eligible_layers = "conductor"
+evidence = "NATIVE_DRA_SAVE_REOPEN"
+
+[[rules]]
+family = "electrical"
+name = "Maximum_Via_Count"
+scope = "global_cset"
+type = "integer"
+unit = "count"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_SAVE_REOPEN"
+
+[[rules]]
+family = "electrical"
+name = "Maximum_Layer_Transition_Count"
+scope = "global_cset"
+type = "integer"
+unit = "count"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Total_Etch_Length"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Maximum_Stub_Length"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Maximum_Via_Stub_Length"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Maximum_Exposed_Length"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Differential_Pair_Primary_Gap"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Impedance_Fanout_Max_Length"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Max_Ignored_Reference_Path_Deviation_Length"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Maximum_RSS_Fiber_Weave_Length"
+scope = "global_cset"
+type = "length"
+unit = "design"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Impedance"
+scope = "global_cset"
+type = "string"
+unit = "none"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Propagation_Delay"
+scope = "global_cset"
+type = "string"
+unit = "none"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Relative_Propagation_Delay"
+scope = "global_cset"
+type = "string"
+unit = "none"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Match_Via_Count"
+scope = "global_cset"
+type = "string"
+unit = "none"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Parallelism"
+scope = "global_cset"
+type = "string"
+unit = "none"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Maximum_Crosstalk"
+scope = "global_cset"
+type = "string"
+unit = "none"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "Maximum_Peak_Crosstalk"
+scope = "global_cset"
+type = "string"
+unit = "none"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"
+
+[[rules]]
+family = "electrical"
+name = "LayerSet_group"
+scope = "global_cset"
+type = "string"
+unit = "none"
+evidence = "CADENCE_AXLCNSECSETVALUE_API_AND_NATIVE_BOARD_PROFILE"

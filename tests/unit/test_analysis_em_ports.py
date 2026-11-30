@@ -1,15 +1,19 @@
 """Exact offline EM-port contracts, guarded closure and source authoring controls."""
 
 import itertools
+import json
 import shutil
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from decimal import Decimal, Inexact, InvalidOperation, Overflow, Rounded, localcontext
 from fractions import Fraction
+from io import StringIO
 from pathlib import Path
 
 from plaineda import application
-from plaineda.core.composition import field_path
+from plaineda.cli import main
+from plaineda.core.composition import field_part, field_path, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import (
     Table,
@@ -201,6 +205,130 @@ class EmPortTests(unittest.TestCase):
             self.loaded()
         self.assertEqual(raised.exception.diagnostic.code, "PORT_SURFACE_AMBIGUOUS")
         self.assertIn(f"{provider}:sheets.launch.faces[1]", raised.exception.diagnostic.message)
+
+    def test_quoted_fields_preserve_readings_and_public_why_origins(self):
+        value = self.loaded()
+        for bare, variants in (
+            ("line.from_mm", ('"line".from_mm', 'line."from_mm"', '"line"."from_mm"')),
+            ("line.to_mm", ('"line".to_mm', 'line."to_mm"', '"line"."to_mm"')),
+            ("surface.area_mm2", ('"surface".area_mm2', '"surface"."area_mm2"')),
+        ):
+            expected = self.registry.read(value, field_path(f"ports[name=input].{bare}"))
+            for suffix in (bare, *variants):
+                query = f'"ports"[name="input"].{suffix}'
+                with self.subTest(query=query):
+                    reading = self.registry.read(value, field_path(query))
+                    self.assertEqual(reading.value, expected.value)
+                    self.assertEqual(reading.origins, expected.origins)
+                    with redirect_stdout(StringIO()) as output:
+                        status = main(["--json", "why", str(self.path), query])
+                    self.assertEqual(status, 0, output.getvalue())
+                    why = json.loads(output.getvalue(), parse_float=Decimal)
+                    self.assertEqual(freeze(why["value"]), expected.value)
+                    self.assertEqual(
+                        tuple((o["source"], o["field"]) for o in why["origins"]),
+                        tuple((o.source, ".".join(o.field)) for o in expected.origins),
+                    )
+        for suffix in ('"line"."missing"', '"surface"[index=0].area_mm2'):
+            with self.subTest(suffix=suffix), self.assertRaises(PlainEDAError) as raised:
+                self.registry.read(value, field_path(f"ports[name=input].{suffix}"))
+            self.assertEqual(raised.exception.diagnostic.code, "FIELD_NOT_FOUND")
+
+    def rename_geometry_keys(self, sheet, conductor):
+        document = load(self.geometry)
+        metals = table(document.require("conductors"))
+        sheets = table(document.require("sheets"))
+        document = document.with_field(
+            "conductors", metals.without("SIG").with_field(conductor, metals.require("SIG"))
+        ).with_field("sheets", sheets.without("launch").with_field(sheet, sheets.require("launch")))
+        self.geometry.write_text(dumps(document), encoding="utf-8")
+        for index in (0, 1):
+            self.row_change(index, "positive", conductor)
+            surface = table(
+                table(sequence(load(self.path).require("ports"))[index]).require("surface")
+            )
+            self.row_change(index, "surface", surface.with_field("sheet", sheet))
+
+    def test_non_bmp_and_literal_names_resolve_origins_at_forwarded_owner(self):
+        sheet, conductor = "launch.\U00010400", "3V3[+]"
+        self.rename_geometry_keys(sheet, conductor)
+        provider = self.geometry.with_name("provider.toml")
+        self.geometry.rename(provider)
+        self.geometry.write_text('ref = "provider.toml"\n', encoding="utf-8")
+        value = self.loaded()
+        source = load(provider)
+        faces = sequence(table(table(source.require("sheets")).require(sheet)).require("faces"))
+        for index, name in enumerate(("input", "output")):
+            port = self.ports(value)[index]
+            self.assertEqual(port.require("positive"), conductor)
+            self.assertEqual(table(port.require("surface")).require("sheet"), sheet)
+            for suffix, point, terminal in (
+                ('"line"."from_mm"', (index * 10, 0, 0), "REF"),
+                ('"line"."to_mm"', (index * 10, 0, 1), conductor),
+                ('"surface".area_mm2', 2, None),
+            ):
+                reading = self.registry.read(value, field_path(f"ports[name={name}].{suffix}"))
+                self.assertEqual(reading.value, point)
+                geometry_origins = tuple(o for o in reading.origins if o.category == "shared-ref")
+                self.assertEqual(len(geometry_origins), 3 if terminal is None else 5)
+                for origin in geometry_origins:
+                    self.assertEqual(origin.source, str(provider))
+                    actual = lookup(source, origin.field)
+                    if origin.field[0] == "sheets":
+                        self.assertEqual(field_part(origin.field[1]), (sheet, ""))
+                        self.assertEqual(origin.field[2], f"faces[index={index}]")
+                        self.assertEqual(actual, table(faces[index]).require(origin.field[-1]))
+                    elif origin.field[0] == "conductors":
+                        self.assertEqual(field_part(origin.field[1]), (terminal, ""))
+                        metal = table(table(source.require("conductors")).require(terminal))
+                        self.assertEqual(actual, metal.require(origin.field[-1]))
+                    else:
+                        self.assertEqual(actual, "um")
+
+    def test_literal_geometry_diagnostics_keep_source_rows_and_owner(self):
+        sheet, conductor = "launch.\U00010400", "PWR.1[+]"
+        self.rename_geometry_keys(sheet, conductor)
+        original = load(self.geometry)
+        metals = table(original.require("conductors"))
+        broken = metals.with_field(conductor, table(metals.require(conductor)).without("max"))
+        self.geometry.write_text(dumps(original.with_field("conductors", broken)), encoding="utf-8")
+        with self.assertRaises(PlainEDAError) as raised:
+            self.registry.load(self.geometry, application.Context(Resolver(())), portable=True)
+        self.assertEqual(raised.exception.diagnostic.code, "MISSING_FIELD")
+        self.assertEqual(
+            raised.exception.diagnostic.location, f'{self.geometry}:conductors."PWR.1[+]".max'
+        )
+        sheets = table(original.require("sheets"))
+        selected = table(sheets.require(sheet))
+        faces = sequence(selected.require("faces"))
+        duplicated = selected.with_field("faces", (faces[0], faces[0], faces[1]))
+        provider = self.geometry.with_name("provider.toml")
+        provider.write_text(
+            dumps(original.with_field("sheets", sheets.with_field(sheet, duplicated))),
+            encoding="utf-8",
+        )
+        self.geometry.write_text('ref = "provider.toml"\n', encoding="utf-8")
+        with self.assertRaises(PlainEDAError) as raised:
+            self.loaded()
+        diagnostic = raised.exception.diagnostic
+        self.assertEqual(diagnostic.code, "PORT_SURFACE_AMBIGUOUS")
+        self.assertEqual(diagnostic.location, f"{self.path}:ports[0].surface.at")
+        for index in (0, 1):
+            related = f'{provider}:sheets."{sheet}".faces[{index}]'
+            self.assertIn(related, diagnostic.message)
+            self.assertIn(related, diagnostic.remedy)
+
+        broken_metal = table(metals.require(conductor)).with_field("min", (1, -1000, 1000))
+        provider.write_text(
+            dumps(original.with_field("conductors", metals.with_field(conductor, broken_metal))),
+            encoding="utf-8",
+        )
+        with self.assertRaises(PlainEDAError) as raised:
+            self.loaded()
+        diagnostic = raised.exception.diagnostic
+        self.assertEqual(diagnostic.code, "PORT_EDGE_CONTACT_REQUIRED")
+        self.assertEqual(diagnostic.location, f"{self.path}:ports[0].positive")
+        self.assertIn(f'{provider}:conductors."{conductor}"', diagnostic.message)
 
     def test_polarity_edit_updates_origins_and_refuses_stale_facts(self):
         original = self.loaded()

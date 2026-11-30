@@ -190,10 +190,19 @@ class BoardStudyTests(unittest.TestCase):
                 projection = table(
                     load(package / "study.toml").display.require("return_projection")
                 )
-                self.assertEqual(
-                    dict(projection.entries),
-                    {"status": "unavailable", "reason": reason, "field": field},
-                )
+                self.assertEqual(projection.require("status"), "unavailable")
+                self.assertEqual(projection.require("reason"), reason)
+                self.assertEqual(projection.require("field"), field)
+                if reason == "ambiguous-route":
+                    self.assertEqual(
+                        dict(projection.entries),
+                        {"status": "unavailable", "reason": reason, "field": field},
+                    )
+                else:
+                    self.assertEqual(projection.require("width"), Decimal("0.20"))
+                    self.assertEqual(len(sequence(projection.require("width_scopes"))), 3)
+                    self.assertIsNone(projection.get("intervals"))
+                    self.assertIsNone(projection.get("lengths"))
         reason, field, filename, old, new = cases[3]
         with self.subTest(reason=reason), temporary_directory() as root:
             package = root / "package"
@@ -203,10 +212,12 @@ class BoardStudyTests(unittest.TestCase):
             self.assertIn(old, source)
             target.write_text(source.replace(old, new))
             projection = table(load(package / "study.toml").display.require("return_projection"))
-            self.assertEqual(
-                dict(projection.entries),
-                {"status": "unavailable", "reason": reason, "field": field},
-            )
+            self.assertEqual(projection.require("status"), "unavailable")
+            self.assertEqual(projection.require("reason"), reason)
+            self.assertEqual(projection.require("field"), field)
+            self.assertEqual(projection.require("width"), Decimal("0.20"))
+            self.assertEqual(len(sequence(projection.require("width_scopes"))), 3)
+            self.assertIsNone(projection.get("lengths"))
 
     def test_thermal_power_map_projects_placed_blocks_without_logical_nets(self):
         value = load(THERMAL_FIXTURE / "study.toml")
@@ -1041,13 +1052,20 @@ def test_axis_projection_keeps_refusals_and_width_limits(vertical, case):
         value = load(package / "study.toml")
         projection = table(value.display.require("return_projection"))
         if case != "taper":
-            assert dict(projection.entries) == {
-                "status": "unavailable",
-                "reason": "unsupported-route" if case == "diagonal" else "boundary-coincidence",
-                "field": "routing.routes[index=0]"
-                if case == "diagonal"
-                else f"copper.shapes[index={1 if vertical else 0}]",
-            }
+            assert projection.require("status") == "unavailable"
+            if case == "diagonal":
+                assert dict(projection.entries) == {
+                    "status": "unavailable",
+                    "reason": "unsupported-route",
+                    "field": "routing.routes[index=0]",
+                }
+            else:
+                assert projection.require("reason") == "boundary-coincidence"
+                assert projection.require("field") == f"copper.shapes[index={1 if vertical else 0}]"
+                assert projection.require("width") == Decimal("0.20")
+                assert len(sequence(projection.require("width_scopes"))) == 3
+                assert projection.get("lengths") is None
+                assert projection.get("intervals") is None
         else:
             assert projection.require("status") == "described"
             assert (
@@ -1146,3 +1164,43 @@ def test_vertical_human_and_json_endpoints_follow_port_order(reverse):
         human = output.getvalue()
         assert ("from [5,7] to [5,6] mm" if reverse else "from [5,6] to [5,7] mm") in human
         assert ("[5,8] to [5,4] mm" if reverse else "[5,4] to [5,8] mm") in human
+
+
+@pytest.mark.parametrize("vertical", (False, True), ids=("horizontal", "vertical"))
+def test_missing_return_copper_public_inspection_and_why(vertical):
+    with temporary_directory() as root:
+        package = copy_projection(root / "coupon", vertical=vertical)
+        (package / "copper.toml").write_text('schema = "plaineda/board-copper/1"\n')
+        study = package / "study.toml"
+        for json_output in (False, True):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                assert main(["inspect", str(study), *(["--json"] if json_output else [])]) == 0
+            if json_output:
+                projection = json.loads(output.getvalue())["return_projection"]
+                assert projection["status"] == "unavailable"
+                assert projection["reason"] == "return-copper-missing"
+                assert projection["field"] == "copper.shapes"
+                assert projection["width"] == 0.20
+                assert "lengths" not in projection
+                assert "intervals" not in projection
+                scopes = projection["width_scopes"]
+                assert len(scopes) == 3
+                assert scopes[2]["from"] == ([5, 12] if vertical else [12, 5])
+                assert scopes[2]["to"] == ([5, 16] if vertical else [16, 5])
+                assert scopes[2]["rules"][0]["below_minimum"] is True
+                assert scopes[0]["rules"][0]["below_minimum"] is False
+            else:
+                assert "return-copper-missing at copper.shapes" in output.getvalue()
+                assert "drawn width 0.20 mm" in output.getvalue()
+                assert "JOIN/CHANNEL/JOIN_WIDTH min 0.24 mm (below)" in output.getvalue()
+                assert "precedence unresolved" in output.getvalue()
+        output = io.StringIO()
+        with redirect_stdout(output):
+            assert main([
+                "why", str(study),
+                "return_projection.width_scopes[index=2].rules[index=0].below_minimum",
+            ]) == 0
+        assert "routing.routes[index=0].width" in output.getvalue()
+        assert "routing.routes[index=0].layer" in output.getvalue()
+        assert "rules.width_min" in output.getvalue()

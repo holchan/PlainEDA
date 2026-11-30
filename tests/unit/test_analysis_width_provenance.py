@@ -83,6 +83,81 @@ class WidthProvenanceTests(unittest.TestCase):
     def owners(self, reading):
         return {(Path(event.source).name, ".".join(event.field)) for event in reading.origins}
 
+    def test_missing_copper_retains_signal_readings_and_origins(self):
+        (self.root / "copper.toml").write_text(
+            'schema = "plaineda/board-copper/1"\n', encoding="utf-8"
+        )
+        loaded = self.load()
+        projection = self.projection(loaded)
+        self.assertEqual(projection.require("status"), "unavailable")
+        self.assertEqual(projection.require("reason"), "return-copper-missing")
+        self.assertEqual(projection.require("field"), "copper.shapes")
+        self.assertEqual(projection.require("route"), "routing.routes[index=0]")
+        self.assertEqual(projection.require("signal_net"), "SIGNAL")
+        self.assertEqual(projection.require("signal_layer"), "TOP")
+        self.assertEqual(projection.require("unit"), "mm")
+        self.assertEqual(projection.require("width"), D(".20"))
+        scopes = self.scopes(loaded)
+        self.assertEqual(
+            [(scope.require("from"), scope.require("to")) for scope in scopes],
+            [((4, 5), (8, 5)), ((8, 5), (12, 5)), ((12, 5), (16, 5))],
+        )
+        self.assertEqual(
+            [scope.require("precedence") for scope in scopes],
+            ["single", "unresolved", "single"],
+        )
+        self.assertIs(self.read(loaded, "NECK", "below_minimum").value, False)
+        comparison = self.api.read(
+            loaded,
+            ("return_projection", "width_scopes[index=2]", "rules[index=0]", "below_minimum"),
+        )
+        self.assertIs(comparison.value, True)
+        owners = self.owners(comparison)
+        self.assertIn(("board.toml", "routing.routes[index=0].width"), owners)
+        self.assertIn(("board.toml", "routing.routes[index=0].layer"), owners)
+        self.assertIn(("constraints.toml", "csets[index=2].rules.width_min"), owners)
+        endpoint = self.api.read(
+            loaded, ("return_projection", "width_scopes[index=2]", "from")
+        )
+        self.assertEqual(endpoint.value, (12, 5))
+        self.assertTrue(any(name == "constraints.toml" for name, _ in self.owners(endpoint)))
+        rows = dict(summary_rows(loaded.display))
+        self.assertIn("return-copper-missing at copper.shapes", rows["Return projection"])
+        self.assertIn("drawn width 0.20 mm", rows["Signal trace"])
+        self.assertIn(
+            "JOIN/CHANNEL/JOIN_WIDTH min 0.24 mm (below)",
+            str(summary_rows(loaded.display)),
+        )
+        for field in ("intervals", "lengths"):
+            with self.assertRaises(PlainEDAError) as caught:
+                self.api.read(loaded, ("return_projection", field))
+            self.assertEqual(caught.exception.diagnostic.code, "FIELD_NOT_FOUND")
+
+        self.replace(
+            "board.toml",
+            'kind = "line", to = [22, 5]',
+            'kind = "line", to = [22, 5], taper = { end_width = 0.30 }',
+        )
+        loaded = self.load()
+        projection = self.projection(loaded)
+        self.assertEqual(projection.require("reason"), "return-copper-missing")
+        self.assertEqual(
+            table(projection.require("width_limitation")).require("reason"), "variable-width"
+        )
+        self.assertIsNone(projection.get("width"))
+        self.assertEqual(self.read(loaded).value, D(".24"))
+        for scope in self.scopes(loaded):
+            for rule in map(table, sequence(scope.require("rules"))):
+                self.assertIsNone(rule.get("below_minimum"))
+        self.assertIn("width comparison unavailable", str(summary_rows(loaded.display)))
+        self.replace("board.toml", ', taper = { end_width = 0.30 }', "")
+        self.replace("constraints.toml", "width_min = 0.18", "width_max = 0.28")
+        self.replace("constraints.toml", "width_min = 0.24", "width_max = 0.28")
+        projection = self.projection(self.load())
+        self.assertEqual(projection.require("reason"), "return-copper-missing")
+        self.assertEqual(projection.require("width_scopes"), ())
+        self.assertEqual(projection.require("width"), D(".20"))
+
     def test_same_physical_class_rules_with_different_csets_are_refused(self):
         self.replace(
             "constraints.toml",

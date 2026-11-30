@@ -251,8 +251,12 @@ def _width_scopes(
 def inspect(study: BoardNetworkStudy) -> Table:
     """Project only an explicitly anchored axis-aligned route across rectangular sources."""
 
+    signal: dict[str, object] = {}
+
     def unavailable(reason: str, field: str) -> Table:
-        return table(freeze({"status": "unavailable", "reason": reason, "field": field}))
+        return table(
+            freeze({"status": "unavailable", "reason": reason, "field": field, **signal})
+        )
 
     try:
         with localcontext() as context:
@@ -261,11 +265,7 @@ def inspect(study: BoardNetworkStudy) -> Table:
             first_port, last_port = study.ports
             signal_net = first_port.positive.net
             return_net = first_port.negative.net
-            if (
-                signal_net == return_net
-                or last_port.positive.net != signal_net
-                or last_port.negative.net != return_net
-            ):
+            if last_port.positive.net != signal_net:
                 raise _ReturnProjectionUnavailable("incompatible-ports", "ports")
             positive_pins = (first_port.positive.authored, last_port.positive.authored)
             matches = [
@@ -304,6 +304,30 @@ def inspect(study: BoardNetworkStudy) -> Table:
             start_value = (start.x, start.y)[axis]
             end_value = (end.x, end.y)[axis]
             fixed = (start.x, start.y)[1 - axis]
+            width = segment.width if segment.width is not None else route.width
+            varying = segment.taper is not None and segment.taper.end_width != width
+            width_scopes = _width_scopes(
+                board, route, start_value, end_value, fixed, axis, width, varying
+            )
+            signal = {
+                "unit": board.units.name,
+                "route": route_field,
+                "signal_net": signal_net,
+                "signal_layer": route.layer,
+                **(
+                    {
+                        "width_limitation": {
+                            "reason": "variable-width",
+                            "field": f"{route_field}.segments[index=0].taper",
+                        }
+                    }
+                    if varying
+                    else {"width": width}
+                ),
+                **width_scopes,
+            }
+            if signal_net == return_net or last_port.negative.net != return_net:
+                raise _ReturnProjectionUnavailable("incompatible-ports", "ports")
             outline_rows = [
                 (index, item)
                 for index, item in enumerate(board.drawing.geometry)
@@ -449,34 +473,15 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 interval_end = cast(list[Decimal], interval["to"])
                 lengths[str(interval["state"])] += abs(interval_end[axis] - interval_start[axis])
 
-            width = segment.width if segment.width is not None else route.width
-            varying = segment.taper is not None and segment.taper.end_width != width
-            width_scopes = _width_scopes(
-                board, route, start_value, end_value, fixed, axis, width, varying
-            )
             return table(
                 freeze(
                     {
                         "status": "described",
-                        "unit": board.units.name,
-                        "route": route_field,
-                        "signal_net": signal_net,
-                        "signal_layer": route.layer,
+                        **signal,
                         "return_net": return_net,
                         "return_layer": return_layer,
-                        **(
-                            {
-                                "width_limitation": {
-                                    "reason": "variable-width",
-                                    "field": f"{route_field}.segments[index=0].taper",
-                                }
-                            }
-                            if varying
-                            else {"width": width}
-                        ),
                         "intervals": intervals,
                         "lengths": lengths,
-                        **width_scopes,
                     }
                 )
             )

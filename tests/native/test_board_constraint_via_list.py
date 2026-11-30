@@ -11,9 +11,9 @@ from plaineda.board.capabilities import Feature, Profile, Status
 from plaineda.board.comparison import compare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.transactions import content_digest
-from plaineda.footprint.constraints import cset_catalog
 from plaineda.native.allegro.board.port import PROFILE, AllegroBoardPort, bootstrap
 from plaineda.native.allegro.board.routing import FUNCTIONS, plan
+from plaineda.native.allegro.constraint_profile import cset_catalog
 from plaineda.native.allegro.constraints import clear_via_list_plan
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.runtime import Runtime

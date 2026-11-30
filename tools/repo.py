@@ -28,19 +28,6 @@ def run(args: list[str], cwd: Path = ROOT) -> None:
     subprocess.run(args, cwd=cwd, check=True)
 
 
-def safe_path(root: Path, relative: str) -> Path:
-    """Resolve one repository-relative resource path within its declared root."""
-    if not relative or "\\" in relative or ":" in relative:
-        raise ValueError(f"Invalid canonical path: {relative!r}")
-    parts = relative.split("/")
-    if any(part in ("", ".", "..") for part in parts):
-        raise ValueError(f"Invalid canonical path segment: {relative!r}")
-    result = (root / relative).resolve()
-    if not result.is_relative_to(root.resolve()):
-        raise ValueError(f"Path escapes its root: {relative!r}")
-    return result
-
-
 def source_files(root: Path | None = None) -> list[Path]:
     """Enumerate repository sources without local build or dependency trees."""
     root = ROOT if root is None else root
@@ -196,7 +183,7 @@ def check() -> None:
 
 
 def check_catalog(root: Path = ROOT) -> list[str]:
-    """Validate implementation locations and public support records locally."""
+    """Validate execution profiles and public operation support records."""
     try:
         catalog = tomllib.loads(
             (root / "tools/catalog/implementation.toml").read_text(encoding="utf-8")
@@ -204,45 +191,10 @@ def check_catalog(root: Path = ROOT) -> list[str]:
     except (OSError, ValueError) as exc:
         return [f"Invalid implementation catalog: {exc}"]
     errors: list[str] = []
-    if catalog.get("schema") != "plaineda/implementation-support/2":
+    if catalog.get("schema") != "plaineda/implementation-support/3":
         errors.append("Unsupported implementation catalog schema")
-    if set(catalog) != {"schema", "areas", "support", "execution"}:
+    if set(catalog) != {"schema", "support", "execution"}:
         errors.append("Implementation catalog has unknown or missing top-level fields")
-    identities: set[str] = set()
-    areas = catalog.get("areas")
-    if not isinstance(areas, list):
-        return ["Implementation catalog must declare an areas array"]
-    for area in areas:
-        if (
-            not isinstance(area, dict)
-            or set(area) != {"id", "path", "status"}
-            or not isinstance(area.get("id"), str)
-            or not area["id"].strip()
-        ):
-            errors.append("Implementation area must declare id, path and status")
-            continue
-        identity = area["id"]
-        if identity in identities:
-            errors.append(f"Duplicate implementation area: {identity}")
-        identities.add(identity)
-        if not isinstance(area["status"], str) or area["status"] not in {
-            "available",
-            "partial",
-            "boundary",
-            "outside scope",
-            "planned",
-        }:
-            errors.append(f"Invalid implementation status for {identity}: {area['status']!r}")
-        if not isinstance(area["path"], str) or not area["path"].strip():
-            errors.append(f"Missing implementation location for {identity}")
-            continue
-        try:
-            location = safe_path(root, area["path"].removesuffix("/"))
-        except ValueError as exc:
-            errors.append(f"Invalid implementation location for {identity}: {exc}")
-            continue
-        if not location.exists():
-            errors.append(f"Missing implementation location for {identity}: {area['path']}")
     support = catalog.get("support")
     if not isinstance(support, list):
         errors.append("Implementation catalog must declare a support array")
@@ -257,7 +209,8 @@ def check_catalog(root: Path = ROOT) -> list[str]:
                 and keys not in (required | {"limitation"}, required | {"execution"})
             ):
                 errors.append(
-                    "Support record must declare operation and either a feature or scope, "
+                    f"Support record {row.get('operation') if isinstance(row, dict) else None!r} "
+                    "must declare operation and either a feature or scope, "
                     "profile and limitation/execution profile"
                 )
                 continue
@@ -269,6 +222,14 @@ def check_catalog(root: Path = ROOT) -> list[str]:
             if feature_record:
                 if not isinstance(row["feature"], str) or not row["feature"].strip():
                     errors.append(f"Support record {operation!r} has no feature")
+                else:
+                    from plaineda.native.allegro.board.port import PROFILE
+
+                    if row["feature"] not in {gate.feature for gate in PROFILE.gates}:
+                        errors.append(
+                            f"Support record {operation!r} references unknown Board feature "
+                            f"{row['feature']!r}"
+                        )
                 continue
             for key in ("scope", "profile"):
                 if not isinstance(row[key], str) or not row[key].strip():
@@ -291,7 +252,8 @@ def check_catalog(root: Path = ROOT) -> list[str]:
                     or not all(isinstance(value, str) and value.strip() for value in limitations)
                 ):
                     errors.append(
-                        f"Support record {operation!r} references no execution limitations"
+                        f"Support record {operation!r} references no execution limitations: "
+                        f"{reference!r}"
                     )
     execution = catalog.get("execution")
     allegro = execution.get("allegro") if isinstance(execution, dict) else None
@@ -299,6 +261,7 @@ def check_catalog(root: Path = ROOT) -> list[str]:
         errors.append("Implementation catalog must retain Allegro execution settings")
     else:
         required_execution = {
+            "implementation",
             "build_artwork_kinds",
             "build_domains",
             "canonical_extraction",
@@ -309,6 +272,10 @@ def check_catalog(root: Path = ROOT) -> list[str]:
         }
         if set(allegro) != required_execution:
             errors.append("Allegro execution settings are incomplete or contain unknown fields")
+        if not isinstance(allegro.get("implementation"), str) or allegro["implementation"] not in {
+            "available", "partial", "boundary", "outside scope", "planned",
+        }:
+            errors.append("Invalid or missing execution.allegro.implementation")
         for key in (
             "build_artwork_kinds",
             "build_domains",

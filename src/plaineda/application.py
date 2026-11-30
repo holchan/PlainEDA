@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,7 +22,7 @@ from plaineda.capture.ports import CaptureBindings
 from plaineda.core.comparison import Change, compare
 from plaineda.core.composition import Origin, lookup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, dumps, freeze, table
+from plaineda.core.document import Table, Value, canonical_json, dumps, freeze, table
 from plaineda.core.package_layout import PackageLayout
 from plaineda.core.project import Project, load_project, project_at_root
 from plaineda.core.provenance import Provenance, explain
@@ -263,10 +263,12 @@ class Loaded:
     source_type: str = ""
     path: Path | None = None
     graph: SourceGraph | None = field(default=None, compare=False, repr=False)
-    inspection: Table | None = None
+    inspection: Table | Callable[[], Table] | None = None
 
-    @property
+    @cached_property
     def display(self) -> Table:
+        if callable(self.inspection):
+            return self.inspection()
         return self.inspection if self.inspection is not None else self.document
 
 
@@ -425,7 +427,9 @@ class Registry:
         descriptor = self.descriptor(loaded.source_type)
         result = descriptor.read(loaded, path) if descriptor.read is not None else None
         if result is None:
-            selected = lookup(loaded.display, path)
+            selected = lookup(
+                loaded.document if callable(loaded.inspection) else loaded.display, path
+            )
             if selected is None:
                 raise PlainEDAError(
                     "FIELD_NOT_FOUND", "Resolved field does not exist.", ".".join(path)
@@ -512,11 +516,16 @@ class Registry:
             return _capture_project(project, graph)
         return self._load_manifest(path, context, graph)
 
-    def _manifest(self, source: Path, context: Context, graph: SourceGraph) -> Path:
+    def _manifest(
+        self, source: Path, context: Context, graph: SourceGraph, *, domain: str | None = None
+    ) -> Path:
         path = context.resolver.select(source, graph)
         if path.is_dir():
             manifests = {
-                path / name for descriptor in self.descriptors for name in descriptor.manifests
+                path / name
+                for descriptor in self.descriptors
+                if domain is None or descriptor.domain == domain
+                for name in descriptor.manifests
             }
             candidates: set[Path] = set()
             for manifest in manifests:
@@ -667,16 +676,26 @@ class Registry:
         return operation(request, context, value)
 
     def diff(
-        self, left: Path, right: Path, context: Context
+        self, left: Path, right: Path, context: Context, *, domain: str | None = None
     ) -> tuple[Loaded, Loaded, tuple[Change, ...]]:
-        before, after = self.load(left, context), self.load(right, context)
+        def operand(source: Path) -> Loaded:
+            graph = context.resolver.source_graph()
+            with graph.scope() as scope:
+                path = self._manifest(source, context, graph, domain=domain)
+                self._expected(self.detect(graph.resolve_table(path)), domain)
+                loaded = self._load_manifest(path, context, graph)
+            return replace(loaded, snapshot=graph.snapshot(scope))
+
+        before, after = operand(left), operand(right)
         if before.domain != after.domain:
             raise PlainEDAError(
                 "SOURCE_DOMAIN_MISMATCH",
                 "Compare sources of the same type.",
                 f"{before.source_type}, {after.source_type}",
             )
-        return before, after, compare(before.semantic, after.semantic)
+        changes = compare(before.semantic, after.semantic)
+        before.snapshot.verify_consistent(after.snapshot)
+        return before, after, changes
 
 
 @lru_cache(maxsize=1)
@@ -784,6 +803,49 @@ def _schematic_footprint(instance: object, symbol: object, override: object = No
     return symbol.footprint.strip()
 
 
+def _project_instance_location(
+    graph: SourceGraph,
+    schematic_path: Path,
+    page_id: str,
+    instance_index: int,
+) -> str:
+    from plaineda.schematic.source import PAGE_SCHEMA
+
+    document = graph.resolve_table(schematic_path, allow_compose=False)
+    instance_selector = f"instances[index={instance_index}]"
+    query = (
+        (instance_selector, "reference")
+        if document.get("schema") == PAGE_SCHEMA
+        else (f"pages[id={canonical_json(page_id)}]", instance_selector, "reference")
+    )
+    origins = explain(
+        graph,
+        document,
+        query,
+        schematic_path,
+    )
+    origin = next(
+        (
+            item
+            for item in reversed(origins)
+            if (
+                item.source
+                and instance_selector in item.field
+                and item.field[-1:] == ("reference",)
+            )
+        ),
+        None,
+    )
+    if origin is None:
+        raise PlainEDAError(
+            "PROVENANCE_UNAVAILABLE",
+            "The Schematic instance declaration has no source-graph origin.",
+            f"{schematic_path}:{instance_selector}",
+        )
+    row_end = origin.field.index(instance_selector) + 1
+    return f"{origin.source}:{'.'.join(origin.field[:row_end])}"
+
+
 @dataclass(frozen=True)
 class CapturedProject:
     project: Project
@@ -841,6 +903,7 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
     occurrences = hierarchy.occurrence_paths(schematic)
     overrides = {override.path: override for override in schematic.occurrence_overrides}
     sch_footprints: dict[str, str] = {}
+    sch_component_occurrences: dict[str, tuple[str, ...]] = {}
     sch_pins: dict[str, set[str]] = {}
     sch_unmapped_pins: dict[str, list[str]] = {}
     sch_symbols: dict[str, Symbol] = {}
@@ -857,6 +920,7 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
             else instance.reference
         )
         occ_refdes_map[occ_path] = refdes
+        sch_component_occurrences.setdefault(refdes, occ_path)
         symbol = symbol_for(instance, schematic.instance_definitions(instance))
         prev_symbol = sch_symbols.get(refdes)
         if prev_symbol is not None and prev_symbol != symbol:
@@ -891,8 +955,6 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
             )
         if fp:
             sch_footprints[refdes] = fp
-        else:
-            sch_footprints.setdefault(refdes, "")
         view = next(
             v
             for u in symbol.units
@@ -953,8 +1015,29 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
     definitions = {defn.id.value: defn for defn in board.footprints}
     for refdes in sorted(sch_pins):
         brd_comp = brd_components[refdes]
-        sch_fp = sch_footprints[refdes]
-        if sch_fp and sch_fp != brd_comp.footprint:
+        sch_fp = sch_footprints.get(refdes, "")
+        if not sch_fp:
+            occ_path = sch_component_occurrences[refdes]
+            page_id = occ_path[-2]
+            page = next(page for page in schematic.pages if page.id == page_id)
+            instance_index = next(
+                index
+                for index, instance in enumerate(page.instances)
+                if instance.key == occ_path[-1]
+            )
+            location = _project_instance_location(
+                graph, schematic_path, page_id, instance_index
+            )
+            raise PlainEDAError(
+                "PROJECT_FOOTPRINT_REQUIRED",
+                f"Component {refdes} at occurrence {canonical_json(occ_path)} has no selected "
+                f"Footprint; the Board placement uses {brd_comp.footprint!r}. Declare the "
+                "intended package in the instance `PCB Footprint` or `footprint` property, or "
+                "in the Symbol `footprint` field.",
+                location,
+                "Assign a nonblank Footprint selection to this assembled component.",
+            )
+        if sch_fp != brd_comp.footprint:
             raise PlainEDAError(
                 "PROJECT_FOOTPRINT_MISMATCH",
                 f"Component {refdes} footprint mismatch: schematic={sch_fp!r}, "

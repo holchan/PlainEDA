@@ -150,6 +150,20 @@ class ReturnConnectivityTests(unittest.TestCase):
             ],
         )
 
+    def test_via_row_reversal_preserves_inspected_path_and_landings(self):
+        original, _ = self.inspect()
+        self.edit("board.toml", lambda document: document["routing"]["vias"].reverse())
+        reordered, _ = self.inspect()
+        self.assertEqual(reordered, original)
+        loaded = registry().load(self.package / "board.toml", Context(Resolver(())), portable=True)
+        board = json.loads(canonical_json(loaded.display))
+        self.assertEqual(board["routing"]["vias"][0]["at"], [2.75, 6.9])
+        self.assertEqual(board["routing"]["vias"][1]["at"], [22, 6.9])
+        self.edit("study.toml", lambda document: document["ports"].reverse())
+        reverse, _ = self.inspect()
+        self.assertEqual(reverse["path"], original["path"][::-1])
+        self.assertEqual(reverse["terminals"], original["terminals"][::-1])
+
     def test_bridge_gap_boundary_and_positive_sliver(self):
         for end, status, reason in (
             ("21.3999", "separated", "separate-islands"),
