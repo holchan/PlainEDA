@@ -92,16 +92,47 @@ class ArtworkPartsTests(unittest.TestCase):
                 mounts=(*workspace.mounts, Mount("vendor", "library/vendor", True)),
             )
             source = readonly / "artwork.toml"
-            source.write_bytes(b"canonical source before editor save")
-            session_file = root / "editor/session.json"
-            witness = root / "witness.json"
-            witness.write_text("{}", encoding="utf-8")
-            before = source.read_bytes()
-            session = SimpleNamespace(
-                source=source,
-                resolver=SimpleNamespace(providers=()),
-                validate=lambda candidate: None,
+            artwork = read(ROOT / "tests/fixtures/max/artwork.toml")
+            circle = artwork.entities[0]
+            write_sources(
+                source,
+                replace(artwork, id=circle.layer, layer=circle.layer, entities=(circle,)),
             )
+            session_file = root / "editor/session.json"
+            session = open_session(source)
+            write_session(session_file, session)
+            witness = root / "witness.json"
+            witness.write_text(
+                json.dumps(
+                    {
+                        "schema": "plaineda/max-witness/2",
+                        "header": json.dumps(
+                            {"id": session.baseline.id, "unit": "mm", "accuracy": 4}
+                        ),
+                        "nodes": [
+                            {
+                                "handle": 1,
+                                "key": "circle",
+                                "current": {"type": "circle", "center": [1, 2], "radius": 3},
+                                "metadata": {
+                                    "kind": "CIRCLE",
+                                    "layer": circle.layer,
+                                    "width": str(circle.width),
+                                    "filled": False,
+                                    "net": "",
+                                    "parent": 0,
+                                    "segment_widths": [],
+                                },
+                                "properties": {},
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            before = source.read_bytes()
+            session_before = session_file.read_bytes()
+            witness_before = witness.read_bytes()
             args = SimpleNamespace(
                 artwork_command="save",
                 file=session_file,
@@ -111,12 +142,7 @@ class ArtworkPartsTests(unittest.TestCase):
                 json=True,
             )
 
-            with (
-                patch("plaineda.native.max.edit_session.read_session", return_value=session),
-                patch("plaineda.native.max.reconcile.reconcile", return_value=object()),
-                patch("plaineda.native.max.edit_session.save") as save,
-                contextlib.redirect_stdout(io.StringIO()) as output,
-            ):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
                 status = run_artwork(args, workspace, Resolver.workspace(workspace))
 
             self.assertEqual(status, 1)
@@ -124,8 +150,18 @@ class ArtworkPartsTests(unittest.TestCase):
             self.assertEqual(response["schema"], "plaineda/max-save-outcome/1")
             self.assertEqual(response["publication"], "rejected")
             self.assertEqual(response["error"], "READ_ONLY_LIBRARY")
-            save.assert_not_called()
             self.assertEqual(source.read_bytes(), before)
+            self.assertEqual(session_file.read_bytes(), session_before)
+            self.assertEqual(witness.read_bytes(), witness_before)
+
+            # The same live edit remains retryable once the mount permits writing.
+            writable = replace(workspace, mounts=workspace.mounts[:-1])
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                status = run_artwork(args, writable, Resolver.workspace(writable))
+            self.assertEqual(status, 0, output.getvalue())
+            self.assertEqual(json.loads(output.getvalue())["schema"], "plaineda/max-projection/2")
+            self.assertEqual(read(source).entities[0].geometry.radius, Decimal(3))
+            self.assertNotEqual(session_file.read_bytes(), session_before)
 
     def test_artwork_encode_refuses_read_only_destination_before_publication(self):
         with temporary_directory() as root:
