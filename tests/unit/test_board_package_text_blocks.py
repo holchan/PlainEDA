@@ -143,6 +143,21 @@ class BoardPackageTextBlockTests(unittest.TestCase):
                 if "block" in next(iter(changes)):
                     self.assertIn("21", caught.exception.diagnostic.message)
                     self.assertIn("17", caught.exception.diagnostic.message)
+            implicit = replace(
+                source,
+                pins=(
+                    replace(
+                        source.pins[0], presentation=replace(source.pins[0].presentation, block=1)
+                    ),
+                ),
+            ).write(root / "implicit-pin-label", root / "state")
+            implicit_board = replace(
+                board, footprints=(m.FootprintDefinition(implicit.id, implicit),)
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                components.verify_text(implicit_board, self.observed())
+            self.assertIn("numbers [1]", caught.exception.diagnostic.message)
+            self.assertIn("['21']", caught.exception.diagnostic.message)
 
     def test_pin_only_block_is_retained_and_unused_blocks_are_omitted(self):
         source = component_sources()
