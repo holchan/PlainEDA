@@ -4,19 +4,23 @@ import json
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
+from decimal import ROUND_DOWN, ROUND_UP, Inexact, Rounded, localcontext
 from decimal import Decimal as D
-from decimal import localcontext
+from fractions import Fraction
 from io import StringIO
 
+from plaineda.application import Context, registry
 from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.board._codec import mergeable
 from plaineda.board.comparison import compare
 from plaineda.board.routing import normalize
 from plaineda.cli import main
+from plaineda.core.boundaries import supported
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table
-from plaineda.core.geometry import Arc, Line, Point
+from plaineda.core.document import Table, dumps
+from plaineda.core.geometry import Arc, Line, Path, Point
+from plaineda.core.resolution import Resolver
 from tests.support import temporary_directory
 
 
@@ -28,6 +32,113 @@ class BoardArcNormalizationTests(unittest.TestCase):
             logical=m.BoardLogical((m.Net("N"), *(m.Net(name) for name in extra_nets))),
             routing=m.BoardRouting(routes),
         )
+
+    def test_exact_squared_radius_reads_authored_coordinates_without_context_effects(self):
+        start, end = Point(D("1.2345"), D(0)), Point(D(".7407"), D(".9876"))
+        for offset in ("0", "1e-28", "1e-80"):
+            # (2t,t) lies on this chord's perpendicular bisector.
+            exponent = D(offset).as_tuple().exponent
+            center = Point(D(f"2e{exponent}") if offset != "0" else D(0), D(offset))
+            cx, cy = Fraction(center.x), Fraction(center.y)
+            expected = (Fraction("1.2345") - cx) ** 2 + cy**2
+            equal = Arc(start, end, center)
+            unequal = replace(equal, center=Point(center.x, D(".00001")))
+            for precision in (4, 28, 60):
+                for rounding in (ROUND_DOWN, ROUND_UP):
+                    for flagged in (False, True):
+                        with (
+                            self.subTest(
+                                offset=offset,
+                                precision=precision,
+                                rounding=rounding,
+                                flagged=flagged,
+                            ),
+                            localcontext() as ctx,
+                        ):
+                            ctx.prec, ctx.rounding = precision, rounding
+                            ctx.traps[Inexact] = ctx.traps[Rounded] = True
+                            ctx.clear_flags()
+                            ctx.flags[Inexact] = ctx.flags[Rounded] = flagged
+                            before = ctx.copy()
+                            self.assertIsInstance(equal.exact_radius_squared(), Fraction)
+                            self.assertEqual(equal.exact_radius_squared(), expected)
+                            self.assertEqual(
+                                replace(
+                                    equal, start=end, end=start, clockwise=True
+                                ).exact_radius_squared(),
+                                expected,
+                            )
+                            self.assertIsNone(unequal.exact_radius_squared())
+                            self.assertEqual(ctx.flags, before.flags)
+                            self.assertEqual(ctx.traps, before.traps)
+                            self.assertEqual(ctx.prec, before.prec)
+                            self.assertEqual(ctx.rounding, before.rounding)
+
+    def test_low_precision_support_and_public_route_radius_validation(self):
+        start, center = Point(D("1.2345"), D(0)), Point(D(0), D(0))
+        with temporary_directory() as root:
+            for ordinate in ("1.2344", "1.2345"):
+                arc = Arc(start, Point(D(0), D(ordinate)), center)
+                boundary = Path((arc, Line(arc.end, start)), True)
+                route = m.Route("N", "TOP", D(".2"), (m.RouteSegment(arc),))
+                document = source.blank().with_field(
+                    "logical", source.section_data("logical", m.BoardLogical((m.Net("N"),)))
+                )
+                path = root / f"{ordinate}.toml"
+                path.write_text(
+                    dumps(document)
+                    + '\n[routing]\nschema = "plaineda/board-routing/1"\n'
+                    + '[[routing.routes]]\nnet = "N"\nlayer = "TOP"\nwidth = 0.2\n'
+                    + 'start = [1.2345, 0]\n[[routing.routes.segments]]\nkind = "arc"\n'
+                    + f"to = [0, {ordinate}]\ncenter = [0, 0]\nclockwise = false\n",
+                    encoding="utf-8",
+                )
+                for rounding in (ROUND_DOWN, ROUND_UP):
+                    for flagged in (False, True):
+                        with (
+                            self.subTest(ordinate=ordinate, rounding=rounding, flagged=flagged),
+                            localcontext() as ctx,
+                        ):
+                            ctx.prec, ctx.rounding = 4, rounding
+                            ctx.traps[Inexact] = ctx.traps[Rounded] = True
+                            ctx.clear_flags()
+                            ctx.flags[Inexact] = ctx.flags[Rounded] = flagged
+                            before = ctx.copy()
+                            valid = ordinate == "1.2345"
+                            self.assertEqual(supported(boundary), valid)
+                            if valid:
+                                self._board((route,))
+                                registry().validate(path, Context(Resolver(())), portable=True)
+                            else:
+                                for operation in (
+                                    lambda route=route: self._board((route,)),
+                                    lambda path=path: registry().validate(
+                                        path, Context(Resolver(())), portable=True
+                                    ),
+                                ):
+                                    with self.assertRaises(PlainEDAError) as caught:
+                                        operation()
+                                    self.assertEqual(
+                                        caught.exception.diagnostic.code, "BOARD_INVALID_ROUTE_ARC"
+                                    )
+                                    self.assertIn(
+                                        "routing.routes[0].segments[0]",
+                                        caught.exception.diagnostic.location,
+                                    )
+                            output = StringIO()
+                            with redirect_stdout(output):
+                                status = main(["--json", "validate", "--portable", str(path)])
+                            result = json.loads(output.getvalue())
+                            self.assertEqual(status, 0 if valid else 1)
+                            if valid:
+                                self.assertTrue(result["valid"])
+                            else:
+                                self.assertEqual(result["error"], "BOARD_INVALID_ROUTE_ARC")
+                                self.assertIn("routing.routes[0].segments[0]", result["location"])
+                            self.assertEqual(ctx.flags, before.flags)
+                            self.assertEqual(ctx.traps, before.traps)
+                            self.assertEqual(ctx.prec, before.prec)
+                            self.assertEqual(ctx.rounding, before.rounding)
 
     def test_circular_projection_ignores_arc_seam_and_direction(self):
         center = Point(D("11"), D("13"))
