@@ -5,7 +5,9 @@ import json
 import os
 import sys
 import unittest
+from copy import deepcopy
 from dataclasses import replace as dataclass_replace
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -18,11 +20,12 @@ from plaineda.core.document import Table, load
 from plaineda.core.project import load_project, preference_snapshot
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
-from plaineda.footprint.artwork import Point
+from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.contacts import Drill, Padstack, Via
 from plaineda.footprint.package import Footprint
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.sources import Sources
+from plaineda.native.allegro import layer_state
 from plaineda.native.allegro.attachment_reader import Attachment
 from plaineda.native.allegro.build import BuildResult
 from plaineda.native.allegro.extraction import (
@@ -32,13 +35,168 @@ from plaineda.native.allegro.extraction import (
     extract,
 )
 from plaineda.native.allegro.foreign_attachments import quickview_json_within_limits
-from plaineda.native.allegro.observation import Observation
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
+from plaineda.native.allegro.runtime import Runtime
 from plaineda.native.allegro.source_reader import Decoded
 from tests.fixtures.pad_masters import sources
 from tests.support import directory_junction, temporary_directory
 
 
 class NativeExtractionTests(unittest.TestCase):
+    def test_quickview_comparison_refusals_preserve_existing_publication(self):
+        # Literal moved-circle preview, including the ordinary-save label.
+        value = {
+            "design": {"comps": [{
+                "points": [{"x": 15000, "y": 35000}, {"x": 25000, "y": 45000}],
+                "type": 3, "text": "", "orientation": 3, "radius": 5000,
+                "width": 0.0,
+                "color": [{"r": 117, "g": 255, "b": 217, "a": 255}],
+                "class": "PACKAGE GEOMETRY", "subclass": "ASSEMBLY_TOP",
+            }, {}]},
+            "text": {"comps": [{
+                "name": "input", "type": "Package", "units": "Millimeters",
+                "accuracy": 4, "pins": 0,
+            }]},
+        }
+        for case in (
+            "match", "pre-edit position", "color", "saved label", "duplicate row",
+            "revision", "protected", "missing copper owner",
+        ):
+            with self.subTest(case=case), temporary_directory() as root:
+                original = root / "input.dra"
+                original.write_bytes(b"unchanged native input")
+                state, published = root / "state", root / "published"
+                previous = dataclass_replace(sources(), name="Previous generation")
+                previous.write(published, state)
+                before = {
+                    path.relative_to(published): path.read_bytes()
+                    for path in published.rglob("*") if path.is_file()
+                }
+                layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
+                circle = Entity(None, Kind.CIRCLE, layer, Circle(Point(2, 4), Decimal("0.5")))
+                authored = dataclass_replace(
+                    sources(), artworks=(Artwork(layer, previous.units, (circle,), layer),),
+                )
+                decoded = Decoded(authored, (), ())
+                palette = layer_state.profile()
+                objects = (NativeObject("root", Fields((
+                    ("objType", "design"), ("drcs", None),
+                )), None),)
+                selected = ()
+                if case == "missing copper owner":
+                    objects += (NativeObject("copper", Fields((
+                        ("objType", "shape"), ("layer", "ETCH/TOP"), ("parent", None),
+                    )), None),)
+                    selected = (Foreign("copper"),)
+                observed = Observation(
+                    "root", ("SYMBOL", "PACKAGE"), objects,
+                    (("paramLayerGroup", Fields((
+                        ("groupMembers", None), ("nChildren", 0), ("objType", "paramLayerGroup"),
+                    ))),), selected,
+                    (
+                        ("attachments", ("_QuickViewJson",)),
+                        ("layers", ()),
+                        ("step_mappings", (None, None, None)),
+                        ("layer_palette", (
+                            palette.palette.background, palette.palette.colors,
+                            len(palette.palette.colors), palette.patterns,
+                        )),
+                    ),
+                )
+                input_value = deepcopy(value)
+                candidate = deepcopy(value)
+                if case == "pre-edit position":
+                    for point in input_value["design"]["comps"][0]["points"]:
+                        point["y"] -= 20000
+                elif case == "color":
+                    candidate["design"]["comps"][0]["color"][0]["r"] += 1
+                elif case == "saved label":
+                    candidate["text"]["comps"][0]["name"] = "other"
+                elif case == "duplicate row":
+                    candidate["design"]["comps"].insert(
+                        0, deepcopy(candidate["design"]["comps"][0]),
+                    )
+
+                def attachment(label, document, revision=2, protected=True):
+                    payload = json.dumps(document).encode()
+                    path = root / f"{label}.json"
+                    path.write_bytes(payload)
+                    return Attachment(
+                        "_QuickViewJson", revision, protected, len(payload), len(payload),
+                        hashlib.sha256(payload).hexdigest(), path,
+                    )
+
+                input_attachment = attachment("original", input_value)
+                candidate_attachment = attachment(
+                    "candidate", candidate, 3 if case == "revision" else 2,
+                    case != "protected",
+                )
+
+                def capture(
+                    path, *_args, original=original, input_attachment=input_attachment,
+                    candidate_attachment=candidate_attachment,
+                ):
+                    if path == original.resolve():
+                        return (input_attachment,)
+                    if path.name == "result.dra" and path.parent.name == "factory":
+                        return ()
+                    return (candidate_attachment,)
+
+                def build(_package, destination, *_args, **_kwargs):
+                    destination.write_bytes(b"source-only reconstruction")
+                    return BuildResult(destination, root / "build-evidence", "semantic")
+
+                def run(directory, *_args, **_kwargs):
+                    directory.mkdir(parents=True, exist_ok=True)
+                    (directory / "result.dra").write_bytes(b"deterministic save")
+                    return SimpleNamespace(directory=directory)
+
+                with (
+                    patch("plaineda.native.allegro.extraction.observe", return_value=observed),
+                    patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                    patch("plaineda.native.allegro.extraction.capture", side_effect=capture),
+                    patch("plaineda.native.allegro.extraction.build", side_effect=build) as rebuild,
+                    patch.object(Runtime, "run", side_effect=run) as native_run,
+                    patch("plaineda.native.allegro.extraction._require_certified_target"),
+                ):
+                    if case == "match":
+                        extract(original, published, state, Runtime(root, "allegro"))
+                    else:
+                        with self.assertRaises(PlainEDAError) as caught:
+                            extract(original, published, state, Runtime(root, "allegro"))
+                        self.assertEqual(
+                            caught.exception.diagnostic.code, "NATIVE_PRESERVATION_UNAVAILABLE",
+                        )
+                        self.assertEqual(
+                            caught.exception.diagnostic.location,
+                            "object.copper" if case == "missing copper owner"
+                            else "attachment._QuickViewJson",
+                        )
+                        self.assertEqual(before, {
+                            path.relative_to(published): path.read_bytes()
+                            for path in published.rglob("*") if path.is_file()
+                        })
+                self.assertEqual(original.read_bytes(), b"unchanged native input")
+                rebuild.assert_called_once()
+                report = load(next((state / "extraction-reports").glob("*.toml")))
+                self.assertEqual(report.require("canonical_source_published"), case == "match")
+                reason = report.require("quickview_json_reconstruction")
+                if case in {"match", "missing copper owner"}:
+                    self.assertIn("VERIFIED", reason)
+                    self.assertEqual(
+                        report.require("quickview_json_reconstruction_candidate"), "source-build",
+                    )
+                    self.assertEqual(native_run.call_count, 1)  # Fresh baseline only.
+                else:
+                    self.assertIn(
+                        "metadata differs" if case in {"revision", "protected"} else "bytes differ",
+                        reason,
+                    )
+                    self.assertEqual(native_run.call_count, 2)  # Baseline and ordinary save.
+                if case != "match":
+                    self.assertEqual(report.require("operation_status"), "REFUSED")
+                    self.assertEqual(report.require("failed_stage"), "preservation_requirement")
+
     def test_normal_direct_quickview_match_skips_reconstruction(self):
         with temporary_directory() as root:
             original = root / "input.dra"

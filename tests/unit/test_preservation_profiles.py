@@ -66,15 +66,27 @@ class PreservationProfileTests(unittest.TestCase):
                     quickview_json_reconstruction=proof,
                     source_digest="source-snapshot",
                 )
-                rejected = preservation.audit(
-                    observed,
-                    decoded,
-                    observed,
-                    (replace(attachment, protected=True),),
-                    (),
-                    quickview_json_reconstruction=proof,
-                    source_digest="source-snapshot",
-                )
+                for changed in (
+                    replace(attachment, protected=True),
+                    replace(attachment, revision=attachment.revision + 1),
+                ):
+                    with self.subTest(revision=changed.revision, protected=changed.protected):
+                        rejected = preservation.audit(
+                            observed,
+                            decoded,
+                            observed,
+                            (changed,),
+                            (),
+                            quickview_json_reconstruction=proof,
+                            source_digest="source-snapshot",
+                        )
+                        rejected_row = next(
+                            row for row in rejected.surfaces
+                            if row.name == "attachment._QuickViewJson"
+                        )
+                        self.assertIs(
+                            rejected_row.classification, preservation.Classification.UNSUPPORTED,
+                        )
                 unknown = replace(attachment, name="AuthoredPayload")
                 unknown_observed = replace(
                     observed,
@@ -95,11 +107,7 @@ class PreservationProfileTests(unittest.TestCase):
         accepted_row = next(
             row for row in accepted.surfaces if row.name == "attachment._QuickViewJson"
         )
-        rejected_row = next(
-            row for row in rejected.surfaces if row.name == "attachment._QuickViewJson"
-        )
         self.assertIs(accepted_row.classification, preservation.Classification.DERIVED)
-        self.assertIs(rejected_row.classification, preservation.Classification.UNSUPPORTED)
         unknown_rows = {row.name: row for row in with_unknown.surfaces}
         self.assertIs(
             unknown_rows["attachment._QuickViewJson"].classification,
