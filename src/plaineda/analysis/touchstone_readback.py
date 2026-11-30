@@ -45,6 +45,31 @@ def number(token: str, line: int, shift: int = 0) -> Decimal:
     return value
 
 
+def parse_load_ohm(token: str) -> Decimal:
+    """Parse a bounded nonnegative load using the export's decimal grammar."""
+    try:
+        value = number(token, 1)
+        if value < 0:
+            raise invalid(1, "negative load")
+    except ReportError as error:
+        raise PlainEDAError(
+            "RESULT_QUERY_INVALID",
+            "Expected a finite nonnegative load in ohms within Touchstone numeric bounds.",
+            remedy="Use a decimal resistance such as --load-ohm 75; zero is a short.",
+        ) from error
+    return value
+
+
+def _load_ohm(value: object) -> Decimal:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (Decimal, int))
+        or (isinstance(value, int) and abs(value) >= 10**100)
+    ):
+        raise PlainEDAError("RESULT_QUERY_INVALID", "Expected a bounded Decimal or integer load.")
+    return parse_load_ohm(str(value))
+
+
 @dataclass(frozen=True)
 class Basis:
     line: int
@@ -109,9 +134,11 @@ class InputImpedance:
     port: int
     value: tuple[str, str]
     rounded: tuple[bool, bool]
+    load_ohm: Decimal | None = None
+    termination_operands: tuple[Sample, ...] = ()
 
     def document(self) -> dict[str, object]:
-        """Retain the measured diagonal and any applicable matched termination."""
+        """Retain stored operands and the selected termination."""
         return {
             **self.operand.network.inventory(),
             "quantity": "input_impedance",
@@ -125,6 +152,12 @@ class InputImpedance:
             "at_hz": self.operand.at_hz,
             "frequency_token": self.operand.row.tokens[0],
             "operand": self.operand.document(),
+            **({"load_ohm": str(self.load_ohm)} if self.load_ohm is not None else {}),
+            **(
+                {"termination_operands": tuple(s.document() for s in self.termination_operands)}
+                if self.termination_operands
+                else {}
+            ),
         }
 
 
@@ -139,7 +172,9 @@ class Network:
         """Expose coefficients in the declared matrix's stored order."""
         return ORDER if self.basis.ports == 2 else ORDER[:1]
 
-    def input_impedance(self, port: int, hz: Decimal) -> InputImpedance:
+    def input_impedance(
+        self, port: int, hz: Decimal, *, load_ohm: Decimal | int | None = None
+    ) -> InputImpedance:
         """Derive impedance, terminating the other port when one exists."""
         if type(port) is not int or not 1 <= port <= self.basis.ports:
             selection = "1 or 2" if self.basis.ports == 2 else "1"
@@ -149,8 +184,47 @@ class Network:
                 f"line {self.basis.line}",
                 f"Select input port {selection}.",
             )
+        load: Decimal | None = None
+        if load_ohm is not None:
+            if self.basis.ports != 2:
+                raise PlainEDAError(
+                    "RESULT_QUERY_INVALID", "A bounded Decimal or integer load requires two ports."
+                )
+            load = _load_ohm(load_ohm)
         operand = self.query(f"S{port}{port}", hz)
         real, imaginary = (Fraction(Decimal(token)) for token in operand.value)
+        reference = Fraction(Decimal(self.basis.reference))
+        termination_operands: tuple[Sample, ...] = ()
+        if load is not None and Fraction(load) != reference:
+            termination_operands = tuple(
+                Sample(self, name, operand.row, 1 + 2 * index)
+                for index, name in enumerate(self.quantities)
+                if name != operand.quantity
+            )
+            coefficients = {
+                sample.quantity: tuple(Fraction(Decimal(t)) for t in sample.value)
+                for sample in termination_operands
+            }
+            opposite = 3 - port
+            a, b = coefficients[f"S{port}{opposite}"]
+            c, d = coefficients[f"S{opposite}{port}"]
+            e, f = coefficients[f"S{opposite}{opposite}"]
+            gamma = (Fraction(load) - reference) / (Fraction(load) + reference)
+            dr, di = 1 - e * gamma, -f * gamma
+            norm = dr**2 + di**2
+            if not norm:
+                if a or b or c or d:
+                    raise ReportError(
+                        operand.row.line,
+                        f"singular termination feedback at port {opposite} with load {load} ohm",
+                        "RESULT_QUANTITY_UNAVAILABLE",
+                        "Query the stored S coefficients instead.",
+                    )
+            else:
+                # Exact complex product Sij*Sji*g divided by 1-Sjj*g.
+                pr, pi = (a * c - b * d) * gamma, (a * d + b * c) * gamma
+                real += (pr * dr + pi * di) / norm
+                imaginary += (pi * dr - pr * di) / norm
         denominator = (1 - real) ** 2 + imaginary**2
         if not denominator:
             raise ReportError(
@@ -159,7 +233,6 @@ class Network:
                 "RESULT_QUANTITY_UNAVAILABLE",
                 "Query the stored reflection coefficient instead.",
             )
-        reference = Fraction(Decimal(self.basis.reference))
         components = (
             reference * (1 - real**2 - imaginary**2) / denominator,
             reference * 2 * imaginary / denominator,
@@ -178,7 +251,9 @@ class Network:
                 ) from error
             values.append(str(value))
             flags.append(rounded)
-        return InputImpedance(operand, port, (values[0], values[1]), (flags[0], flags[1]))
+        return InputImpedance(
+            operand, port, (values[0], values[1]), (flags[0], flags[1]), load, termination_operands
+        )
 
     def coordinates(self) -> tuple[CoordinateSeries, ...]:
         """List the exact Hz coordinates shared by the matrix coefficients."""

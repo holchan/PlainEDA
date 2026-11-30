@@ -28,6 +28,235 @@ ONE_PORT = b"! Port1::J1\n# MHz S RI R +7.5e1\n2.5 0 +0.5\n"
 
 
 class TouchstoneResultTests(unittest.TestCase):
+    def test_resistive_load_through_isolator_and_explicit_match(self):
+        for reverse, loaded in (("1", "75"), ("0", "50")):
+            raw = f"# GHz S RI R +5.0e1\n1 0 0 1 0 {reverse} 0 0 0\n".encode()
+            self.path.write_bytes(raw)
+            network = read(raw)
+            for port in (1, 2):
+                baseline = network.input_impedance(port, Decimal("1e9"))
+                self.assertEqual(baseline.value, ("50", "0"))
+                self.assertEqual(
+                    baseline, network.input_impedance(port, Decimal("1e9"), load_ohm=None)
+                )
+                self.assertNotIn("load_ohm", baseline.document())
+                for load, expected in ((75, loaded), (Decimal("+5.0e1"), "50")):
+                    reading = network.input_impedance(port, Decimal("1e9"), load_ohm=load)
+                    self.assertEqual(reading.value, (expected, "0"))
+                    args = (
+                        "--input-impedance",
+                        str(port),
+                        "--at",
+                        "1 GHz",
+                        "--load-ohm",
+                        str(load),
+                    )
+                    status, document = self.invoke(*args)
+                    self.assertEqual(status, 0, document)
+                    self.assertEqual(document["value"], [expected, "0"])
+                    self.assertEqual(document["load_ohm"], str(load))
+                    self.assertEqual(document["terminated_port"], 3 - port)
+                    self.assertEqual(document["reference_ohm"], "+5.0e1")
+                    self.assertEqual(document["option_line"], 1)
+                    self.assertEqual(document["operand"]["quantity"], f"S{port}{port}")
+                    self.assertEqual("termination_operands" in document, load == 75)
+                    if load != 75:
+                        matched = reading.document()
+                        matched.pop("load_ohm")
+                        self.assertEqual(matched, baseline.document())
+                    status, human = self.invoke(*args, human=True)
+                    self.assertEqual(status, 0, human)
+                    self.assertIn(f"{expected} + (0)j ohm", human)
+                    self.assertIn(f"port {3 - port} terminated in {load} ohm", human)
+                    self.assertIn("file reference +5.0e1 ohm", human)
+            self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_short_exact_complex_load_provenance_and_context_independence(self):
+        raw = b"# GHz S RI R 50\n1 0 0 +0.50 0 0 +0.5 -0.50 0\n"
+        self.path.write_bytes(raw)
+        expected = (
+            (("30", "-40"), (False, False)),
+            (
+                (
+                    "14.864864864864864864864864864864864864864864864865",
+                    "-10.810810810810810810810810810810810810810810810811",
+                ),
+                (True, True),
+            ),
+        )
+        for port, (values, flags) in enumerate(expected, 1):
+            network = read(raw)
+            reading = network.input_impedance(port, Decimal("1e9"), load_ohm=Decimal("0"))
+            self.assertEqual(reading.value, values)
+            self.assertEqual(reading.rounded, flags)
+            with localcontext() as context:
+                context.prec = 2
+                context.Emin, context.Emax = -2, 2
+                context.rounding = ROUND_UP
+                context.traps[Inexact] = context.traps[Rounded] = True
+                context.clear_flags()
+                self.assertEqual(
+                    read(raw).input_impedance(port, Decimal("1e9"), load_ohm=Decimal("0")),
+                    reading,
+                )
+                status, document = self.invoke(
+                    "--input-impedance", str(port), "--at", "1 GHz", "--load-ohm", "0"
+                )
+                self.assertEqual(status, 0, document)
+                self.assertEqual(document["value"], list(values))
+                self.assertEqual(document["rounded"], list(flags))
+                self.assertFalse(any(context.flags.values()))
+            samples = [document["operand"], *document["termination_operands"]]
+            self.assertEqual(
+                [s["quantity"] for s in document["termination_operands"]],
+                [name for name in network.quantities if name != f"S{port}{port}"],
+            )
+            for index, name in enumerate(network.quantities):
+                sample = next(s for s in samples if s["quantity"] == name)
+                _, stored = self.invoke(name, "--at", "1 GHz")
+                self.assertEqual(sample, stored)
+                self.assertEqual(
+                    sample["value"],
+                    raw.decode().splitlines()[1].split()[1 + 2 * index : 3 + 2 * index],
+                )
+                self.assertEqual(
+                    sample["origin"], {"data_line": 2, "columns": [2 + 2 * index, 3 + 2 * index]}
+                )
+            # With 75 ohms, G = i/22 and Zin = 4830/97 + (440/97)j.
+            self.assertEqual(
+                network.input_impedance(1, Decimal("1e9"), load_ohm=75).value,
+                (
+                    "49.793814432989690721649484536082474226804123711340",
+                    "4.5360824742268041237113402061855670103092783505155",
+                ),
+            )
+
+    def test_load_feedback_input_singularities_and_independent_ports(self):
+        for row, reason, value in (
+            ("1 0 0 1 0 0 0 -1 0", "singular termination feedback", None),
+            ("1 0 0 0 0 0 0 -1 0", None, ("50", "0")),
+            ("1 0 0 0 1 0 1 0 0", "input impedance is singular", None),
+        ):
+            raw = ("# GHz S RI R 50\n" + row + "\n").encode()
+            self.path.write_bytes(raw)
+            network = read(raw)
+            if reason:
+                with self.assertRaises(ReportError) as caught:
+                    network.input_impedance(1, Decimal("1e9"), load_ohm=0)
+                self.assertEqual(caught.exception.line, 2)
+                self.assertEqual(caught.exception.diagnostic.code, "RESULT_QUANTITY_UNAVAILABLE")
+                self.assertIn(reason, caught.exception.diagnostic.message)
+                status, error = self.invoke(
+                    "--input-impedance", "1", "--at", "1 GHz", "--load-ohm", "0"
+                )
+                self.assertEqual(status, 1, error)
+                self.assertEqual(error["location"], f"{self.path}:line 2")
+                self.assertIn(reason, error["message"])
+                if "feedback" in reason:
+                    self.assertIn("port 2 with load 0 ohm", error["message"])
+            else:
+                self.assertEqual(
+                    network.input_impedance(1, Decimal("1e9"), load_ohm=0).value, value
+                )
+            for name in network.quantities:
+                self.assertEqual(self.invoke(name, "--at", "1 GHz")[0], 0)
+            self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_load_bounds_types_query_shapes_and_missing_frequency(self):
+        network = read(RAW)
+        for load in (
+            -1,
+            Decimal("NaN"),
+            Decimal("sNaN"),
+            Decimal("Infinity"),
+            Decimal("1e100"),
+            Decimal("1e-100"),
+            Decimal("0e301"),
+            Decimal("1." + "1" * 128),
+            True,
+            False,
+            75.0,
+            "75",
+            10**5000,
+        ):
+            with self.subTest(load_type=type(load)), self.assertRaises(PlainEDAError) as caught:
+                network.input_impedance(1, Decimal("1e9"), load_ohm=load)
+            self.assertEqual(caught.exception.diagnostic.code, "RESULT_QUERY_INVALID")
+        for load in (Decimal("1e-99"), Decimal("1e99"), 0, 75):
+            self.assertIsNotNone(network.input_impedance(1, Decimal("1e9"), load_ohm=load))
+        for token in (
+            "-1",
+            "NaN",
+            "sNaN",
+            "Inf",
+            "1e100",
+            "1e-100",
+            "0e301",
+            "1" * 129,
+            "0" * 161,
+            "75ohm",
+            " 75",
+            "1_0",
+        ):
+            status, error = self.invoke(
+                "--input-impedance", "1", "--at", "1 GHz", f"--load-ohm={token}"
+            )
+            self.assertEqual(status, 1, error)
+            self.assertEqual(error["error"], "RESULT_QUERY_INVALID")
+        for args in (
+            (),
+            ("--coordinates",),
+            ("S21", "--at", "1 GHz"),
+            ("--input-impedance", "1", "--line", "3"),
+        ):
+            status, error = self.invoke(*args, "--load-ohm", "75")
+            self.assertEqual(status, 1, error)
+            self.assertEqual(error["error"], "RESULT_QUERY_INVALID")
+        status, error = self.invoke("--input-impedance", "1", "--at", "1.1 GHz", "--load-ohm", "75")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_FREQUENCY_UNAVAILABLE")
+        self.assertIn("1E+9, 1.25E+9", error["message"])
+        for ports, raw in ((1, ONE_PORT),):
+            with self.assertRaises(PlainEDAError) as caught:
+                read(raw, ports=ports).input_impedance(1, Decimal("2500000"), load_ohm=75)
+            self.assertEqual(caught.exception.diagnostic.code, "RESULT_QUERY_INVALID")
+        fixtures = Path(__file__).resolve().parents[1] / "fixtures/analysis"
+        paths = [
+            self.root / "one.s1p",
+            fixtures / "csdf/osc-excerpt.csd",
+            fixtures / "pspice-ac-print/sweep.out",
+        ]
+        paths[0].write_bytes(ONE_PORT)
+        for path in paths:
+            self.path = path
+            for args in ((), ("--coordinates",), ("--input-impedance", "1", "--at", "1 GHz")):
+                status, error = self.invoke(*args, "--load-ohm", "75")
+                self.assertEqual(status, 1, error)
+                self.assertEqual(error["error"], "RESULT_QUERY_INVALID")
+
+    def test_arbitrary_mismatch_metadata_and_loaded_component_range(self):
+        network = read(RAW)
+        for port in (1, 2):
+            reading = network.input_impedance(port, Decimal("1e9"), load_ohm=Decimal("+7.50e1"))
+            status, document = self.invoke(
+                "--input-impedance", str(port), "--at", "1 GHz", "--load-ohm", "+7.50e1"
+            )
+            self.assertEqual(status, 0, document)
+            self.assertEqual(document["load_ohm"], "75.0")
+            self.assertEqual(document["value"], list(reading.value))
+            others = [name for name in network.quantities if name != f"S{port}{port}"]
+            self.assertEqual([s["quantity"] for s in document["termination_operands"]], others)
+            for sample in [document["operand"], *document["termination_operands"]]:
+                _, stored = self.invoke(sample["quantity"], "--at", "1 GHz")
+                self.assertEqual(sample, stored)
+        self.path.write_bytes(b"# Hz S RI R 1e99\n1 1 1e-99 0 0 0 0 0 0\n")
+        status, error = self.invoke("--input-impedance", "1", "--at", "1 Hz", "--load-ohm", "75")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_QUANTITY_UNAVAILABLE")
+        self.assertEqual(error["location"], f"{self.path}:line 2")
+        self.assertIn("imaginary component", error["message"])
+        self.assertIn("range", error["message"])
+
     def test_one_port_python_and_cli_preserve_measured_basis_and_impedance(self):
         self.path = self.root / "coupon.S1P"
         self.path.write_bytes(ONE_PORT)
