@@ -274,18 +274,30 @@ Save this complete export as `network.s2p`:
 ----
 plaineda result network.s2p --input-impedance 1 --at '1 GHz'
 plaineda --json result network.s2p --input-impedance 2 --at '1 GHz'
+plaineda result network.s2p --input-impedance 1 --at '1 GHz' --load-ohm 75
 ----
 
 Port 1 gives `30 + (40)j ohm`, assuming port 2 is terminated in the file's
 common real reference `+5.0e1` ohm. Port 2 gives approximately
 `16.666666666666666666666666666666666666666666666667 + (0)j ohm`,
 assuming that reference termination on port 1.
-The Python API is `network.input_impedance(port, hz)`, where `network` is
+Use `--load-ohm R` to specify a finite nonnegative resistance in ohms on the
+opposite port; zero is a short. The decimal literal uses the export numeric
+syntax and bounds above. Omission keeps the matched termination.
+The Python API is `network.input_impedance(port, hz, load_ohm=R)`, where `network` is
 returned by `plaineda.analysis.touchstone_readback.read(raw)` and `hz` is
-an exact stored frequency supplied as a `Decimal`.
+an exact stored frequency supplied as a `Decimal`. The keyword-only load accepts
+a `Decimal` or integer, excluding booleans; `None` keeps the existing reading
+and report. Explicit loads require a two-port impedance query; invalid loads
+or other query combinations return `RESULT_QUERY_INVALID`.
 
 The reader selects S11 for port 1 or, in a two-port matrix, S22 for port 2 and computes
 `Zin = R0 * (1 + Gamma) / (1 - Gamma)` using exact rational RI operands.
+For an explicit load `R` on opposite port `j`, with selected port `i`,
+`g = (R - R0)/(R + R0)` and `Gamma = Sii + Sij*Sji*g/(1 - Sjj*g)`.
+An ideal through with a 75 ohm load presents 75 ohms at its input; a matched
+isolator with zero reverse transmission still presents 50 ohms at a 50 ohm
+file reference. Both present 50 ohms with the load omitted or explicitly 50.
 Each final component retains a representable exact decimal or rounds once
 to 50 significant digits, half-even. JSON reports `sampling = "derived"`,
 `unit = "ohm"`, real/imaginary decimal strings in `value`, and the corresponding
@@ -294,8 +306,16 @@ the opposite port in `terminated_port`. Both sizes retain
 the original `reference_ohm` and `option_line`, normalized `at_hz`, byte
 `sha256`, and the complete stored diagonal sample in `operand`, including
 its name, original RI tokens, data line and columns.
+An explicit load adds its exact decimal string in `load_ohm`. For a mismatch,
+`termination_operands` retains the other three complete stored samples in file
+order, including their original RI tokens and origins. An explicit match uses
+only the diagonal operand. Human output identifies the specified load, its
+port and the original file reference.
 The phasor time convention remains unspecified.
 
+Zero feedback denominator `1 - Sjj*g` returns a data-line-located
+`RESULT_QUANTITY_UNAVAILABLE` identifying the terminated port and load, unless
+both transmission coefficients are zero, when the independent input uses Sii.
 Exactly `Gamma = 1 + 0j` is singular and returns a data-line-located
 `RESULT_QUANTITY_UNAVAILABLE`. A finite component outside the reportable
 numerical range returns the same code with a component-specific range reason.

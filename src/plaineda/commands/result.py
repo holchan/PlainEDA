@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from plaineda.commands.parsing import CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
@@ -35,7 +35,12 @@ def parser(sub: CommandGroup) -> argparse.ArgumentParser:
         type=int,
         metavar="PORT",
         help="Input impedance at a measured port; "
-        "for two ports, the other is matched to the reference",
+        "for two ports, terminate the other in --load-ohm or the file reference",
+    )
+    result.add_argument(
+        "--load-ohm",
+        metavar="R",
+        help="Nonnegative resistive load in ohms (two-port impedance only)",
     )
     result.add_argument(
         "--coordinates", action="store_true", help="List exact stored coordinates and source lines"
@@ -112,6 +117,18 @@ def run(args: argparse.Namespace) -> int:
     from plaineda.analysis import csdf_readback, pspice_readback, touchstone_readback
     from plaineda.analysis.readback import ReportError, parse_frequency
 
+    if args.load_ohm is not None and (
+        args.input_impedance is None
+        or args.quantity is not None
+        or args.coordinates
+        or args.events
+        or args.voltage is not None
+        or args.at_s is not None
+        or args.line is not None
+    ):
+        raise PlainEDAError(
+            "RESULT_QUERY_INVALID", "A load requires a two-port input-impedance frequency query."
+        )
     if args.coordinates and (
         args.events
         or any(
@@ -207,7 +224,7 @@ def run(args: argparse.Namespace) -> int:
                             print(f"  line {record.line}: {words}")
                         return 0
                 else:
-                    stored = waveform.query(args.quantity, seconds)
+                    stored = waveform.query(cast(str, args.quantity), seconds)
                     result = stored.document()
                     if not args.json:
                         print(
@@ -291,7 +308,12 @@ def run(args: argparse.Namespace) -> int:
                 allow_zero=touchstone,
             )
             if args.input_impedance is not None and isinstance(report, touchstone_readback.Network):
-                impedance = report.input_impedance(args.input_impedance, hz)
+                load = (
+                    touchstone_readback.parse_load_ohm(args.load_ohm)
+                    if args.load_ohm is not None
+                    else None
+                )
+                impedance = report.input_impedance(args.input_impedance, hz, load_ohm=load)
                 result = impedance.document()
                 if not args.json:
                     assumption = (
@@ -300,6 +322,11 @@ def run(args: argparse.Namespace) -> int:
                         if report.basis.ports == 2
                         else f"single connector; file reference {report.basis.reference} ohm"
                     )
+                    if impedance.load_ohm is not None:
+                        assumption = (
+                            f"port {3 - impedance.port} terminated in {impedance.load_ohm} ohm; "
+                            f"file reference {report.basis.reference} ohm"
+                        )
                     print(
                         f"Input impedance port {impedance.port}: {impedance.value[0]} + "
                         f"({impedance.value[1]})j ohm at {impedance.operand.at_hz} Hz "

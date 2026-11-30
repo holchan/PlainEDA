@@ -116,8 +116,8 @@ options:
 ----
 usage: plaineda result [-h] [--at AT] [--line LINE] [--at-s AT_S]
                        [--voltage POSITIVE NEGATIVE] [--events]
-                       [--input-impedance PORT] [--coordinates] [--json]
-                       [--workspace PATH] [--library NAME=PATH]
+                       [--input-impedance PORT] [--load-ohm R] [--coordinates]
+                       [--json] [--workspace PATH] [--library NAME=PATH]
                        report [quantity]
 
 positional arguments:
@@ -133,8 +133,11 @@ options:
   --voltage POSITIVE NEGATIVE
   --events              Stored CSDF digital updates
   --input-impedance PORT
-                        Input impedance at a measured port; for two ports, the
-                        other is matched to the reference
+                        Input impedance at a measured port; for two ports,
+                        terminate the other in --load-ohm or the file
+                        reference
+  --load-ohm R          Nonnegative resistive load in ohms (two-port impedance
+                        only)
   --coordinates         List exact stored coordinates and source lines
   --json                Emit JSON for automation
   --workspace PATH      Select a workspace explicitly
