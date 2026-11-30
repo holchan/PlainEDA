@@ -6,7 +6,7 @@ from decimal import Decimal
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json
 from plaineda.core.values import EntityId, Units
-from plaineda.footprint.artwork import Entity
+from plaineda.footprint.artwork import Entity, Point
 from plaineda.footprint.artwork_io import by_layer
 from plaineda.footprint.contacts import Padstack, Pin, padstack_registry
 from plaineda.footprint.package import Footprint
@@ -20,6 +20,7 @@ from plaineda.native.allegro import (
     contacts,
     fontstyles,
     master_reader,
+    pad_outline,
     presentation_reader,
     properties,
     source_comparator,
@@ -39,6 +40,107 @@ from plaineda.native.allegro.identity_requirements import (
 )
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.property_owners import assignments as property_assignments
+from plaineda.native.allegro.registered_geometry import verify as verify_registered
+
+
+def verify_pin_boundaries(
+    original: Observation, compiled: Observation, units: Units
+) -> tuple[Normalization, ...]:
+    """Compare DRA pin boundaries with the independently placed package at the origin."""
+    symbols = tuple(item for item in compiled.objects if item.attributes.get("objType") == "symbol")
+    if len(symbols) != 1:
+        raise PlainEDAError("NATIVE_COMPILED_LOAD_MISMATCH", "Expected one placed Package.")
+    symbol = symbols[0]
+    if (
+        symbol.attributes.get("xy") != (0, 0)
+        or symbol.attributes.get("rotation") != 0
+        or symbol.attributes.get("isMirrored") is True
+    ):
+        raise PlainEDAError("NATIVE_COMPILED_LOAD_MISMATCH", "Package placement frame differs.")
+
+    def pins(
+        observation: Observation, owner: NativeObject
+    ) -> dict[tuple[str, Point, Decimal, bool, bool], NativeObject]:
+        result: dict[tuple[str, Point, Decimal, bool, bool], NativeObject] = {}
+        for pin in objects_related(owner.attributes.get("pins"), observation):
+            key = (
+                str(pin.attributes.get("number")),
+                native_point(pin.attributes.get("xy"), units),
+                contacts.numeric(pin.attributes.get("rotation"), Units("mm", 4)),
+                pin.attributes.get("isMirrored") is True,
+                pin.attributes.get("isMech") is True,
+            )
+            if key in result:
+                raise PlainEDAError("NATIVE_COMPILED_LOAD_MISMATCH", "Ambiguous pin pose.")
+            result[key] = pin
+        return result
+
+    expected = pins(original, original.object(original.root))
+    actual = pins(compiled, symbol)
+    if expected.keys() != actual.keys():
+        raise PlainEDAError("NATIVE_COMPILED_LOAD_MISMATCH", "Placed pin poses differ.")
+
+    def pads(observation: Observation, pin: NativeObject) -> dict[tuple[str, ...], NativeObject]:
+        result: dict[tuple[str, ...], NativeObject] = {}
+        for pad in objects_related(pin.attributes.get("pads"), observation):
+            if pad.attributes.get("figureName") not in {"SHAPE", "FLASH"}:
+                continue
+            key = tuple(
+                str(pad.attributes.get(field)).casefold()
+                for field in ("layer", "type", "figureName", "name")
+            )
+            if key in result:
+                raise PlainEDAError("NATIVE_COMPILED_LOAD_MISMATCH", "Ambiguous named pad slot.")
+            result[key] = pad
+        return result
+
+    normalized: list[Normalization] = []
+    for key, source_pin in expected.items():
+        source_pads, placed_pads = pads(original, source_pin), pads(compiled, actual[key])
+        if source_pads.keys() != placed_pads.keys():
+            raise PlainEDAError("NATIVE_COMPILED_LOAD_MISMATCH", "Placed named pad slots differ.")
+        for slot, source_pad in source_pads.items():
+            placed_pad = placed_pads[slot]
+            source_paths = dict(original.inventory).get("pad-outline:" + source_pad.locator)
+            placed_paths = dict(compiled.inventory).get("pad-outline:" + placed_pad.locator)
+            location = (
+                f"compiled library occurrence.{source_pin.attributes.get('number')}."
+                f"{'.'.join(slot)}"
+            )
+            if (
+                not isinstance(source_paths, tuple)
+                or not isinstance(placed_paths, tuple)
+                or len(source_paths) != len(placed_paths)
+            ):
+                raise PlainEDAError(
+                    "NATIVE_PAD_OUTLINE_MISSING", "Placed boundaries differ.", location
+                )
+            remaining = [pad_outline.read(path, units) for path in placed_paths]
+            for path in source_paths:
+                source_geometry = pad_outline.read(path, units)
+                for index, placed_geometry in enumerate(remaining):
+                    try:
+                        records = verify_registered(
+                            source_geometry,
+                            placed_geometry,
+                            units,
+                            location,
+                            (native_point(source_pin.attributes.get("xy"), units),),
+                        )
+                    except PlainEDAError as failure:
+                        if failure.diagnostic.code != "NATIVE_GEOMETRY_MISMATCH":
+                            raise
+                    else:
+                        normalized.extend(records)
+                        remaining.pop(index)
+                        break
+                else:
+                    raise PlainEDAError(
+                        "NATIVE_PAD_OUTLINE_MISMATCH",
+                        "Placed named pad boundary changed.",
+                        location,
+                    )
+    return tuple(normalized)
 
 
 def definition_view(observed: Observation) -> tuple[Observation, dict[str, NativeObject]]:
@@ -371,8 +473,15 @@ def verify(
         if identity.value in master_targets | master_key_ids:
             identified[identity.value] = view.object(locator)
     contact_normalizations = contacts.verify(
-        recipes, pins, footprint.units, view, identified, footprint.masters
+        recipes,
+        pins,
+        footprint.units,
+        view,
+        identified,
+        footprint.masters,
+        stage="compiled library reload",
     )
+    occurrence_normalizations = verify_pin_boundaries(original, observed, footprint.units)
     blocks = TextBlock.read_all(footprint.section("parameters"))
     styles = FontStyle.read_all(footprint.section("text"))
     textblocks.verify(blocks, footprint.units, view)
@@ -397,6 +506,7 @@ def verify(
         ),
         *master_normalizations,
         *contact_normalizations,
+        *occurrence_normalizations,
     )
     normalizations += derived.normalizations
     master_target_ids = {master.source_key: master.id.value for master in footprint.masters}

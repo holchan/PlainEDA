@@ -344,6 +344,36 @@ def mismatch(condition: bool, location: str) -> None:
         raise PlainEDAError("NATIVE_CONTACT_MISMATCH", "Persisted contact state differs.", location)
 
 
+def verify_pad_offsets(
+    recipe: Padstack,
+    expected: dict[tuple[str, str], Pad],
+    actual: dict[tuple[str, str], Pad],
+    stage: str,
+) -> None:
+    """Locate a missing named slot or offset drift before recipe comparison."""
+    for slot in sorted(expected):
+        authored, observed = expected[slot], actual.get(slot)
+        if not isinstance(authored.detail, NamedFigure):
+            continue
+        if observed is not None and authored.offset == observed.offset:
+            continue
+        selector, category = slot
+        observed_offset = (
+            "absent (slot missing)"
+            if observed is None
+            else f"({observed.offset.x}, {observed.offset.y})"
+        )
+        raise PlainEDAError(
+            "NATIVE_CONTACT_MISMATCH",
+            (
+                f"Named pad {authored.detail.master!r} in recipe {recipe.name!r} "
+                f"at {selector}/{category} changed during {stage}: expected offset "
+                f"({authored.offset.x}, {authored.offset.y}), observed {observed_offset}."
+            ),
+            f"{recipe.name}.{selector}.{category}.{stage}",
+        )
+
+
 SPECIAL_NATIVE = {
     "internal": "DEFAULT_INTERNAL",
     "adjacent": "ADJACENT",
@@ -503,6 +533,8 @@ def verify_recipes(
     units: Units,
     observed: Observation,
     masters: tuple[PadMaster, ...] = (),
+    *,
+    stage: str = "DRA reopen",
 ) -> tuple[Normalization, ...]:
     from plaineda.native.allegro.drilling import verify as verify_manufacturing
     from plaineda.native.allegro.pad_outline import verify as verify_outlines
@@ -665,6 +697,7 @@ def verify_recipes(
             for selector, category, pad in pad_slots(recipe, context)
             if pad is not None
         }
+        verify_pad_offsets(recipe, expected, actual, stage)
         mismatch(actual != expected, recipe.id.value)
         expected_inactive = {
             (pad.selector.upper(), category): replace(
@@ -689,6 +722,8 @@ def verify(
     identified: dict[str, NativeObject],
     masters: tuple[PadMaster, ...] = (),
     assigned_pins: frozenset[EntityId] = frozenset(),
+    *,
+    stage: str = "DRA reopen",
 ) -> tuple[Normalization, ...]:
     for pin in pins:
         if pin.name:
@@ -697,7 +732,7 @@ def verify(
                 "The native pin number cannot establish a separate logical name.",
                 pin.id.value + ".name",
             )
-    normalizations = verify_recipes(recipes, units, observed, masters)
+    normalizations = verify_recipes(recipes, units, observed, masters, stage=stage)
     root = observed.object(observed.root).attributes
     native_stacks = related(root.get("padstacks"), observed)
     stacks = {str(item.attributes.get("name")).casefold(): item for item in native_stacks}

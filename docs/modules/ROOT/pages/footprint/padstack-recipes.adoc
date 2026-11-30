@@ -293,6 +293,18 @@ Original authoring files are not disposable merely because they use these extens
 After construction, reopen the final DRA in a directory containing only the final native output and required explicit deliverables.
 The cached figure must remain available without the temporary masters.
 
+Library publication independently reloads the compiled PAD and master resources.
+For a named SHAPE or FLASH slot, the recipe offset remains separate from the
+master registration point. If the loaded recipe changes that offset, publication
+refuses with the recipe, slot, output stage, and expected and observed offsets.
+On Allegro 25.1-2025 S010, a measured SHAPE control with its TOP/REGULAR
+offset equal to the master registration point `(1.25, 1) mm` retained pin 1,
+its SMD recipe and all four land edges after independent library load.
+Changing only that slot to `(0.25, -0.5) mm` lost the displacement in
+compiled PAD readback and refuses replacement. The prior published library
+remains usable. This bounded control does not qualify displaced SHAPE or
+FLASH offset preservation; displaced materialization awaits native capability.
+
 == Read-only or unsupported fields
 
 Counter-hole side support is specific to the runtime profile.
