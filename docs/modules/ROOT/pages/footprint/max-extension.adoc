@@ -31,7 +31,9 @@ The source's explicit native `layer` applies to the entire leaf; Max display lay
 * *Save* commits the current document to its canonical source and updates the session baseline.
 * *Reload* discards that document's uncommitted editor changes and rereads its source. It asks before discarding changes.
 * *Validate* checks evaluated geometry and typed artwork without writing source. Saving with an explicit owner also validates the complete candidate Footprint, including cross-source properties and references, before publishing.
-* *Save as* creates another complete artwork source. Its destination is explicit.
+* *Save as* creates another complete, standalone artwork source at an explicit destination and binds the live document to that copy.
+  Confirm replacement when selecting an existing file. Subsequent *Save* and *Reload* use the copy; the previous source and any shared supplier retain their state.
+  Exporting through the host API without binding keeps the original active.
 
 An empty drawing is valid, and deleting all editable objects saves an empty document.
 Other scene documents and unrelated Max objects remain independent.
@@ -55,8 +57,10 @@ Shared definitions retain their bytes; unrelated Footprint resources keep their 
 == Source and evaluated geometry
 
 Save uses the visible evaluated geometry and the document's declared authoring grid.
-Projection can change decimal precision or analytic representation even without a manual edit.
-The engine does not restore hidden original geometry to make Max a lossless transport.
+Validate, Save and Save as use the same accepted geometry.
+An unchanged viewport projection retains its authored curves, exact dimensions and per-segment strokes, including an arc displayed as cubics.
+Edited geometry remains subject to the declared grid and topology checks.
+This scoped editing behavior does not make the Max projection part of the lossless native proof.
 Max renderability and preview thickness do not determine semantic width.
 LINE paths can retain a separate stroke width for each segment.
 
@@ -75,6 +79,7 @@ Visible object names define transient keys in one exported replacement. Copies r
 Instances can share geometry and property controls while remaining separate exported objects.
 An unselected ordinary instance is never adopted automatically.
 Copies of voids preserve an explicit parent relationship.
+Save refreshes each live occurrence, including voids under their direct owner, without adding session identifiers to source.
 
 == Concurrent text edits
 
@@ -83,6 +88,8 @@ Save checks both source bytes and semantic baseline before publishing atomically
 An AI, text editor or Git change made during a Max session produces `SOURCE_CHANGED_DURING_EDIT`.
 The source and editor changes are preserved; reload or reconcile the changes before retrying.
 A previously saved `.max` scene cannot replace a newer committed source through an older baseline.
+If publication finishes but the scene cannot acknowledge the result, the error identifies the committed destination.
+Further Save is blocked for that document; reopen the committed source to select its current snapshot explicitly.
 
 == Working scene and transport
 

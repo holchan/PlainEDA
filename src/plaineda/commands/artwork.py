@@ -64,6 +64,7 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     destination.add_argument("--check", action="store_true", help="Validate without writing")
     host.add_argument("--replace", action="store_true", help="Replace an existing destination")
     host.add_argument("--session", type=Path, help="Guard the session's complete input closure")
+    host.add_argument("--bind", action="store_true", help="Bind a session to the saved copy")
     host.add_argument("--baseline", default="", help="Projection's semantic baseline digest")
     host.add_argument("--role", choices=("ARTWORK", "SHAPE", "FLASH"), default="ARTWORK")
     host.add_argument("--master-name", default="", help="Native basename for a pad master")
@@ -187,6 +188,7 @@ def run(
             open_session,
             read_session,
             save,
+            saved_bindings,
             write_session,
         )
         from plaineda.native.max.reconcile import reconcile
@@ -202,10 +204,13 @@ def run(
         else:
             witness = table(read_json(args.witness.read_text(encoding="utf-8")))
             candidate = reconcile(witness)
-            session.validate(candidate)
+            candidate = session.validate(candidate)
             if args.baseline and args.baseline != digest(artwork_data(session.baseline)):
                 raise PlainEDAError("SOURCE_CHANGED_DURING_EDIT", "Reload this older projection.")
             if action == "save":
+                bindings = saved_bindings(
+                    witness, candidate, artwork_from_data(artwork_io.source_data(candidate))
+                )
                 context.writable(session.source)
                 refreshed = save(
                     args.file,
@@ -214,15 +219,6 @@ def run(
                     resolver=resolver,
                     expected_baseline=args.baseline,
                 )
-                binding_rows: list[Table] = []
-                for row, entity in zip(
-                    sequence(witness.require("nodes")), candidate.entities, strict=True
-                ):
-                    fields = {"handle": table(row).require("handle")}
-                    if entity.id is not None:
-                        fields["id"] = entity.id.value
-                    binding_rows.append(Table(tuple(sorted(fields.items()))))
-                bindings = tuple(binding_rows)
                 print(
                     canonical_json(refreshed.envelope(args.file).with_field("bindings", bindings))
                 )
@@ -247,19 +243,54 @@ def run(
             session = read_session(args.session)
             if args.baseline and args.baseline != digest(artwork_data(session.baseline)):
                 raise PlainEDAError("SOURCE_CHANGED_DURING_EDIT", "Reload this older projection.")
-            session.validate(artwork)
+            artwork = session.validate(artwork)
             session.verify()
-            inputs = (*inputs, *session.inputs)
+            inputs = (
+                *inputs,
+                *session.inputs,
+                (args.session.resolve(), content_digest(args.session)),
+            )
         if args.check:
             print(canonical_json(artwork_data(artwork)))
             return 0
     destination: Path = args.output
     context.writable(destination)
+    bindings: tuple[Table, ...] = ()
+    if action == "reconcile":
+        from plaineda.native.max.edit_session import saved_bindings
+
+        # Validate the canonical writer's occurrence mapping before touching a destination.
+        bindings = saved_bindings(data, artwork, artwork_from_data(artwork_io.source_data(artwork)))
+
+    def validate_saved(path: Path) -> None:
+        from plaineda.native.max.edit_session import saved_bindings
+
+        observed = artwork_io.read(path)
+        if action == "reconcile" and saved_bindings(data, artwork, observed) != bindings:
+            raise PlainEDAError("MAX_SAVE_MISMATCH", "Staged artwork bindings differ.")
+
     with Publication(
         destination, state_directory(workspace, destination), replace=args.replace, inputs=inputs
     ) as publication:
         artwork_io.write(publication.staged, artwork)
-        publication.commit(artwork_io.read)
+        publication.commit(validate_saved)
+    if action == "reconcile" and args.bind:
+        from plaineda.native.max.edit_session import open_session, write_session
+
+        transport = (
+            state_directory(workspace, destination) / "max/sessions" / str(uuid4()) / "session.json"
+        )
+        try:
+            refreshed = open_session(destination, resolver=resolver)
+            write_session(transport, refreshed)
+            print(canonical_json(refreshed.envelope(transport).with_field("bindings", bindings)))
+        except Exception as exc:
+            raise PlainEDAError(
+                "MAX_SAVE_COMMITTED",
+                "Artwork was committed; reopen it before another Save.",
+                str(destination.resolve()),
+            ) from exc
+        return 0
     print(
         canonical_json(
             table(read_json('{"written":true}')).with_field("path", str(destination.resolve()))
