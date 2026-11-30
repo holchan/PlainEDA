@@ -19,7 +19,7 @@ from plaineda.core.geometry import (
 )
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.values import number
-from plaineda.native.capture.mapping import cells, default_designator, device_for
+from plaineda.native.capture.mapping import device_for
 from plaineda.schematic.connectivity import split_wires
 from plaineda.schematic.model import (
     Page,
@@ -30,7 +30,15 @@ from plaineda.schematic.model import (
     wire_data,
 )
 from plaineda.schematic.spans import merged
-from plaineda.symbol.model import GraphicGroup, Label, Symbol, data, group_data, label_data
+from plaineda.symbol.model import (
+    GraphicGroup,
+    Label,
+    Symbol,
+    data,
+    effective_designators,
+    group_data,
+    label_data,
+)
 
 
 def _without_ids(rows: tuple[Value, ...]) -> tuple[Table, ...]:
@@ -183,18 +191,13 @@ def symbol_state(value: Symbol, *, expected: Symbol | None = None) -> Table:
     def selectors(
         symbol: Symbol,
     ) -> tuple[dict[str, str | tuple[str, ...]], dict[int, str]]:
-        physical = tuple(mapping for cell in cells(symbol) for mapping in cell.mappings)
-        designators = tuple(
-            mapping.designator or default_designator(index, len(physical), symbol.numbering)
-            for index, mapping in enumerate(physical)
-        )
         by_unit: dict[str, list[str]] = {unit.id: [] for unit in symbol.units}
         by_mapping: dict[int, str] = {}
-        authored_mappings = {id(mapping) for mapping in symbol.mappings}
-        for mapping, designator in zip(physical, designators, strict=True):
+        for mapping, designator in zip(
+            symbol.mappings, effective_designators(symbol), strict=True
+        ):
             by_unit[mapping.unit].append(designator)
-            if id(mapping) in authored_mappings:
-                by_mapping[id(mapping)] = designator
+            by_mapping[id(mapping)] = designator
         return (
             {
                 unit: ("physical-devices", *sorted(values))
@@ -416,14 +419,7 @@ def schematic_state(value: Schematic, *, expected: Schematic | None = None) -> T
                     "device",
                     device_for(symbol, instance.unit),
                 )
-            unit_mappings = tuple(
-                mapping for mapping in symbol.mappings if mapping.unit == instance.unit
-            )
-            unit_selector = (
-                device_for(symbol, instance.unit)
-                if len(unit_mappings) <= 1
-                else unit_mappings[0].designator
-            )
+            unit_selector = device_for(symbol, instance.unit, instance.device)
             row = row.with_field(
                 "unit",
                 unit_selector or "main",
