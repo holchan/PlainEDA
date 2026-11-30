@@ -99,6 +99,33 @@ class VoidRelationshipTests(unittest.TestCase):
             (),
             (("pin_text", ()), ("text_style_owners", ())),
         )
+        placed = NativeObject(
+            "instance",
+            Fields(
+                (
+                    ("objType", "symbol"),
+                    ("xy", (0, 0)),
+                    ("rotation", 0),
+                    ("isMirrored", False),
+                    ("pins", None),
+                    ("symdef", Foreign("definition")),
+                )
+            ),
+            None,
+        )
+        compiled = replace(
+            observed,
+            objects=(
+                replace(
+                    board,
+                    attributes=Fields(
+                        (*board.attributes.entries, ("symbols", (Foreign("instance"),)))
+                    ),
+                ),
+                definition,
+                placed,
+            ),
+        )
         with temporary_directory() as root:
             footprint = create(root / "source", "Compiled void", root / "state")
             for owner_x, refused in (("1", True), ("0.9999", False)):
@@ -109,10 +136,10 @@ class VoidRelationshipTests(unittest.TestCase):
                 with patch.object(artwork_reader, "read", return_value=snapshot):
                     if refused:
                         with self.assertRaises(PlainEDAError) as caught:
-                            library.verify(package, observed, observed)
+                            library.verify(package, compiled, observed)
                         self.assertEqual(caught.exception.diagnostic.code, "NATIVE_VOID_MISMATCH")
                     else:
-                        self.assertEqual(len(library.verify(package, observed, observed)), 1)
+                        self.assertEqual(len(library.verify(package, compiled, observed)), 1)
 
     def test_exact_circle_relation_vocabulary(self):
         left = Circle(Point(D(0), D(0)), D(1))

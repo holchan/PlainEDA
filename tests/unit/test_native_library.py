@@ -58,6 +58,7 @@ class NativeLibraryTests(unittest.TestCase):
                 fields(
                     objType="design",
                     symdefs=(Foreign("definition"),),
+                    symbols=(Foreign("instance"),),
                     padstacks=None,
                     pins=None,
                     text=None,
@@ -85,10 +86,23 @@ class NativeLibraryTests(unittest.TestCase):
                 None,
             )
             instance_line = replace(line, locator="instance-line")
+            instance = NativeObject(
+                "instance",
+                fields(
+                    objType="symbol",
+                    symdef=Foreign("definition"),
+                    xy=(0, 0),
+                    rotation=0,
+                    isMirrored=False,
+                    pins=None,
+                    children=(Foreign("instance-line"),),
+                ),
+                None,
+            )
             observed = Observation(
                 "board",
                 ("LAYOUT", "BOARD"),
-                (board, definition, line, segment, instance_line),
+                (board, definition, line, segment, instance, instance_line),
                 (),
                 (),
                 (("pin_text", ()), ("text_style_owners", ())),
@@ -104,7 +118,10 @@ class NativeLibraryTests(unittest.TestCase):
                 with self.subTest(changes=changes), self.assertRaises(PlainEDAError):
                     verify(
                         footprint,
-                        replace(observed, objects=(board, definition, line, changed)),
+                        replace(
+                            observed,
+                            objects=(board, definition, line, changed, instance, instance_line),
+                        ),
                         observed,
                     )
             missing = replace(
@@ -113,7 +130,11 @@ class NativeLibraryTests(unittest.TestCase):
             )
             with self.assertRaises(PlainEDAError):
                 verify(
-                    footprint, replace(observed, objects=(board, missing, line, segment)), observed
+                    footprint,
+                    replace(
+                        observed, objects=(board, missing, line, segment, instance, instance_line)
+                    ),
+                    observed,
                 )
 
 
