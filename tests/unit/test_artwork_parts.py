@@ -1,5 +1,8 @@
 """Large authored TOML remains one explicit source and participates in input guards."""
 
+import contextlib
+import io
+import json
 import unittest
 from dataclasses import replace
 from decimal import Decimal
@@ -112,11 +115,15 @@ class ArtworkPartsTests(unittest.TestCase):
                 patch("plaineda.native.max.edit_session.read_session", return_value=session),
                 patch("plaineda.native.max.reconcile.reconcile", return_value=object()),
                 patch("plaineda.native.max.edit_session.save") as save,
-                self.assertRaises(PlainEDAError) as failure,
+                contextlib.redirect_stdout(io.StringIO()) as output,
             ):
-                run_artwork(args, workspace, Resolver.workspace(workspace))
+                status = run_artwork(args, workspace, Resolver.workspace(workspace))
 
-            self.assertEqual(failure.exception.diagnostic.code, "READ_ONLY_LIBRARY")
+            self.assertEqual(status, 1)
+            response = json.loads(output.getvalue())
+            self.assertEqual(response["schema"], "plaineda/max-save-outcome/1")
+            self.assertEqual(response["publication"], "rejected")
+            self.assertEqual(response["error"], "READ_ONLY_LIBRARY")
             save.assert_not_called()
             self.assertEqual(source.read_bytes(), before)
 
