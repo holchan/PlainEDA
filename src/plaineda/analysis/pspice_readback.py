@@ -15,6 +15,7 @@ from decimal import (
     Overflow,
     localcontext,
 )
+from fractions import Fraction
 from typing import cast
 
 from plaineda.analysis.readback import (
@@ -245,15 +246,27 @@ def check_grid(rows: tuple[PrintRow, ...], sweep: Sweep) -> None:
             lower, upper = frequency_interval(row.frequency)
             if not lower <= ideal <= upper:
                 raise ReportError(row.line, "printed frequency disagrees with DEC grid")
-        last = sweep.start * Decimal(10) ** (Decimal(len(rows) - 1) / sweep.density)
-        following = sweep.start * Decimal(10) ** (Decimal(len(rows)) / sweep.density)
-        if last > sweep.stop or following <= sweep.stop:
-            raise ReportError(
-                sweep.line, "incomplete DEC sweep row count or different sweep endpoint"
-            )
         lower, upper = frequency_interval(rows[-1].frequency)
         if not lower <= sweep.stop <= upper:
             raise ReportError(sweep.line, "missing or different sweep endpoint")
+    # f(k) <= stop iff 10**k <= (stop/start)**density, using exact declared operands.
+    ratio = Fraction(sweep.stop) / Fraction(sweep.start)
+    numerator = ratio.numerator**sweep.density
+    denominator = ratio.denominator**sweep.density
+    last = denominator * 10 ** (len(rows) - 1)
+    if numerator < last:
+        low, high = 0, len(rows) - 1
+        while low < high:
+            middle = (low + high) // 2
+            if numerator < denominator * 10**middle:
+                high = middle
+            else:
+                low = middle + 1
+        raise ReportError(rows[low].line, "surplus DEC sweep row count: nominal point exceeds stop")
+    if numerator >= last * 10:
+        raise ReportError(
+            sweep.line, "incomplete DEC sweep row count: sweep contains another nominal point"
+        )
 
 
 @dataclass(frozen=True)
@@ -533,5 +546,4 @@ def read(raw: bytes) -> Report:
     if tuple(row.frequency for row in first.rows) != tuple(row.frequency for row in second.rows):
         raise ReportError(second.heading, "AC tables have different frequency coordinates")
     check_grid(first.rows, sweep)
-    check_grid(second.rows, sweep)
     return Report(raw, identity, str(temperature), sweep, tuple(tables.values()))
