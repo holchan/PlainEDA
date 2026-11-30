@@ -26,10 +26,11 @@ from plaineda.core.library import Index, registration
 from plaineda.core.project import preference_snapshot
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.publication_group import PublicationGroup
-from plaineda.core.source_graph import SourceGraph, source
+from plaineda.core.source_graph import Compose, File, Ref, SourceGraph, source
 from plaineda.core.transactions import Publication
 from plaineda.core.values import integer
 from plaineda.footprint.artwork import artwork_data, artwork_from_data
+from plaineda.footprint.contacts import pad_slot
 from plaineda.footprint.operations import create as create_package
 from plaineda.footprint.operations import creation_identity, write_creation
 from plaineda.footprint.package import DOMAINS, Footprint, read
@@ -201,29 +202,63 @@ def _pin_query(value: Loaded, path: tuple[str, ...]) -> tuple[str, ...]:
     return (f"pins[number={canonical_json(number)}]", *path[1:])
 
 
-def _pad_query(recipe: Table, document: Table, path: tuple[str, ...]) -> tuple[str, ...]:
-    """Map sorted pad presentation rows to their authored native selector."""
+def _pad_query(
+    recipe: Table,
+    document: Table,
+    path: tuple[str, ...],
+    graph: SourceGraph,
+    raw: Table,
+    owner: Path,
+) -> tuple[str, ...]:
+    """Bind an inspected pad to its authored slot and explicit controlling selector."""
     if not path:
         return path
     collection, selector = field_part(path[0])
     if collection != "pads" or not selector:
         return path
-    key, explicit, _ = selector_parts(selector)
-    if not explicit or key not in {"index", "facts"}:
-        return path
-    selected = lookup(recipe, (path[0],))
+    selected = lookup(recipe, path[:1])
     if not isinstance(selected, Table):
         return path
-    native_selector = selected.get("selector")
-    if not isinstance(native_selector, str):
-        return path
+    slot = pad_slot(text(selected.require("selector")), text(selected.require("category")))
     rows = sequence(document.get("pads", ()))
-    matches = tuple(
-        row for row in rows if isinstance(row, Table) and row.get("selector") == native_selector
+    index = next(
+        index
+        for index, row in enumerate(rows)
+        if isinstance(row, Table)
+        and pad_slot(text(row.require("selector")), text(row.require("category"))) == slot
     )
-    if len(matches) != 1:
-        return path
-    return (f"pads[selector={canonical_json(native_selector)}]", *path[1:])
+    query = (f"pads[index={index}]", *path[1:])
+    # Follow declared boundaries to the composition which supplied this recipe.
+    # Its edit paths record control even when the assigned scalar did not change.
+    relationship = source(raw)
+    while isinstance(relationship, File | Ref):
+        owner = graph.locator(relationship.locator, owner)
+        current = graph.document(owner)
+        if relationship.section:
+            current = table(lookup(current, relationship.section))
+        relationship = source(current)
+    if not isinstance(relationship, Compose):
+        return query
+    _, origins = graph.composition_resolution(relationship, owner)
+    for origin in reversed(origins):
+        if not origin.path:
+            continue
+        name, identity = field_part(origin.path[0])
+        if name != "pads" or not identity:
+            continue
+        tail = origin.path[1:]
+        common = min(len(tail), len(path) - 1)
+        if tuple(map(field_part, tail[:common])) != tuple(map(field_part, path[1 : 1 + common])):
+            continue
+        try:
+            candidate = lookup(document, origin.path[:1])
+        except PlainEDAError as error:
+            if error.diagnostic.code != "DUPLICATE_ID":
+                raise
+            continue
+        if candidate is rows[index]:
+            return (origin.path[0], *path[1:])
+    return query
 
 
 def _material_query(value: Loaded, document: Table, path: tuple[str, ...]) -> tuple[str, ...]:
@@ -299,7 +334,7 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
             context = graph.owner(raw, owner)
             document = graph.resolve_table(source(raw), owner=context)
             if document.get("name") == name:
-                query = _pad_query(selected, document, path[1:])
+                query = _pad_query(selected, document, path[1:], graph, raw, context)
                 return explain(graph, raw, query, context)
     # Derived artwork/asset projections have no direct manifest field. They must
     # not be attributed to a fictitious inline declaration in the manifest.

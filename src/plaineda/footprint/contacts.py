@@ -284,6 +284,11 @@ def _pad_category(selector: str, category: str) -> str:
     return category
 
 
+def pad_slot(selector: str, category: str) -> tuple[str, str]:
+    """Identify a recipe slot using its layer selector and standard mask aliases."""
+    return selector.casefold(), _pad_category(selector, category)
+
+
 @dataclass(frozen=True)
 class Padstack:
     id: EntityId
@@ -306,7 +311,7 @@ class Padstack:
             raise PlainEDAError("INVALID_PLURAL_VIA", "Plural vias need through contact usage.")
         seen: set[tuple[str, str]] = set()
         for pad in self.pads:
-            key = (pad.selector.casefold(), _pad_category(pad.selector, pad.category))
+            key = pad_slot(pad.selector, pad.category)
             if key in seen:
                 raise PlainEDAError(
                     "DUPLICATE_PAD_SELECTOR",
@@ -345,7 +350,7 @@ class Padstack:
         for value in sequence(document.require("pads")):
             row = table(value)
             selector, category = text(row.require("selector")), text(row.require("category"))
-            key = (selector.casefold(), _pad_category(selector, category))
+            key = pad_slot(selector, category)
             if key in seen:
                 raise PlainEDAError("DUPLICATE_PAD_SELECTOR", "Duplicate pad selector/category.")
             seen.add(key)
@@ -497,7 +502,7 @@ def pad_slots(recipe: Padstack, context: PadContext) -> tuple[tuple[str, str, Pa
     categories = ("REGULAR", "ANTIPAD", "THERMAL", "KEEPOUT")
     seen: set[tuple[str, str]] = set()
     for pad in recipe.pads:
-        key = (pad.selector.casefold(), _pad_category(pad.selector, pad.category))
+        key = pad_slot(pad.selector, pad.category)
         if key in seen:
             raise PlainEDAError(
                 "DUPLICATE_PAD_SELECTOR",
