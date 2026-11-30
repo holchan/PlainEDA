@@ -310,6 +310,15 @@ def inspection(study: BoardNetworkStudy) -> tuple[Table, list[Table]]:
 def provenance(
     study: BoardNetworkStudy, graph: SourceGraph, display: Table, path: tuple[str, ...]
 ) -> tuple[Provenance, ...]:
+    if len(path) >= 2 and path[:2] == ("continuity", "return_path"):
+        contacts = tuple(port.negative for port in study.ports)
+        return continuity.provenance(
+            study.board,
+            study.board_path,
+            graph,
+            table(table(display.require("continuity")).require("return_path")),
+            contacts,
+        )
     if path and field_part(path[0]) == ("return_projection", ""):
         projection = table(display.require("return_projection"))
         if len(path) == 3:

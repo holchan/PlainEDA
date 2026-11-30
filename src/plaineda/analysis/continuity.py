@@ -12,14 +12,18 @@ from decimal import (
     Rounded,
     localcontext,
 )
+from pathlib import Path
 from typing import cast
 
 from plaineda.analysis.model import BoardContact
 from plaineda.board import model as board_model
 from plaineda.board.placement import component_pin_position
 from plaineda.board.source_selectors import copper_positions, inspected_routing
-from plaineda.core.document import Table, freeze, table
+from plaineda.core.composition import field_part, field_path, selector_parts
+from plaineda.core.document import Table, canonical_json, freeze, sequence, table
 from plaineda.core.geometry import Circle, Geometry, Line
+from plaineda.core.provenance import Provenance, explain
+from plaineda.core.source_graph import SourceGraph
 from plaineda.footprint.contacts import Pad, Padstack
 from plaineda.footprint.sources import Sources
 
@@ -51,6 +55,9 @@ class _ReturnMetal:
     holes: tuple[_ReturnBox, ...] = ()
     possible_holes: tuple[_ReturnBox, ...] | None = None
     possible_box: _ReturnBox | None = None
+    stroke_radius: Decimal | None = None
+    stroke_axis: int = 0
+    coverage: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -131,6 +138,8 @@ def _return_centered(
 
 
 def _return_metal_pieces(metal: _ReturnMetal, *, definite: bool) -> tuple[_ReturnBox, ...]:
+    if definite and metal.coverage:
+        return ()
     pieces = [metal.box if definite or metal.possible_box is None else metal.possible_box]
     holes = metal.holes if definite or metal.possible_holes is None else metal.possible_holes
     for hole in holes:
@@ -138,6 +147,75 @@ def _return_metal_pieces(metal: _ReturnMetal, *, definite: bool) -> tuple[_Retur
     # A void can split a single owner into edge-connected tiles. Those tiles
     # remain one conductor, so the graph links them independently below.
     return tuple(pieces)
+
+
+def _coverage_contact(metal: _ReturnMetal, box: _ReturnBox) -> bool:
+    if metal.stroke_radius is not None:
+        # Distance from the finite centerline to the rectangle includes round
+        # caps exactly, without admitting the bounding box's square corners.
+        radius = metal.stroke_radius
+        left, bottom, right, top = metal.box
+        if metal.stroke_axis == 0:
+            bottom = top = (bottom + top) / 2
+        else:
+            left = right = (left + right) / 2
+        dx = max(left - box[2], box[0] - right, Decimal(0))
+        dy = max(bottom - box[3], box[1] - top, Decimal(0))
+        return dx * dx + dy * dy <= radius * radius
+    return any(
+        _return_box_contact(piece, box, boundary=True)
+        for piece in _return_metal_pieces(metal, definite=False)
+    )
+
+
+def _stackup_coverage(
+    board: board_model.Board, metals: tuple[_ReturnMetal, ...], via_owners: set[str]
+) -> tuple[_ReturnMetal, ...]:
+    stacks = {stack.name: stack.layers for stack in board.technology.effective_stackups}
+    if "PRIMARY" not in stacks:
+        raise _ReturnContinuityUnavailable("unsupported-stackup", ("technology.stackups",))
+    decisions: list[tuple[str, ...]] = []
+    for metal in metals:
+        fields: list[str] = []
+        remaining = [metal.possible_box or metal.box]
+        for index, zone in enumerate(board.technology.zones):
+            field = f"technology.zones[index={index}]"
+            bounds = _return_rectangle(zone.boundary)
+            if bounds is not None:
+                remaining = [tile for box in remaining for tile in _return_subtract(box, bounds)]
+            if metal.layer in stacks.get(zone.stackup, ()):
+                continue
+            if bounds is None or _coverage_contact(metal, bounds):
+                fields.extend(
+                    (
+                        metal.owner,
+                        field + ".boundary",
+                        field + ".stackup",
+                        f"technology.stackups[name={canonical_json(zone.stackup)}].layers",
+                    )
+                )
+        if metal.layer not in stacks["PRIMARY"] and any(
+            _coverage_contact(metal, box) for box in remaining
+        ):
+            fields.extend((metal.owner, 'technology.stackups[name="PRIMARY"].layers'))
+        decisions.append(tuple(dict.fromkeys(fields)))
+    # A barrel cannot establish a definite cross-layer connection if any of
+    # its required lands lacks coverage, even when the other land is intact.
+    via_fields = {
+        owner: tuple(
+            dict.fromkeys(
+                field
+                for metal, fields in zip(metals, decisions, strict=True)
+                if metal.owner == owner
+                for field in fields
+            )
+        )
+        for owner in via_owners
+    }
+    return tuple(
+        replace(metal, coverage=via_fields.get(metal.owner, fields))
+        for metal, fields in zip(metals, decisions, strict=True)
+    )
 
 
 def _return_link(graph: dict[int, set[int]], first: int, second: int) -> None:
@@ -311,6 +389,82 @@ def scalar_path(board: board_model.Board, contacts: tuple[BoardContact, BoardCon
     return _exact_contact_path(board, contacts, scalar_dc=True)
 
 
+def provenance(
+    board: board_model.Board,
+    board_path: Path,
+    graph: SourceGraph,
+    result: Table,
+    contacts: tuple[BoardContact, ...],
+) -> tuple[Provenance, ...]:
+    """Bind shared path decisions to the same Board source used by inspection."""
+    from plaineda.application import Loaded
+    from plaineda.board import application, source
+
+    projected = Loaded(
+        "board",
+        source.data(board, semantic_routing=False),
+        source.data(board),
+        graph.snapshot(),
+        path=board_path,
+        graph=graph,
+    )
+    origins = [origin for contact in contacts for origin in contact.origins]
+    fields = [str(item) for key in ("fields", "path") for item in sequence(result.get(key, ()))]
+    for pair in sequence(result.get("pairs", ())):
+        fields.extend(str(item) for item in sequence(pair))
+    fields.extend(("technology.stackups", "technology.zones"))
+    fields.extend(contact.authored for contact in contacts)
+    for field in dict.fromkeys(fields):
+        if field.startswith("copper.shapes["):
+            query = field_path(field)
+            _, selector = field_part(query[1])
+            _, _, position = selector_parts(selector)
+            source_index = next(
+                index
+                for index, visible in copper_indexes(board).items()
+                if str(visible) == position
+            )
+            origins.extend(
+                explain(
+                    graph,
+                    graph.document(board_path),
+                    ("copper", f"shapes[index={source_index}]", *query[2:]),
+                    board_path,
+                )
+            )
+        elif field.startswith("technology.zones["):
+            origins.extend(
+                explain(graph, graph.document(board_path), field_path(field), board_path)
+            )
+        elif field.startswith(("copper.", "routing.", "technology.")):
+            origins.extend(application.provenance(projected, field_path(field)))
+        else:
+            component = next(
+                (
+                    item
+                    for item in board.placement.components
+                    if field.startswith(item.refdes + ".")
+                ),
+                None,
+            )
+            if component is not None:
+                origins.extend(
+                    application.provenance(
+                        projected,
+                        (
+                            "placement",
+                            f"components[refdes={canonical_json(component.refdes)}]",
+                        ),
+                    )
+                )
+                origins.extend(
+                    application.provenance(
+                        projected, (f"footprints[id={canonical_json(component.footprint)}]",)
+                    )
+                )
+    return tuple(dict.fromkeys(origins))
+
+
 def _exact_contact_path(
     board: board_model.Board,
     contacts: tuple[BoardContact, ...],
@@ -373,16 +527,11 @@ def _contact_path_document(
             return f"copper.shapes[index={canonical_indexes[index]}]"
 
         stack_layers = tuple(
-            layer
-            for stackup in board.technology.effective_stackups
-            for layer in stackup.layers
-            if next(
-                item.function for item in board.technology.effective_layers if item.name == layer
-            )
-            is not board_model.LayerFunction.DIELECTRIC
+            layer.name
+            for layer in board.technology.effective_layers
+            if layer.function is not board_model.LayerFunction.DIELECTRIC
         )
-        stackups = board.technology.effective_stackups
-        if len(stackups) != 1 or board.technology.zones or set(stack_layers) != {"TOP", "BOTTOM"}:
+        if set(stack_layers) != {"TOP", "BOTTOM"}:
             raise _ReturnContinuityUnavailable("unsupported-stackup", ("technology.stackups",))
         for via, field in inspected_vias:
             if not via.from_layer or not via.to_layer:
@@ -494,6 +643,8 @@ def _contact_path_document(
                         route.layer,
                         route.net,
                         inner,
+                        stroke_radius=radius,
+                        stroke_axis=0 if start.y == end.y else 1,
                         possible_box=(
                             min(start.x, end.x) - radius,
                             min(start.y, end.y) - radius,
@@ -532,6 +683,7 @@ def _contact_path_document(
         )
         if any(metal.layer not in stack_layers for metal in all_metals):
             raise _ReturnContinuityUnavailable("unsupported-layer", ("copper.shapes", "routing"))
+        all_metals = _stackup_coverage(board, all_metals, via_owners)
         lower, lower_pieces, lower_by_owner, lower_collisions = _return_graph(
             all_metals, frozenset(via_owners), frozenset(plated_vias), definite=True
         )
@@ -554,14 +706,25 @@ def _contact_path_document(
         start_pieces = lower_by_owner.get(start_key, ())
         end_pieces = lower_by_owner.get(end_key, ())
         if not start_pieces or not end_pieces:
-            return unavailable(
-                "unsupported-terminal-layer",
-                *(
-                    contact.authored
-                    for contact, pieces in zip(contacts, (start_pieces, end_pieces), strict=True)
-                    if not pieces
-                ),
+            coverage = tuple(
+                dict.fromkeys(
+                    field
+                    for metal in all_metals
+                    if metal.owner in {contacts[0].authored, contacts[1].authored}
+                    for field in metal.coverage
+                )
             )
+            if not coverage:
+                return unavailable(
+                    "unsupported-terminal-layer",
+                    *(
+                        contact.authored
+                        for contact, pieces in zip(
+                            contacts, (start_pieces, end_pieces), strict=True
+                        )
+                        if not pieces
+                    ),
+                )
 
         def terminal(
             contact: BoardContact,
@@ -656,6 +819,19 @@ def _contact_path_document(
                 )
             )
         possible_conflicts = relevant(upper_collisions, upper_component, upper_pieces)
+        coverage_pieces = upper_component | {
+            index
+            for pair in upper_collisions
+            if any(index in upper_component for index in pair)
+            for index in pair
+        }
+        coverage = tuple(
+            dict.fromkeys(
+                field
+                for index in sorted(coverage_pieces)
+                for field in upper_pieces[index].metal.coverage
+            )
+        )
         if possible_conflicts:
             return table(
                 freeze(
@@ -664,6 +840,7 @@ def _contact_path_document(
                         "status": "unverified",
                         "reason": "possible-distinct-net-contact",
                         "pairs": possible_conflicts,
+                        **({"fields": coverage} if coverage else {}),
                     }
                 )
             )
@@ -679,6 +856,18 @@ def _contact_path_document(
                 )
             )
         if upper_route is not None:
+            if coverage:
+                return table(
+                    freeze(
+                        {
+                            **result,
+                            "terminals": terminals,
+                            "status": "unverified",
+                            "reason": "stackup-coverage-unverified",
+                            "fields": coverage,
+                        }
+                    )
+                )
             lower_edges = {
                 frozenset((lower_pieces[first].metal.owner, lower_pieces[second].metal.owner))
                 for first, neighbors in lower.items()
