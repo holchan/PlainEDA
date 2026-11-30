@@ -539,6 +539,10 @@ class AllegroBoardPort:
         result = staging / "native/result.brd"
         if not result.is_file():
             raise PlainEDAError("BOARD_NATIVE_OUTPUT_MISSING", "The saved Board is absent.")
+        if plan.board.footprints:
+            components.verify_text(
+                plan.board, observe(result, staging / "package-text-reopen", self.runtime)
+            )
         return result
 
     def inspect_native(self, native: Path, staging: Path) -> BoardObservation:
@@ -563,6 +567,17 @@ class AllegroBoardPort:
         if observed.design_type != ("LAYOUT", "BOARD"):
             raise PlainEDAError("BOARD_NATIVE_TYPE_MISMATCH", "The native design is not a Board.")
         units = read_units(observed)
+        native_defaults: Observation | None = None
+
+        def read_defaults() -> Observation:
+            nonlocal native_defaults
+            if native_defaults is None:
+                native_defaults = self._reference(
+                    from_data(blank(unit=units.name, accuracy=units.accuracy)),
+                    staging / "technology-bootstrap",
+                )
+            return native_defaults
+
         try:
             board = read_board(
                 observed,
@@ -571,7 +586,7 @@ class AllegroBoardPort:
                 ),
             )
             definitions = components.read_definitions(
-                observed, native, staging / "footprints", self.runtime
+                observed, native, staging / "footprints", self.runtime, defaults=read_defaults
             )
             board = replace(board, footprints=definitions)
             property_definitions = property_dictionary.read(observed, board)
@@ -594,10 +609,7 @@ class AllegroBoardPort:
                     definitions=property_definitions,
                 ),
             )
-            baseline = self._reference(
-                from_data(blank(unit=units.name, accuracy=units.accuracy)),
-                staging / "technology-bootstrap",
-            )
+            baseline = read_defaults()
             defaults = technology.layers(baseline)
             overrides = technology.read(observed, baseline)
             board = replace(

@@ -8,12 +8,46 @@ from plaineda.core.document import Table, canonical_json
 from plaineda.core.values import Units
 from plaineda.footprint.artwork import convert_artwork_units, semantic_data
 from plaineda.footprint.masters import PadMaster
+from plaineda.footprint.parameters import Settings, TextBlock, convert_parameter_units
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.assets import Resource
 from plaineda.native.allegro.build import build as build_footprint
 from plaineda.native.allegro.runtime import Runtime
 
 _MASTER_SUFFIX = {"SHAPE": ".ssm", "FLASH": ".fsm"}
+
+
+def text_blocks(board: m.Board) -> tuple[TextBlock, ...]:
+    """Resolve the shared receiving table by native number and complete value."""
+    blocks: dict[int, TextBlock] = {}
+    names: dict[str, int] = {}
+    for definition in board.footprints:
+        source = Sources.resolved(definition.footprint)
+        _, converted, _ = convert_parameter_units(
+            Settings(), source.text_blocks, source.units, board.units
+        )
+        for ordinal, block in enumerate(converted):
+            location = f"footprints[{definition.id.value}].parameters.text_blocks[{ordinal}]"
+            previous = blocks.get(block.index)
+            if previous is not None and previous.document() != block.document():
+                raise PlainEDAError(
+                    "BOARD_UNSUPPORTED_NATIVE_COMPONENT",
+                    f"Embedded packages require equal complete values for native TextBlock "
+                    f"{block.index + 1} (including its name).",
+                    location,
+                )
+            if block.name:
+                other = names.get(block.name.casefold())
+                if other is not None and other != block.index:
+                    raise PlainEDAError(
+                        "BOARD_UNSUPPORTED_NATIVE_COMPONENT",
+                        f"Native TextBlocks {other + 1} and {block.index + 1} cannot share "
+                        f"the name {block.name!r}.",
+                        location + ".name",
+                    )
+                names[block.name.casefold()] = block.index
+            blocks[block.index] = block
+    return tuple(blocks[index] for index in sorted(blocks))
 
 
 def _master_key(master: PadMaster) -> tuple[str, str]:
@@ -68,7 +102,7 @@ def _master_error(master: PadMaster, message: str) -> PlainEDAError:
 def validate(board: m.Board) -> None:
     """Compare resolved source values before creating any native resource."""
     pads: dict[str, tuple[Units, Table]] = {}
-    blocks: dict[int, tuple[Units, Table]] = {}
+    text_blocks(board)
     masters: dict[tuple[str, str], tuple[PadMaster, Table]] = {}
     for definition in board.footprints:
         footprint = definition.footprint
@@ -83,15 +117,6 @@ def validate(board: m.Board) -> None:
                     "footprints.padstacks." + recipe.name,
                 )
             pads[key] = value
-        for block in source.text_blocks:
-            value = footprint.units, block.document().without("id")
-            if block.index in blocks and blocks[block.index] != value:
-                raise PlainEDAError(
-                    "BOARD_UNSUPPORTED_NATIVE_COMPONENT",
-                    "Embedded packages require equal native values for a shared TextBlock index.",
-                    f"footprints.parameters.text_blocks[{block.index}]",
-                )
-            blocks[block.index] = value
         if len(source.masters) != len({_master_key(item) for item in source.masters}):
             raise _master_error(
                 source.masters[0], "A Footprint declares duplicate native pad master names."

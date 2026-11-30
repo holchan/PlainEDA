@@ -8,9 +8,10 @@ from plaineda.board.constraints import characterized_region_rectangle
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Line, Path, Point
 from plaineda.core.values import Units, decimal_text
+from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.artwork_plan import path_program
 from plaineda.native.allegro.artwork_plan import point as skill_point
-from plaineda.native.allegro.board import stackups
+from plaineda.native.allegro.board import library, stackups
 from plaineda.native.allegro.contacts import native_point, numeric, related
 from plaineda.native.allegro.geometry_reader import read as read_geometry
 from plaineda.native.allegro.observation import NativeObject, Observation
@@ -287,9 +288,25 @@ def plan(board: m.Board, *, allow_multisegment: bool = False) -> tuple[str, ...]
                         )
                     )
     text_blocks: dict[tuple[Decimal, Decimal], int] = {}
-    for text_item in board.drawing.texts:
+    reserved = {block.index + 1 for block in library.text_blocks(board)}
+    reserved.update(
+        pin.presentation.block
+        for definition in board.footprints
+        for pin in Sources.resolved(definition.footprint).pins
+        if pin.kind == "NUMBERED" or pin.empty_text
+    )
+    for index, text_item in enumerate(board.drawing.texts):
         block_key = (text_item.height, text_item.width)
-        slot = text_blocks.setdefault(block_key, len(text_blocks) + 1)
+        slot = text_blocks.get(block_key)
+        if slot is None:
+            slot = next((number for number in range(1, 129) if number not in reserved), None)
+            if slot is None:
+                raise unsupported(
+                    "No native TextBlock remains outside the package reservations.",
+                    f"drawing.texts[{index}]",
+                )
+            text_blocks[block_key] = slot
+            reserved.add(slot)
         rot = decimal_text(text_item.rotation % Decimal(360))
         if "." not in rot:
             rot += ".0"
@@ -297,6 +314,9 @@ def plan(board: m.Board, *, allow_multisegment: bool = False) -> tuple[str, ...]
         height_lit = _coordinate(text_item.height, board.units)
         lines.extend(
             (
+                f"(while (lessp (axlDBGetTextBlockCount) {slot})",
+                "  (unless (axlDBTextBlockCreate 0 ?width 1.0 ?height 1.0 ?lineSpace 1.0 "
+                '?charSpace 0.0 ?photoWidth 0.0) (error "BOARD_TEXT_BLOCK_CREATE_FAILED")))',
                 f'(setq pedaTextBlock (axlGetParam "paramTextBlock:{slot}"))',
                 '(unless pedaTextBlock (error "BOARD_TEXT_BLOCK_MISSING"))',
                 f"pedaTextBlock->height = {height_lit}",
@@ -394,10 +414,10 @@ def _zone_keepout(item: NativeObject, observed: Observation, units: Units) -> bo
         return False
     stackups.read(observed, units)
     boundary = related(owner.attributes.get("shapeBoundary"), observed)[0]
-    return (
-        boundary.properties in (raw_properties, (raw_properties[1], raw_properties[0]))
-        and read_geometry(item, observed, units) == read_geometry(boundary, observed, units)
-    )
+    return boundary.properties in (
+        raw_properties,
+        (raw_properties[1], raw_properties[0]),
+    ) and read_geometry(item, observed, units) == read_geometry(boundary, observed, units)
 
 
 def read(
