@@ -139,7 +139,18 @@ No additional source fields, dielectric model or frequency sweep are required.
 The bounded proof uses the same exact conductor extraction and foreign-net collision
 guards as network return inspection: rectangular static copper, supported rectangular
 SMD contacts, straight axis-aligned routes and characterized rectangular through-via
-lands on an unzoned TOP/BOTTOM stackup.
+lands on TOP/BOTTOM conductors with effective PRIMARY and assigned stackup coverage.
+Dielectric layers may be omitted by a local stackup without changing those contacts.
+Coverage includes the complete route stroke and round caps and every required via layer.
+An omitted conductor layer that touches or may overlap a zone withholds definite contacts
+for the affected owner; possible geometry remains in the separation and foreign-net checks.
+A rectangular zone that clears the conductor preserves its original proof.
+Paths depending on uncertain coverage report `unverified` with
+`reason = "stackup-coverage-unverified"`; `fields` locate the Board conductor,
+zone boundary and stackup assignment, and the stackup's layer list.
+Independent rails retain their dispositions, terminal reports and ordered path owners.
+`why STUDY continuity.supply_path.status` and `continuity.return_path.status` follow
+these decisions to the supplying Board sources.
 Unsupported geometry or unresolved fill remains `unverified` with its source selectors.
 
 A `connected` rail includes a conducting `path` through canonical Board selectors in
@@ -491,7 +502,20 @@ Certified foreign-net overlaps in a terminal's return component produce `conflic
 Only `connected` carries a conducting path.
 
 The admitted geometry uses centered rectangular SMD lands on quarter-turn component placements, centered rectangular through-via lands with explicit TOP/BOTTOM span and circular drills, and static axis-aligned rectangular copper boundaries and openings.
-There must be one stackup whose conductors are TOP and BOTTOM; dielectric layers are allowed between them.
+The admitted conductors are TOP and BOTTOM; dielectric layers are allowed between them.
+The shared DC/Network contact proof checks effective PRIMARY and assigned stackups
+per conductor, including route width, round caps and both required plated-via layers.
+Keeping both conductors in a zone preserves the original path and terminal reports,
+even when that stackup omits a dielectric layer.
+An omission that may affect an owner removes its definite contacts while retaining its
+possible geometry. Uncertain copper cannot establish separation or foreign-net clearance.
+Coverage-dependent paths are `unverified` at the affected Board owner, zone boundary,
+stackup assignment and missing layer list; independently provable paths retain their status.
+`why STUDY continuity.return_path.status` follows the shared decision to Board sources.
+This full-conductor coverage check is distinct from Network's centerline return projection:
+a zone tangent to the signal stroke can withhold a DC path while projected coverage
+still measures the complete centerline. Removing the return layer over a span changes
+the projection's layer-absent length independently of the contact proof.
 Straight orthogonal plain routes use conservative inner and outer bounds for their end caps.
 Drill openings are removed from the admitted copper before constructing contact graphs.
 Positive-area contact in the inner bounds proves connection; disconnection in the outer bounds proves separation.

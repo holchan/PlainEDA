@@ -537,6 +537,21 @@ def inspection(study: BoardDcDropStudy) -> tuple[Table, list[Table]]:
 def provenance(
     study: BoardDcDropStudy, owner: Path, graph: SourceGraph, path: tuple[str, ...]
 ) -> tuple[Provenance, ...]:
+    if (
+        len(path) >= 2
+        and path[0] == "continuity"
+        and path[1] in {"supply_path", "return_path"}
+        and not isinstance(study.sink, GroupedSink)
+    ):
+        index = 0 if path[1] == "supply_path" else 1
+        contacts = (study.source[index], study.sink[index])
+        return continuity.provenance(
+            study.board,
+            study.board_path,
+            graph,
+            continuity.scalar_path(study.board, contacts),
+            contacts,
+        )
     if len(path) >= 3 and path[:2] == ("source", "sense") and path[2] in {"positive", "negative"}:
         target = ("source", "sense", path[2]) if study.sense is not None else ("source", path[2])
         return explain(graph, graph.document(owner), target, owner)
