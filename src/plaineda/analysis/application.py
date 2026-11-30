@@ -192,29 +192,53 @@ def _resolve_circuit_study(path: Path, graph: SourceGraph) -> CircuitTransientSt
     )
 
 
+def _study_location(location: str, source: Table, entry: Path, graph: SourceGraph) -> str:
+    """Qualify a selected study field without relocating dependency diagnostics."""
+    owner = graph.owner(source, entry)
+    prefix = f"{owner}:"
+    if not location.startswith(prefix):
+        return location
+    origin = explain(graph, graph.document(entry), (), entry)[-1]
+    field = ".".join((*origin.field, location[len(prefix) :]))
+    return f"{origin.source}:{field}"
+
+
 def resolve_study(path: Path, graph: SourceGraph) -> Study:
-    """Dispatch one analysis root while retaining the RC resolver's public API."""
+    """Dispatch the selected kind while retaining the original entry and graph."""
     source = graph.resolve_table(path, expected_schema=SCHEMA, allow_compose=False)
-    path = graph.owner(source, path)
-    kind = _text(_required(source, "kind", path), path, "kind")
-    if kind == "em-lumped-ports":
-        return em_ports.resolve(path, graph, lambda v, p, f: _quantity(v, p, f, "resistance").value)
-    if kind == "circuit-transient":
-        return _resolve_circuit_study(path, graph)
-    if kind == "board-dc-drop":
-        return dc.resolve(path, graph)
-    if kind == "board-network":
-        return network.resolve(path, graph)
-    if kind == "thermal-power-map":
-        return thermal.resolve(path, graph)
-    _fail(
-        "UNSUPPORTED_ANALYSIS_KIND",
-        f"Analysis kind {kind!r} is not supported by this source slice.",
-        path,
-        "kind",
-        "Choose circuit-transient, board-dc-drop, board-network, thermal-power-map, or "
-        "em-lumped-ports.",
-    )
+    owner = graph.owner(source, path)
+    try:
+        kind = _text(_required(source, "kind", owner), owner, "kind")
+        if kind == "em-lumped-ports":
+            return em_ports.resolve(
+                path, graph, lambda v, p, f: _quantity(v, p, f, "resistance").value
+            )
+        if kind == "circuit-transient":
+            return _resolve_circuit_study(path, graph)
+        if kind == "board-dc-drop":
+            return dc.resolve(path, graph)
+        if kind == "board-network":
+            return network.resolve(path, graph)
+        if kind == "thermal-power-map":
+            return thermal.resolve(path, graph)
+        _fail(
+            "UNSUPPORTED_ANALYSIS_KIND",
+            f"Analysis kind {kind!r} is not supported by this source slice.",
+            owner,
+            "kind",
+            "Choose circuit-transient, board-dc-drop, board-network, thermal-power-map, or "
+            "em-lumped-ports.",
+        )
+    except PlainEDAError as error:
+        if source.get("kind") in {"board-dc-drop", "board-network"}:
+            raise
+        diagnostic = error.diagnostic
+        location = _study_location(diagnostic.location, source, path, graph)
+        if location == diagnostic.location:
+            raise
+        raise PlainEDAError(
+            diagnostic.code, diagnostic.message, location, diagnostic.remedy
+        ) from error
 
 
 def _circuit_semantic(study: CircuitTransientStudy) -> Table:
@@ -400,12 +424,23 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
         facts = dielectric.document(model)
         return Loaded("analysis", model.document, facts, graph.snapshot(), inspection=facts)
     study = resolve_study(path, graph)
+    inspection = _inspection(study)
+    if isinstance(study, CircuitTransientStudy | EmLumpedPortsStudy | ThermalPowerMapStudy):
+        readiness = table(inspection.require("readiness"))
+        issues = tuple(
+            table(row).with_field(
+                "location",
+                _study_location(str(table(row).require("location")), study.document, path, graph),
+            )
+            for row in sequence(readiness.require("issues"))
+        )
+        inspection = inspection.with_field("readiness", readiness.with_field("issues", issues))
     return Loaded(
         "analysis",
         study.document,
         _semantic(study),
         graph.snapshot(),
-        inspection=_inspection(study),
+        inspection=inspection,
     )
 
 
@@ -559,7 +594,7 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
         return power_map.provenance(graph, owner, value.display, path)
     study = resolve_study(owner, graph)
     if isinstance(study, CircuitTransientStudy) and path[:1] == ("circuit_semantics",):
-        origins = explain(graph, study.document, ("circuit",), study.path)
+        origins = explain(graph, graph.document(owner), ("circuit",), owner)
         circuit = study.circuit
         components = (
             (
@@ -604,7 +639,7 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
         return origins
     if isinstance(study, CircuitTransientStudy) and path[:1] == ("natural_response",):
         circuit = study.circuit
-        origins = explain(graph, study.document, ("circuit",), study.path)
+        origins = explain(graph, graph.document(owner), ("circuit",), owner)
         response_path = path[1:]
         if response_path and response_path[0] == "time_constant":
             components = (
@@ -632,8 +667,8 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
                 raise PlainEDAError(
                     "FIELD_NOT_FOUND", "Resolved field does not exist.", ".".join(path)
                 )
-            origins += explain(graph, study.document, (f"save[index={index}]",), study.path)
-            origins += explain(graph, study.document, ("initial_state",), study.path)
+            origins += explain(graph, graph.document(owner), (f"save[index={index}]",), owner)
+            origins += explain(graph, graph.document(owner), ("initial_state",), owner)
             vector = study.save[index]
             if study.initial_state != "equilibrium" and vector.positive != vector.negative:
                 origins += (
@@ -666,7 +701,7 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     if isinstance(study, BoardDcDropStudy):
         return dc.provenance(study, owner, graph, path)
     if isinstance(study, EmLumpedPortsStudy):
-        return em_ports.provenance(study, graph, path)
+        return em_ports.provenance(study, owner, graph, path)
     if isinstance(study, ThermalPowerMapStudy):
         return thermal.provenance(study, owner, graph, value.display, path)
     return explain(graph, graph.document(owner), path, owner)

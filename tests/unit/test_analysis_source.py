@@ -52,6 +52,407 @@ class AnalysisSourceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.application = source_registry()
 
+    def catalog_study(self, root: Path, family: str) -> tuple[Path, Path, Path]:
+        fixture, filename, selected = {
+            "rc": ("rc", "transient.toml", "nominal"),
+            "em": ("em-ports", "study.toml", "launch"),
+            "thermal": ("thermal-power-map", "study.toml", "nominal"),
+        }[family]
+        library = root / "library"
+        shutil.copytree(FIXTURE.parent / fixture, library)
+        control = library / filename
+        original = control.read_text(encoding="utf-8")
+        if family == "thermal":
+            for destination in (root / "grouped-load", library / "grouped-load"):
+                shutil.copytree(FIXTURE.parent / "grouped-load", destination)
+            board = library / "board.toml"
+            board.write_text(
+                board.read_text(encoding="utf-8").replace(
+                    "../grouped-load/footprint.toml", "grouped-load/footprint.toml"
+                ),
+                encoding="utf-8",
+            )
+            (root / "board.toml").write_text(
+                board.read_text(encoding="utf-8").replace("[10, 5]", "[100, 50]"),
+                encoding="utf-8",
+            )
+            (root / "map.toml").write_text(
+                (library / "map.toml")
+                .read_text(encoding="utf-8")
+                .replace("power = 600", "power = 60"),
+                encoding="utf-8",
+            )
+        elif family == "rc":
+            (root / "discharge.cir").write_bytes(
+                (library / "discharge.cir").read_bytes().replace(b"1k", b"9k")
+            )
+        else:
+            shutil.copytree(library / "geometry", root / "geometry")
+            geometry = root / "geometry/launch.toml"
+            geometry.write_text(
+                geometry.read_text(encoding="utf-8").replace("1200", "2200"),
+                encoding="utf-8",
+            )
+
+        def section(name: str, text: str) -> str:
+            lines = [f"[studies.{name}]"]
+            for line in text.splitlines():
+                if line.startswith("[["):
+                    line = f"[[studies.{name}." + line[2:]
+                elif line.startswith("["):
+                    line = f"[studies.{name}." + line[1:]
+                lines.append(line)
+            return "\n".join(lines) + "\n"
+
+        catalog = library / "catalog.toml"
+        content = section(selected, original)
+        if family == "rc":
+            content += section(
+                "equilibrium", original.replace("device-initial-conditions", "equilibrium")
+            )
+        elif family == "thermal":
+            content += section("bottom", original.replace('"U1"', '"U10"'))
+            content += section("invalid", original.replace('"U1"', '"U99"'))
+        catalog.write_text(content, encoding="utf-8")
+        entry = root / "entry.toml"
+        entry.write_text(
+            f'ref = "library/catalog.toml"\nsection = "studies.{selected}"\n',
+            encoding="utf-8",
+        )
+        return entry, catalog, control
+
+    def public_json(self, *arguments: str, status: int = 0) -> dict:
+        output = io.StringIO()
+        with redirect_stdout(output):
+            observed = main([*arguments, "--json"])
+        self.assertEqual(observed, status, output.getvalue())
+        return json.loads(output.getvalue(), parse_float=Decimal)
+
+    def test_catalog_rc_selection_public_operations_and_deck(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="catalog RC ") as temporary:
+            entry, catalog, control = self.catalog_study(Path(temporary), "rc")
+            self.public_json("validate", "--portable", str(entry))
+            inspection = self.public_json("inspect", str(entry))
+            self.assertEqual(
+                inspection["readiness"]["issues"][0]["location"],
+                f"{catalog.resolve()}:studies.nominal.kind",
+            )
+            self.assertEqual(
+                inspection["natural_response"]["time_constant"]["value"], Decimal("1e-6")
+            )
+            self.assertTrue(self.public_json("diff", str(control), str(entry))["equivalent"])
+            selected = self.application.load(entry, context(), portable=True)
+            self.assertEqual(
+                {row.path for row in selected.snapshot.inputs},
+                {entry.resolve(), catalog.resolve(), (catalog.parent / "discharge.cir").resolve()},
+            )
+            graph = self.public_json("graph", str(entry))
+            self.assertEqual(
+                {Path(row["path"]) for row in graph["inputs"]},
+                {row.path for row in selected.snapshot.inputs},
+            )
+            decks = [Path(temporary) / f"{name}.cir" for name in ("control", "selected")]
+            for source, deck in zip((control, entry), decks, strict=True):
+                self.public_json("build", str(source), "--output", str(deck))
+            self.assertEqual(decks[0].read_bytes(), decks[1].read_bytes())
+            reading = self.public_json("why", str(entry), "natural_response.time_constant.value")
+            self.assertEqual(reading["value"], Decimal("1e-6"))
+            self.assertIn(
+                (str(catalog.resolve()), "studies.nominal.circuit", None),
+                [(o.get("source"), o["field"], o.get("line")) for o in reading["origins"]],
+            )
+            self.assertEqual(
+                {(o["line"], o["field"]) for o in reading["origins"] if "line" in o},
+                {(2, "Rload.value"), (3, "Cstore.value")},
+            )
+            for origin in reading["origins"]:
+                if "line" in origin:
+                    self.assertEqual(
+                        origin["source"], str((catalog.parent / "discharge.cir").resolve())
+                    )
+            self.assertEqual(
+                inspection["natural_response"]["voltages"][0]["initial_voltage"]["value"], 1
+            )
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace("nominal", "equilibrium"),
+                encoding="utf-8",
+            )
+            sibling = self.public_json("inspect", str(entry))["natural_response"]
+            self.assertEqual(sibling["voltages"][0]["initial_voltage"]["value"], 0)
+            self.assertEqual(sibling["time_constant"]["value"], Decimal("1e-6"))
+
+    def test_catalog_em_selection_lines_and_origins(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="catalog EM ") as temporary:
+            root = Path(temporary)
+            entry, catalog, control = self.catalog_study(root, "em")
+            whole = root / "whole.toml"
+            whole.write_text('ref = "library/study.toml"\n', encoding="utf-8")
+            for source in (entry, whole):
+                self.public_json("validate", "--portable", str(source))
+                inspection = self.public_json("inspect", str(source))
+                self.assertEqual(
+                    inspection["ports"][0]["line"], {"from_mm": [0, 0, 0], "to_mm": [0, 0, 1]}
+                )
+                self.assertTrue(self.public_json("diff", str(control), str(source))["equivalent"])
+                self.public_json("graph", str(source))
+            selected = self.application.load(entry, context(), portable=True)
+            self.assertEqual(
+                {row.path for row in selected.snapshot.inputs},
+                {
+                    entry.resolve(),
+                    catalog.resolve(),
+                    (catalog.parent / "geometry/launch.toml").resolve(),
+                },
+            )
+            graph = self.public_json("graph", str(entry))
+            self.assertEqual(
+                {Path(row["path"]) for row in graph["inputs"]},
+                {row.path for row in selected.snapshot.inputs},
+            )
+            reading = self.public_json("why", str(entry), "ports[name=input].line.from_mm")
+            origins = {(o.get("source"), o["field"]) for o in reading["origins"]}
+            self.assertIn(
+                (str(catalog.resolve()), "studies.launch.ports[index=0].reference"), origins
+            )
+            self.assertNotIn("default/derived", {o["category"] for o in reading["origins"]})
+            self.assertIn((str(catalog.resolve()), "studies.launch.geometry.ref"), origins)
+            for field in ("min", "max"):
+                self.assertIn(
+                    (
+                        str((catalog.parent / "geometry/launch.toml").resolve()),
+                        f'conductors."REF".{field}',
+                    ),
+                    origins,
+                )
+
+    def test_catalog_thermal_direct_forwarded_and_sibling(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="catalog thermal ") as temporary:
+            root = Path(temporary)
+            entry, catalog, control = self.catalog_study(root, "thermal")
+            forward = root / "forward.toml"
+            forward.write_text('ref = "entry.toml"\n', encoding="utf-8")
+            direct = self.application.load(control, context(), portable=True)
+            for source in (entry, forward):
+                self.public_json("validate", "--portable", str(source))
+                self.public_json("inspect", str(source))
+                graph = self.public_json("graph", str(source))
+                self.assertTrue(self.public_json("diff", str(control), str(source))["equivalent"])
+                selected = self.application.load(source, context(), portable=True)
+                expected = {row.path for row in direct.snapshot.inputs} - {control.resolve()}
+                expected |= {entry.resolve(), catalog.resolve()}
+                if source == forward:
+                    expected.add(forward.resolve())
+                self.assertEqual({row.path for row in selected.snapshot.inputs}, expected)
+                self.assertEqual({Path(row["path"]) for row in graph["inputs"]}, expected)
+                if source == forward:
+                    self.assertIn(
+                        {
+                            "owner": str(forward.resolve()),
+                            "target": str(entry.resolve()),
+                            "relationship": "ref",
+                        },
+                        graph["edges"],
+                    )
+                reading = self.public_json("why", str(source), "power_map.blocks[name=core].center")
+                self.assertEqual(reading["value"], [Decimal("9.5"), Decimal("5.5")])
+                origins = {(o.get("source"), o["field"]) for o in reading["origins"]}
+                self.assertIn(
+                    (str(catalog.resolve()), "studies.nominal.power_map.component"), origins
+                )
+                self.assertIn(
+                    (
+                        str((catalog.parent / "board.toml").resolve()),
+                        'placement.components[refdes="U1"].at',
+                    ),
+                    origins,
+                )
+                for field in ("origin", "size"):
+                    self.assertIn(
+                        (
+                            str((catalog.parent / "map.toml").resolve()),
+                            f'blocks[name="core"].{field}',
+                        ),
+                        origins,
+                    )
+                density = self.public_json(
+                    "why", str(source), "power_map.blocks[name=core].density"
+                )
+                self.assertEqual(density["value"], Decimal("0.6"))
+                self.assertEqual(
+                    {o["field"] for o in density["origins"]},
+                    {
+                        'blocks[name="core"].power',
+                        'blocks[name="core"].size',
+                        "power_unit",
+                        "length_unit",
+                    },
+                )
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace("nominal", "bottom"), encoding="utf-8"
+            )
+            bottom = self.public_json("why", str(forward), "power_map.blocks[name=core].center")
+            self.assertEqual(bottom["value"], [Decimal("19.5"), Decimal("8.5")])
+            self.assertEqual(
+                self.public_json("why", str(forward), "power_map.blocks[name=core].density")[
+                    "value"
+                ],
+                Decimal("0.6"),
+            )
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace("bottom", "invalid"), encoding="utf-8"
+            )
+            for operation in ("validate", "inspect", "graph"):
+                diagnostic = self.public_json(operation, str(forward), status=1)
+                self.assertEqual(diagnostic["error"], "COMPONENT_NOT_FOUND")
+                self.assertEqual(
+                    diagnostic["location"],
+                    f"{catalog.resolve()}:studies.invalid.power_map.component",
+                )
+            for arguments in (
+                ("diff", str(control), str(forward)),
+                ("why", str(forward), "power_map.blocks[name=core].center"),
+            ):
+                diagnostic = self.public_json(*arguments, status=1)
+                self.assertEqual(diagnostic["error"], "COMPONENT_NOT_FOUND")
+                self.assertEqual(
+                    diagnostic["location"],
+                    f"{catalog.resolve()}:studies.invalid.power_map.component",
+                )
+
+    def test_catalog_board_kinds_retain_original_entry_for_dispatch(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="catalog Board kinds ") as temporary:
+            root = Path(temporary)
+            shutil.copytree(FIXTURE.parent / "board", root / "board")
+            for filename in ("dc-drop.toml", "channel.toml"):
+                with self.subTest(study=filename):
+                    control = root / "board/studies" / filename
+                    authored = control.read_text(encoding="utf-8")
+                    selected = (
+                        "[studies.selected]\n"
+                        + "\n".join(
+                            "[[studies.selected." + line[2:]
+                            if line.startswith("[[")
+                            else "[studies.selected." + line[1:]
+                            if line.startswith("[")
+                            else line
+                            for line in authored.splitlines()
+                        )
+                        + "\n"
+                    )
+                    catalog = control.with_name("catalog.toml")
+                    catalog.write_text(selected, encoding="utf-8")
+                    entry = root / "entry.toml"
+                    entry.write_text(
+                        'ref = "board/studies/catalog.toml"\nsection = "studies.selected"\n',
+                        encoding="utf-8",
+                    )
+                    self.public_json("validate", "--portable", str(entry))
+                    self.public_json("inspect", str(entry))
+                    self.assertTrue(
+                        self.public_json("diff", str(control), str(entry))["equivalent"]
+                    )
+
+    def test_catalog_selected_field_diagnostics_and_dependency_locations(self) -> None:
+        cases = (
+            ("rc", 'circuit = "discharge.cir"', "", "MISSING_FIELD", "circuit"),
+            (
+                "rc",
+                'initial_state = "device-initial-conditions"',
+                'initial_state = "other"',
+                "INITIAL_STATE_UNSUPPORTED",
+                "initial_state",
+            ),
+            ("rc", 'stop = "5 us"', "", "MISSING_FIELD", "time.stop"),
+            (
+                "rc",
+                'maximum_step = "10 ns"',
+                'maximum_step = "-1 ns"',
+                "INTERVAL_NOT_POSITIVE",
+                "time.maximum_step",
+            ),
+            ("em", 'reference = "REF"', "", "MISSING_FIELD", "ports[0].reference"),
+            (
+                "em",
+                'reference = "REF"',
+                'reference = "MISSING"',
+                "CONDUCTOR_NOT_FOUND",
+                "ports[0].reference",
+            ),
+            (
+                "em",
+                'reference_impedance = "50 ohm"',
+                "",
+                "MISSING_FIELD",
+                "ports[0].reference_impedance",
+            ),
+            (
+                "em",
+                'reference_impedance = "50 ohm"',
+                'reference_impedance = "0 ohm"',
+                "REFERENCE_IMPEDANCE_NOT_POSITIVE",
+                "ports[0].reference_impedance",
+            ),
+        )
+        with tempfile.TemporaryDirectory(prefix="catalog diagnostics ") as temporary:
+            for index, (family, before, after, code, field) in enumerate(cases):
+                with self.subTest(family=family, field=field, code=code):
+                    entry, catalog, _ = self.catalog_study(Path(temporary) / str(index), family)
+                    catalog.write_text(
+                        catalog.read_text(encoding="utf-8").replace(before, after), encoding="utf-8"
+                    )
+                    diagnostic = self.public_json("validate", "--portable", str(entry), status=1)
+                    self.assertEqual(diagnostic["error"], code)
+                    section = "nominal" if family == "rc" else "launch"
+                    self.assertEqual(
+                        diagnostic["location"], f"{catalog.resolve()}:studies.{section}.{field}"
+                    )
+            for family in ("rc", "em"):
+                entry, catalog, _ = self.catalog_study(Path(temporary) / family, family)
+                if family == "rc":
+                    dependency = catalog.parent / "discharge.cir"
+                    dependency.write_bytes(dependency.read_bytes().replace(b"1k", b"bad"))
+                else:
+                    dependency = catalog.parent / "geometry/launch.toml"
+                    dependency.write_text(
+                        dependency.read_text(encoding="utf-8").replace(
+                            "max = [10000, 1000, 1200]", ""
+                        ),
+                        encoding="utf-8",
+                    )
+                diagnostic = self.public_json("validate", str(entry), status=1)
+                self.assertTrue(diagnostic["location"].startswith(str(dependency.resolve()) + ":"))
+                self.assertNotIn("studies.", diagnostic["location"])
+
+    def test_catalog_snapshot_guards_only_selected_closure(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="catalog snapshot ") as temporary:
+            for family in ("rc", "em", "thermal"):
+                with self.subTest(family=family):
+                    root = Path(temporary) / family
+                    entry, catalog, _ = self.catalog_study(root, family)
+                    forward = root / "forward.toml"
+                    forward.write_text('ref = "entry.toml"\n', encoding="utf-8")
+                    selected = self.application.load(forward, context(), portable=True)
+                    decoy = (
+                        root
+                        / {
+                            "rc": "discharge.cir",
+                            "em": "geometry/launch.toml",
+                            "thermal": "map.toml",
+                        }[family]
+                    )
+                    decoy.write_bytes(decoy.read_bytes() + b"\n# unselected edit\n")
+                    selected.snapshot.verify()
+                    for dependency in (forward, entry, catalog):
+                        original = dependency.read_bytes()
+                        dependency.write_bytes(original + b"\n# changed\n")
+                        with self.assertRaises(PlainEDAError) as changed:
+                            selected.snapshot.verify()
+                        self.assertEqual(changed.exception.diagnostic.code, "INPUT_CHANGED")
+                        self.assertEqual(
+                            changed.exception.diagnostic.location, str(dependency.resolve())
+                        )
+                        dependency.write_bytes(original)
+
     def validate_json(self, path: Path, *, portable: bool = False) -> tuple[int, dict]:
         output = io.StringIO()
         arguments = ["validate", str(path), "--json"]

@@ -95,6 +95,7 @@ def resolve(
 ) -> EmLumpedPortsStudy:
     """Resolve all ports from the same captured study and geometry closure."""
     source = graph.resolve_table(path, expected_schema="plaineda/analysis/1", allow_compose=False)
+    path = graph.owner(source, path)
     record(source, ("schema", "kind", "geometry", "ports"), str(path) + ":")
     binding = record(source.get("geometry"), ("ref",), f"{path}:geometry")
     locator = binding.get("ref")
@@ -268,19 +269,19 @@ def inspection(study: EmLumpedPortsStudy) -> Table:
 
 
 def provenance(
-    study: EmLumpedPortsStudy, graph: SourceGraph, path: tuple[str, ...]
+    study: EmLumpedPortsStudy, owner: Path, graph: SourceGraph, path: tuple[str, ...]
 ) -> tuple[Provenance, ...]:
     """Trace a resolved port line to the currently selected authored face and contacts."""
     if not path:
-        return explain(graph, study.document, path, study.path)
+        return explain(graph, graph.document(owner), path, owner)
     if len(path) < 2:
-        return explain(graph, study.document, path, study.path)
+        return explain(graph, graph.document(owner), path, owner)
     field, field_selector = field_part(path[1])
     if field not in ("line", "surface") or field_selector:
-        return explain(graph, study.document, path, study.path)
+        return explain(graph, graph.document(owner), path, owner)
     name, selector = field_part(path[0])
     if name != "ports" or not selector:
-        return explain(graph, study.document, path, study.path)
+        return explain(graph, graph.document(owner), path, owner)
     selected = lookup(inspection(study), path[:1])
     matched = next(
         ((i, p) for i, p in enumerate(study.ports) if port_document(p) == selected), None
@@ -290,12 +291,15 @@ def provenance(
     index, port = matched
     prefix = f"ports[index={index}]"
     fields = [f"{prefix}.surface.sheet", f"{prefix}.surface.at"]
+    declaration = explain(graph, graph.document(owner), (), owner)[-1]
     result = [
-        Provenance("inline", str(study.path), ("geometry", "ref")),
+        Provenance(
+            declaration.category, declaration.source, (*declaration.field, "geometry", "ref")
+        ),
         *(
             origin
             for field in fields
-            for origin in explain(graph, study.document, field_path(field), study.path)
+            for origin in explain(graph, graph.document(owner), field_path(field), owner)
         ),
     ]
     geometry_fields = [
@@ -317,7 +321,7 @@ def provenance(
         ):
             if endpoint_selector or (endpoint and endpoint != field):
                 continue
-            result.extend(explain(graph, study.document, (prefix, role), study.path))
+            result.extend(explain(graph, graph.document(owner), (prefix, role), owner))
             result.extend(
                 Provenance(
                     "shared-ref",
