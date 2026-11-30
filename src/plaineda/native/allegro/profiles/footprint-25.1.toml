@@ -98,7 +98,7 @@ doc = "footprint/pins-text.adoc"
 [[rules]]
 id = "geometry.rectangle"
 status = "CONDITIONAL"
-description = "Preserve native rectangle identity independently from a rectangular true shape. Offline build preflight refuses a filled ETCH/TOP RECTANGLE with a directly owned circular void at the supplying owner kind: Allegro 25.1 S010 characterization persists that region as SHAPE. Author SHAPE explicitly to retain the void. The changed-implementation paired no-void RECTANGLE and voided SHAPE native acceptance gate remains pending; this refusal does not qualify broader rectangle/void combinations."
+description = "Preserve native rectangle identity independently from a rectangular true shape. Offline build preflight refuses a filled ETCH/TOP RECTANGLE with a directly owned circular void at the supplying owner kind: Allegro 25.1 S010 characterization persists that region as SHAPE. Author SHAPE explicitly to retain the void. In this scope, an unvoided RECTANGLE and an explicitly authored voided SHAPE retain kind, fill, boundary and direct void ownership after independent reopen. This does not qualify broader rectangle/void combinations."
 error = "SEMANTIC_MISMATCH_AFTER_REOPEN"
 doc = "footprint/geometry.adoc"
 

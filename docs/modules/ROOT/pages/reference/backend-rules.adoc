@@ -64,8 +64,8 @@ Failure: `SOURCE_ISOLATION_VIOLATION`. xref:concepts/canonicality.adoc[Details]
 |Compiling a Package Symbol requires explicit reference-designator text. Require a text record on REF DES before native execution; REF* on REF DES/ASSEMBLY_TOP is the usual starting point. The reference remains authored source with an explicit text-block identity. A DRA working drawing can omit it. +
 Failure: `PACKAGE_REFDES_REQUIRED`. xref:footprint/pins-text.adoc[Details]
 |`geometry.rectangle`
-|`SUPPORTED_EXACT`
-|Preserve native rectangle identity independently from a rectangular true shape. +
+|`CONDITIONAL`
+|Preserve native rectangle identity independently from a rectangular true shape. Offline build preflight refuses a filled ETCH/TOP RECTANGLE with a directly owned circular void at the supplying owner kind: Allegro 25.1 S010 characterization persists that region as SHAPE. Author SHAPE explicitly to retain the void. In this scope, an unvoided RECTANGLE and an explicitly authored voided SHAPE retain kind, fill, boundary and direct void ownership after independent reopen. This does not qualify broader rectangle/void combinations. +
 Failure: `SEMANTIC_MISMATCH_AFTER_REOPEN`. xref:footprint/geometry.adoc[Details]
 |`geometry.true_shape`
 |`SUPPORTED_EXACT`

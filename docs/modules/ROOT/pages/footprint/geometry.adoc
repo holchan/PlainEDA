@@ -43,8 +43,9 @@ relative Ref. Allegro 25.1 S010 characterization shows that closing this voided
 region persists `SHAPE` semantics and loses rectangle identity.
 To retain the void, author `kind = "SHAPE"` on the four-edge filled owner.
 Portable validation and inspection retain the authored rectangle and its void.
-The no-void rectangle and voided SHAPE are paired native acceptance controls;
-their changed-implementation Allegro gate remains pending.
+For this case, the unvoided rectangle and explicitly authored voided SHAPE retain
+their primitive kind, fill, four edges and direct void ownership after independent
+reopen. Other rectangle/void combinations need their own native verification.
 
 == Paths
 
