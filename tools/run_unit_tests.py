@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import time
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -68,19 +69,67 @@ def _worker_summary(stdout: bytes) -> dict[str, Any] | None:
     return None
 
 
+def _read_partial(path: Path) -> dict[str, Any] | None:
+    with path.open("rb") as stream:
+        try:
+            parsed = json.loads(stream.readline())
+        except json.JSONDecodeError:  # An older single-document report can span lines.
+            stream.seek(0)
+            parsed = json.load(stream)
+        if not isinstance(parsed, dict):
+            return None
+        header = cast(dict[str, Any], parsed)
+        if header.get("schema") == "plaineda/unit-run-partial/1":
+            return header if not stream.read().strip() else None
+        if header.get("schema") != "plaineda/unit-run-partial/2":
+            return None
+
+        last_started: str | None = None
+        outcomes: dict[str, dict[str, Any]] = {}
+        for line in stream:
+            if not line.endswith(b"\n"):  # Worker exited in the middle of its last append.
+                break
+            parsed = json.loads(line)
+            if not isinstance(parsed, dict):
+                return None
+            record = cast(dict[str, Any], parsed)
+            if isinstance(record.get("started"), str) and len(record) == 1:
+                last_started = record["started"]
+                continue
+            raw_item = record.get("item")
+            raw_counts = record.get("subtests")
+            if not isinstance(raw_item, dict) or not isinstance(raw_counts, dict):
+                return None
+            item = cast(dict[str, Any], raw_item)
+            counts = cast(dict[str, Any], raw_counts)
+            if (
+                not isinstance(item.get("node_id"), str)
+                or not set(counts) <= {"passed", "failed", "skipped"}
+                or any(type(n) is not int or n < 0 for n in counts.values())
+            ):
+                return None
+            outcomes[item["node_id"]] = record
+        subtests: Counter[str] = Counter()
+        for record in outcomes.values():
+            subtests.update(record["subtests"])
+        return {
+            **header,
+            "items": [outcomes[node]["item"] for node in sorted(outcomes)],
+            "last_started_node_id": last_started,
+            "subtests": dict(subtests),
+        }
+
+
 def _partial_summary(
     path: Path | None, *, status: str, returncode: int | None, error: str | None
 ) -> dict[str, Any] | None:
     if path is None or not path.is_file():
         return None
     try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
+        value = _read_partial(path)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
-    if not isinstance(parsed, dict):
-        return None
-    value = cast(dict[str, Any], parsed)
-    if value.get("schema") != "plaineda/unit-run-partial/1":
+    if value is None:
         return None
     items_value = value.get("items")
     if not isinstance(items_value, list) or any(not isinstance(item, dict) for item in items_value):
@@ -788,7 +837,7 @@ def main() -> int:
                 "--shard-count",
                 str(shard_count),
                 "--partial-output",
-                str(output / f"{mode}.{index}.partial.json"),
+                str(output / f"{mode}.{index}.partial.jsonl"),
             ]
             futures[mode, index] = executor.submit(
                 run_process,
@@ -798,7 +847,7 @@ def main() -> int:
                 stderr_path=output / f"{mode}.{index}.stderr.log",
                 environment=environment,
                 cancellation=cancellation,
-                partial_output_path=output / f"{mode}.{index}.partial.json",
+                partial_output_path=output / f"{mode}.{index}.partial.jsonl",
             )
         try:
             for mode in selected_modes:
