@@ -420,6 +420,32 @@ def _zone_keepout(item: NativeObject, observed: Observation, units: Units) -> bo
     ) and read_geometry(item, observed, units) == read_geometry(boundary, observed, units)
 
 
+def _text_dimensions(
+    item: NativeObject, observed: Observation, units: Units
+) -> tuple[Decimal, Decimal]:
+    """Resolve dimensions from the independently observed receiving text table."""
+    location = f"drawing.texts/{item.locator}.textBlock"
+    block = dict(item.attributes.entries).get("textBlock")
+    if (
+        not isinstance(block, str)
+        or not block.isascii()
+        or not block.isdecimal()
+        or not 1 <= int(block) <= 128
+    ):
+        raise unclassified("Drawing text requires a measured native text block number.", location)
+    name = f"paramTextBlock:{int(block)}"
+    fields = dict(observed.parameters).get(name)
+    if fields is None:
+        raise unclassified(f"Drawing text block {name} was not independently observed.", location)
+    if fields.get("objType") != "paramTextBlock" or fields.get("name") != str(int(block)):
+        raise unclassified("Drawing text block measurement identity differs.", location)
+    width = numeric(fields.get("width"), units)
+    height = numeric(fields.get("height"), units)
+    if width <= 0 or height <= 0:
+        raise unclassified("Measured drawing text dimensions must be positive.", location)
+    return width, height
+
+
 def read(
     observed: Observation, units: Units, *, allow_multisegment: bool = False
 ) -> m.BoardDrawing:
@@ -498,8 +524,7 @@ def read(
                 rotation = Decimal(str(rot_raw)) % Decimal(360)
             else:
                 rotation = Decimal(0)
-            height_raw = fields.get("height")
-            height = numeric(height_raw, units) if height_raw is not None else Decimal("1")
+            width, height = _text_dimensions(item, observed, units)
             mirrored_raw = fields.get("isMirrored")
             if mirrored_raw is not None:
                 if not isinstance(mirrored_raw, bool):
@@ -509,8 +534,6 @@ def read(
                 mirrored = mirrored_raw
             else:
                 mirrored = False
-            width_raw = fields.get("width")
-            width = numeric(width_raw, units) if width_raw is not None else Decimal("0")
             texts.append(
                 m.Text(
                     text_val,
