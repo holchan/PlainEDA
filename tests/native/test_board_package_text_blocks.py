@@ -117,7 +117,7 @@ def cli(*args):
 
 
 def check_text(observed, number, label_number):
-    units = load_units = from_data(blank()).units
+    units = from_data(blank()).units
     packages = [
         item
         for item in related(observed.object(observed.root).attributes.get("symdefs"), observed)
@@ -150,9 +150,14 @@ def check_text(observed, number, label_number):
         (label,) = attached[pins[0].locator]
         assert label.attributes.get("parent") == Foreign(pins[0].locator)
         assert label.attributes.get("textBlock") == str(label_number)
-        assert native_point(label.attributes.get("xy"), load_units) == label_anchor
+        assert native_point(label.attributes.get("xy"), units) == label_anchor
         for text in (ref, label):
             assert numeric(text.attributes.get("rotation"), units) == D(0)
+            assert text.attributes.get("isMirrored") is None
+        assert ref.attributes.get("layer") == "REF DES/ASSEMBLY_TOP"
+        assert ref.attributes.get("justify") == "LEFT"
+        assert label.attributes.get("layer") == "PACKAGE GEOMETRY/PIN_NUMBER"
+        assert label.attributes.get("justify") == "CENTER"
     for block_number, width, height, name in (
         (number, D(1), D(".5"), ""),
         (
@@ -165,9 +170,33 @@ def check_text(observed, number, label_number):
         fields = dict(observed.parameters)[f"paramTextBlock:{block_number}"]
         assert numeric(fields.get("width"), units) == width
         assert numeric(fields.get("height"), units) == height
+        assert numeric(fields.get("photoWidth"), units) == D(".1")
+        assert numeric(fields.get("charSpace"), units) == D(".1")
+        assert numeric(fields.get("lineSpace"), units) == D(1)
         assert (
             dict(observed.inventory).get(f"text-block-name:paramTextBlock:{block_number}") or ""
         ) == name
+
+    # Independent literal TOP land witnesses are identical in the block-17
+    # control and block-21 case. The circle master registration and recipe
+    # offset are (1.25,-.75); the resulting radius-two land centers are below.
+    for component in related(observed.object(observed.root).attributes.get("components"), observed):
+        refdes = component.attributes.get("name")
+        (pin,) = related(component.attributes.get("pins"), observed)
+        (pad,) = tuple(
+            pad
+            for pad in related(pin.attributes.get("pads"), observed)
+            if pad.attributes.get("layer") == "ETCH/TOP" and pad.attributes.get("type") == "REGULAR"
+        )
+        assert pad.attributes.get("name") == ("SHAPE_OLD" if refdes == "R1" else "SHAPE_NEW")
+        assert native_point(pad.attributes.get("offset"), units) == Point(D("1.25"), D("-.75"))
+        (path,) = dict(observed.inventory)["board-pad-geometry:" + pad.locator]
+        _, (width, segments) = path
+        assert width == D(0) and len(segments) == 2
+        x = D("11.25") if refdes == "R1" else D("21.25")
+        assert native_point(segments[1][1], units) == Point(x, D("9.25"))
+        assert native_point(segments[1][0], units) == Point(x + 2, D("9.25"))
+        assert segments[1][2] is True and segments[1][3] == D(0)
 
 
 @pytest.mark.parametrize(
@@ -189,6 +218,8 @@ def test_package_bindings_source_only(number, separate_label, drawing):
     cli("extract", first, "--output", extracted)
     manifest = extracted / "board.toml"
     assert compare(board, load(manifest).value) == ()
+    rewritten = write_source(load(manifest).value, root / "canonical/board.toml")
+    assert compare(load(manifest).value, load(rewritten).value) == ()
     for definition in load(manifest).value.footprints:
         assert {
             block.index + 1 for block in Sources.resolved(definition.footprint).text_blocks
@@ -196,6 +227,8 @@ def test_package_bindings_source_only(number, separate_label, drawing):
     retire(root, source.parent, "retired-authored")
     retire(root, root / "definitions", "retired-definitions")
     retire(root, first, "retired-first.brd")
+    retire(root, root / ".plaineda", "retired-native-state")
+    retire(root, root / "source-state", "retired-source-state")
     second = root / "second.brd"
     cli("build", manifest, "--output", second)
     check_text(
