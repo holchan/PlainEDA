@@ -2,9 +2,12 @@
 
 import json
 import os
+import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -342,18 +345,127 @@ class UnitTestRunnerTests(unittest.TestCase):
             self.assertIn("without a structured", result.error or "")
 
     def test_timeout_keeps_partial_stdout_and_stderr(self):
+        for optimized in (False, True):
+            for cancel in (False, True):
+                with self.subTest(optimized=optimized, cancel=cancel):
+                    self.check_ready_worker_termination(optimized=optimized, cancel=cancel)
+
+    def check_ready_worker_termination(self, *, optimized, cancel):
         source = (
-            "import sys, time\n"
+            "import os, sys, time\n"
+            "from pathlib import Path\n"
             "print('started', flush=True)\n"
             "print('diagnostic', file=sys.stderr, flush=True)\n"
-            "time.sleep(10)\n"
+            "Path(sys.argv[1]).write_text(str(os.getpid()) + '\\n')\n"
+            "time.sleep(60)\n"
         )
         with temporary_directory() as root:
-            result = self.invoke(root, source, timeout=0.2)
-            self.assertEqual(result.status, "TIMED_OUT")
+            script = root / "worker.py"
+            script.write_text(source, encoding="utf-8")
+            ready = root / "ready"
+            cancellation = Event() if cancel else None
+            popen = subprocess.Popen
+            launched = []
+
+            def launch_ready(*args, **kwargs):
+                process = popen(*args, **kwargs)
+                launched.append(process)
+                try:
+                    deadline = time.monotonic() + 30
+                    while not ready.exists() or not ready.read_text().endswith("\n"):
+                        self.assertIsNone(process.poll(), "worker exited before readiness")
+                        if time.monotonic() >= deadline:
+                            self.fail("worker did not become ready within 30 seconds")
+                        time.sleep(0.01)
+                    if cancellation is not None:
+                        cancellation.set()
+                    return process
+                except BaseException:
+                    process.kill()
+                    process.wait(timeout=15)
+                    raise
+
+            # Keep a separate real process alive as a termination ownership control.
+            # It uses the base interpreter so even the unfixed runner cannot orphan it.
+            with popen(
+                [
+                    getattr(sys, "_base_executable", sys.executable),
+                    "-c",
+                    "import time; time.sleep(60)",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            ) as unrelated:
+                try:
+                    # Synchronize at the launch boundary, after both streams are
+                    # flushed. Startup contention cannot turn this into an empty-log
+                    # test. run_process still uses its original absolute deadline.
+                    with patch("run_unit_tests.subprocess.Popen", side_effect=launch_ready):
+                        result = run_process(
+                            [
+                                sys.executable,
+                                *(["-O"] if optimized else []),
+                                str(script),
+                                str(ready),
+                            ],
+                            timeout=0.2,
+                            stdout_path=root / "stdout.log",
+                            stderr_path=root / "stderr.log",
+                            environment=os.environ.copy(),
+                            cancellation=cancellation,
+                        )
+                    self.assertIsNone(unrelated.poll())
+                finally:
+                    unrelated.terminate()
+                    unrelated.wait(timeout=15)
+
+            self.assertEqual(result.status, "CANCELLED" if cancel else "TIMED_OUT")
+            self.assertEqual(int(ready.read_text()), launched[0].pid)
+            self.assertIsNotNone(launched[0].poll())
             self.assertIn("started", result.stdout_path.read_text(encoding="utf-8"))
             self.assertIn("diagnostic", result.stderr_path.read_text(encoding="utf-8"))
-            self.assertIn("deadline", result.error or "")
+            self.assertIn("cancelled" if cancel else "deadline", result.error or "")
+            # Immediate removal proves the real child released both inherited handles.
+            result.stdout_path.unlink()
+            result.stderr_path.unlink()
+
+    def test_python_worker_preserves_interpreter_identity_and_mode(self):
+        for optimized in (False, True):
+            with self.subTest(optimized=optimized), temporary_directory() as root:
+                source = (
+                    "import json, sys, pytest\n"
+                    "print(json.dumps({'schema': 'plaineda/unit-run/1', 'successful': True,\n"
+                    "'executable': sys.executable, 'prefix': sys.prefix,\n"
+                    "'optimized': sys.flags.optimize, 'pytest': pytest.__file__}))\n"
+                )
+                script = root / "worker.py"
+                script.write_text(source, encoding="utf-8")
+                environment = os.environ.copy()
+                result = run_process(
+                    [sys.executable, *(["-O"] if optimized else []), str(script)],
+                    timeout=30,
+                    stdout_path=root / "stdout.log",
+                    stderr_path=root / "stderr.log",
+                    environment=environment,
+                )
+                self.assertEqual(result.status, "PASSED")
+                self.assertEqual(result.summary["executable"], sys.executable)
+                self.assertEqual(result.summary["prefix"], sys.prefix)
+                self.assertEqual(result.summary["optimized"], int(optimized))
+                self.assertNotIn("__PYVENV_LAUNCHER__", environment)
+
+    def test_launch_time_is_included_in_process_exit_deadline(self):
+        process = Mock()
+        process.wait.side_effect = [subprocess.TimeoutExpired("worker", 0), 1]
+        with temporary_directory() as root:
+            with (
+                patch("run_unit_tests.subprocess.Popen", return_value=process),
+                patch("run_unit_tests.time.monotonic", side_effect=[10, 12, 12]),
+            ):
+                result = self.invoke(root, "pass\n", timeout=0.2)
+            self.assertEqual(result.status, "TIMED_OUT")
+            self.assertEqual(process.wait.call_args_list[0].kwargs, {"timeout": 0.0})
+            process.kill.assert_called_once_with()
 
     def test_cancellation_terminates_only_the_owned_worker_and_retains_logs(self):
         process = Mock()
