@@ -15,6 +15,7 @@ from plaineda.core.resolution import Resolver
 from plaineda.core.transactions import content_digest
 from plaineda.core.workspace import Workspace, WorkspacePaths
 from plaineda.native.allegro import runtime
+from plaineda.native.allegro.assets import Resource
 from plaineda.native.allegro.profile import BASE_FUNCTIONS, release
 from plaineda.native.allegro.skill import literal
 from tests.support import temporary_directory
@@ -281,6 +282,71 @@ class RuntimeIsolationTests(unittest.TestCase):
             {path.name for path in destination.iterdir()},
             {"observation.sexp", "stdout.log"},
         )
+
+    def test_lean_runtime_hands_named_master_outputs_to_the_compiler(self):
+        def run_once(_native, directory, *_args, **_kwargs):
+            directory.mkdir()
+            for name in (
+                "0R-S22X29-D1_SHP.ssm",
+                "0R-S22X29-D1_FLH.fsm",
+                "compiled.psm",
+                "compiled.pad",
+                "input.ssm",
+                "plain-output.txt",
+            ):
+                (directory / name).write_bytes(name.encode("ascii"))
+            return runtime.RunResult(0, 0.0, (), directory)
+
+        for tier in ("minimal", "diagnostics"):
+            with self.subTest(tier=tier):
+                native = runtime.Runtime(self.root / "cadence", "Allegro_Test", artifact_tier=tier)
+                destination = self.root / f"{tier}-master"
+                with (
+                    patch.object(runtime.tempfile, "gettempdir", return_value=str(self.root)),
+                    patch.object(runtime.Runtime, "_run", autospec=True, side_effect=run_once),
+                ):
+                    native.run(
+                        destination,
+                        "program",
+                        outputs=(
+                            "0R-S22X29-D1_SHP.ssm",
+                            "0R-S22X29-D1_FLH.fsm",
+                            "compiled.psm",
+                            "compiled.pad",
+                        ),
+                    )
+                self.assertEqual(
+                    Resource.read(destination / "0R-S22X29-D1_SHP.ssm").name.value,
+                    "0R-S22X29-D1_SHP.ssm",
+                )
+                self.assertEqual(
+                    Resource.read(destination / "0R-S22X29-D1_FLH.fsm").name.value,
+                    "0R-S22X29-D1_FLH.fsm",
+                )
+                self.assertTrue((destination / "compiled.psm").is_file())
+                self.assertTrue((destination / "compiled.pad").is_file())
+                self.assertEqual(
+                    (destination / "plain-output.txt").read_bytes(),
+                    b"plain-output.txt",
+                )
+                self.assertFalse((destination / "input.ssm").exists())
+
+    def test_runtime_output_contract_accepts_only_unique_native_leaf_names(self):
+        native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
+        for outputs in (
+            ("folder/master.ssm",),
+            ("./master.ssm",),
+            ("folder\\master.ssm",),
+            ("diagnostic.txt",),
+            ("Master.ssm", "master.SSM"),
+        ):
+            with self.subTest(outputs=outputs), self.assertRaises(PlainEDAError) as caught:
+                native.run(self.root / "invalid-output", "program", outputs=outputs)
+            self.assertIn(
+                caught.exception.diagnostic.code,
+                {"INVALID_NATIVE_OUTPUT", "NATIVE_OUTPUT_COLLISION"},
+            )
+        self.assertFalse((self.root / "invalid-output").exists())
 
     def test_mps_error_fails_even_with_zero_exit_attestation_and_completion(self):
         native = runtime.Runtime(self.root / "cadence", "Allegro_Test")

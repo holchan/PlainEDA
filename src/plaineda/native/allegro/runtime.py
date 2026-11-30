@@ -49,7 +49,7 @@ def _copy_run_artifacts(
     destination: Path,
     *,
     artifact_tier: ArtifactTier,
-    keep_output_design: bool,
+    output_names: frozenset[str],
 ) -> None:
     """Copy a completed runtime tree without retaining bulky inputs in lean tiers."""
     if artifact_tier == "full":
@@ -66,14 +66,53 @@ def _copy_run_artifacts(
             item = directory / filename
             if item.is_symlink() or item.is_junction():
                 continue
-            if item.suffix.casefold() in NATIVE_MATERIALIZATION_SUFFIXES and not (
-                keep_output_design and item.name.casefold() == "result.dra"
+            relative = item.relative_to(source)
+            if (
+                item.suffix.casefold() in NATIVE_MATERIALIZATION_SUFFIXES
+                and relative.as_posix().casefold() not in output_names
             ):
                 continue
-            relative = item.relative_to(source)
             target = destination / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item, target)
+
+
+def _output_names(outputs: tuple[str, ...]) -> frozenset[str]:
+    """Validate the leaf outputs an operation hands to its next consumer."""
+    normalized: set[str] = set()
+    for output in outputs:
+        if type(output) is not str:
+            raise PlainEDAError(
+                "INVALID_NATIVE_OUTPUT",
+                "Native operation outputs must be relative leaf names.",
+                str(output),
+            )
+        path = Path(output)
+        if (
+            not output
+            or path.is_absolute()
+            or path.drive
+            or path.parent != Path(".")
+            or path.name != output
+            or "/" in output
+            or "\\" in output
+            or output in {".", ".."}
+            or path.suffix.casefold() not in NATIVE_MATERIALIZATION_SUFFIXES
+        ):
+            raise PlainEDAError(
+                "INVALID_NATIVE_OUTPUT",
+                "Native operation outputs must be relative leaf names.",
+                str(output),
+            )
+        folded = output.casefold()
+        if folded in normalized:
+            raise PlainEDAError(
+                "NATIVE_OUTPUT_COLLISION",
+                "Native operation outputs must have unique names.",
+                output,
+            )
+        normalized.add(folded)
+    return frozenset(normalized)
 
 
 @dataclass(frozen=True)
@@ -199,7 +238,11 @@ class Runtime:
         new_kind: Literal["PACKAGE", "BOARD"] = "PACKAGE",
         resources: tuple[Resource, ...] = (),
         required: tuple[str, ...] = BASE_FUNCTIONS,
+        outputs: tuple[str, ...] = (),
     ) -> RunResult:
+        output_names = set(_output_names(outputs))
+        if new_name is not None:
+            output_names.add("result.dra")
         with session(self.root, self.timeout, self.lease):
             directory.mkdir(parents=True, exist_ok=False)
             # Cadence's native file APIs do not reliably support long Windows
@@ -241,7 +284,7 @@ class Runtime:
                             native,
                             directory,
                             artifact_tier=self.artifact_tier,
-                            keep_output_design=new_name is not None,
+                            output_names=frozenset(output_names),
                         )
                 return RunResult(result.returncode, result.seconds, result.errors, directory)
             finally:
