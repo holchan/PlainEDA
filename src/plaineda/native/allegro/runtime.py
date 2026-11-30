@@ -94,6 +94,7 @@ def _output_names(outputs: tuple[str, ...]) -> frozenset[str]:
             or path.drive
             or path.parent != Path(".")
             or path.name != output
+            or ":" in output
             or "/" in output
             or "\\" in output
             or output in {".", ".."}
