@@ -111,14 +111,36 @@ _ShortItem = tuple[
 
 
 def _short_candidate_pairs(items: list[_ShortItem]) -> Iterator[tuple[int, int]]:
-    """Yield broad-phase pairs with overlapping x and y bounds."""
+    """Yield normalized bbox overlaps, sweeping the less crowded projection.
+
+    Count closed-interval overlaps on each axis using sorted endpoints and a
+    monotone cursor: O(n log n) selection time and O(n) storage, without pair
+    enumeration. Ties retain the x sweep. The sweep still needs quadratic work
+    for dense projected overlaps; this is not a global linear-work guarantee.
+    """
+    bounds = [item[:4] for item in items]
+    orders: list[list[int]] = []
+    overlaps: list[int] = []
+    for low in (0, 2):
+        order = sorted(range(len(bounds)), key=lambda i: (bounds[i][low], i))
+        ends = sorted(bound[low + 1] for bound in bounds)
+        expired = 0
+        count = 0
+        for position, idx in enumerate(order):
+            while expired < len(ends) and ends[expired] < bounds[idx][low]:
+                expired += 1
+            count += position - expired
+        orders.append(order)
+        overlaps.append(count)
+    low = 0 if overlaps[0] <= overlaps[1] else 2
+    cross = 2 - low
     active: list[int] = []
-    for idx in sorted(range(len(items)), key=lambda i: (items[i][0], i)):
-        current = items[idx]
-        active = [other for other in active if items[other][1] >= current[0]]
+    for idx in orders[low // 2]:
+        current = bounds[idx]
+        active = [other for other in active if bounds[other][low + 1] >= current[low]]
         for other in active:
-            candidate = items[other]
-            if candidate[3] >= current[2] and current[3] >= candidate[2]:
+            candidate = bounds[other]
+            if candidate[cross + 1] >= current[cross] and current[cross + 1] >= candidate[cross]:
                 yield min(other, idx), max(other, idx)
         active.append(idx)
 
