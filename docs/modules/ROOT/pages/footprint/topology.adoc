@@ -62,6 +62,15 @@ Renaming a net is a registry operation with dependent-reference updates.
 It is not string replacement across arbitrary documents.
 Deleting a referenced net requires a defined reassignment/deletion policy or a validation error.
 
+== Footprint pin membership
+
+A `NET_MEMBERS` member resolves to exactly one numbered or mechanical Pin in the Footprint.
+For a numbered Pin, either its declared legacy ID or its number selector names the same Pin.
+For example, if pin 1 declares `id = "pin:legacy-one"`, both `"pin:legacy-one"` and
+`"pin:number:1"` select it. The selector spelling does not create a second Pin assignment.
+Assign each resolved Pin to at most one net. A repeated selector in one relation is invalid;
+claiming that Pin from another net is a conflict located at the later member.
+
 == Connectivity comparison
 
 Compare the complete member set, coordinates and segment state, layer, width, net ownership, endpoint relationships, and applicable pin/via connectivity.

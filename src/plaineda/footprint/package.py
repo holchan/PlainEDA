@@ -50,7 +50,7 @@ from plaineda.footprint.contacts import (
     pin_source_reference,
     via_source_reference,
 )
-from plaineda.footprint.electrical import Electrical
+from plaineda.footprint.electrical import Electrical, ElectricalBinding
 from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.materials import Library
 from plaineda.footprint.parameters import Settings, TextBlock
@@ -216,6 +216,7 @@ class Footprint:
     masters: tuple[PadMaster, ...] = ()
     snapshot: Snapshot | None = None
     manifest_path: Path | None = None
+    electrical_binding: ElectricalBinding | None = None
 
     @property
     def origins(self) -> tuple[Origin, ...]:
@@ -235,6 +236,21 @@ class Footprint:
             if section.name == name:
                 return section.document
         raise PlainEDAError("UNKNOWN_SECTION", f"Unknown Footprint section {name!r}.")
+
+    @property
+    def net_members(self) -> ElectricalBinding:
+        """Expose each authored assignment with its resolved Pin and declared Net."""
+        if self.electrical_binding is not None:
+            return self.electrical_binding
+        section = next(item for item in self.sections if item.name == "electrical")
+        electrical = Electrical.read(section.document, validate_claims=False)
+        recipes = tuple(Padstack.read(item.document) for item in self.padstacks)
+        return electrical.bind(
+            Pin.read_all(self.section("pins")),
+            Via.read_all(self.section("pins")),
+            recipes,
+            source=section.path or self.manifest_path,
+        )
 
     @property
     def units(self) -> Units:
@@ -444,20 +460,8 @@ class Footprint:
                 for raw in sequence(constraints.get("assignments", ()))
             ),
         )
-        electrical = self.section("electrical")
-        electrical = electrical.with_field(
-            "relations",
-            tuple(
-                table(raw).with_field(
-                    "members",
-                    tuple(
-                        contact_reference(text(member))
-                        for member in sequence(table(raw).require("members"))
-                    ),
-                )
-                for raw in sequence(electrical.get("relations", ()))
-            ),
-        )
+        electrical_model = Electrical.read(self.section("electrical"), validate_claims=False)
+        electrical = self.net_members.source_document(electrical_model)
         fields = [
             (
                 key,
@@ -508,7 +512,7 @@ def _unique(rows: tuple[Value, ...], label: str, *, check_names: bool = True) ->
             EntityId(identity)
 
 
-def validate_state(footprint: Footprint) -> None:
+def validate_state(footprint: Footprint) -> ElectricalBinding:
     texts = Text.read_all(footprint.section("text"))
     font_styles = FontStyle.read_all(footprint.section("text"))
     text_blocks = TextBlock.read_all(footprint.section("parameters"))
@@ -525,7 +529,7 @@ def validate_state(footprint: Footprint) -> None:
     )
     Library.read(footprint.section("materials"))
     step = Step.read(footprint.section("step"))
-    electrical = Electrical.read(footprint.section("electrical"))
+    electrical = Electrical.read(footprint.section("electrical"), validate_claims=False)
     Settings.read(footprint.section("parameters"))
     pins = Pin.read_all(footprint.section("pins"))
     vias = Via.read_all(footprint.section("pins"))
@@ -783,23 +787,13 @@ def validate_state(footprint: Footprint) -> None:
                         "Move PACKAGE_HEIGHT_MIN/MAX to PACKAGE_KEEPOUT/ANY, ALL, TOP, "
                         "BOTTOM or PACKAGE_GEOMETRY/PLACE_BOUND_TOP/BOTTOM.",
                     )
-    pin_ids = {pin.id for pin in pins}
-    for relation in electrical.relations:
-        for member in relation.members:
-            matches = contact_reference_matches(member.value, pins, vias, recipes)
-            if len(matches) > 1:
-                raise PlainEDAError(
-                    "AMBIGUOUS_CONTACT_OWNER_REFERENCE",
-                    "An electrical member resolves to more than one native owner.",
-                    member.value,
-                )
-            pin_matches = tuple(identity for identity in matches if identity in pin_ids)
-            if member not in pin_ids and not pin_matches:
-                raise PlainEDAError(
-                    "RELATION_TARGET_NOT_FOUND",
-                    "Net membership selects a missing pin.",
-                    relation.id.value,
-                )
+    electrical_binding = electrical.bind(
+        pins,
+        vias,
+        recipes,
+        source=next(item for item in footprint.sections if item.name == "electrical").path
+        or footprint.manifest_path,
+    )
     validate_assignments(
         property_definitions,
         (
@@ -840,6 +834,7 @@ def validate_state(footprint: Footprint) -> None:
                 "Constraint target does not exist.",
                 assignment.target,
             )
+    return electrical_binding
 
 
 def read(
@@ -1149,7 +1144,8 @@ def _read(
         snapshot,
         manifest_path,
     )
-    validate_state(result)
+    electrical_binding = validate_state(result)
+    result = replace(result, electrical_binding=electrical_binding)
     if any(content_digest(path) != expected for path, expected in result.inputs):
         raise PlainEDAError("INPUT_CHANGED", "Footprint changed while it was being loaded.")
     return result
