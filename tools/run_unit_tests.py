@@ -223,10 +223,24 @@ def run_process(
     status: str | None = None
     returncode: int | None = None
     error: str | None = None
+    executable: str | None = None
+    base_executable: str = getattr(sys, "_base_executable", sys.executable)
+    if (
+        os.name == "nt"
+        and os.path.normcase(command[0]) == os.path.normcase(sys.executable)
+        and os.path.normcase(base_executable) != os.path.normcase(sys.executable)
+    ):
+        # The Windows venv redirector waits for another Python process. Killing
+        # only the redirector orphans that child with our log handles still open.
+        # Launch CPython directly, using the same venv identity handoff as its
+        # redirector, so wait/kill/terminate all address the actual worker.
+        executable = base_executable
+        environment = {**environment, "__PYVENV_LAUNCHER__": sys.executable}
     with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
         try:
             process = subprocess.Popen(
                 command,
+                executable=executable,
                 cwd=ROOT,
                 env=environment,
                 stdout=stdout,
@@ -240,7 +254,8 @@ def run_process(
         else:
             try:
                 if cancellation is None:
-                    returncode = process.wait(timeout=timeout)
+                    remaining = max(0.0, timeout - (time.monotonic() - started))
+                    returncode = process.wait(timeout=remaining)
                 else:
                     while True:
                         if cancellation.is_set():
