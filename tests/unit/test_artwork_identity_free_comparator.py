@@ -4,6 +4,7 @@ import sys
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from decimal import localcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,9 +14,14 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.values import EntityId, Units
-from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Line, Point
+from plaineda.footprint.artwork import Arc, Artwork, Circle, Entity, Kind, Line, Point
 from plaineda.footprint.artwork import Path as GeometryPath
+from plaineda.footprint.operations import create
+from plaineda.native.allegro import artwork_reader, library
+from plaineda.native.allegro.artwork_relationships import relation
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.source_comparator import artwork as compare
+from tests.support import temporary_directory
 
 LAYER = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
 
@@ -35,6 +41,274 @@ def drawing(entities: tuple[Entity, ...]) -> Artwork:
         layer = next(iter(layers))
         return Artwork(layer, Units("mm", 4), entities, layer)
     return Artwork("artwork:fixture", Units("mm", 4), entities)
+
+
+def void_case(
+    *,
+    owner_x="1",
+    owner_radius="0.5",
+    hole_x="0.749975",
+    hole_y="0",
+    radius="0.24997499999999997",
+    second_x=None,
+    boundary=None,
+):
+    owner = Entity(
+        None,
+        Kind.SHAPE,
+        "ETCH/TOP",
+        boundary or Circle(Point(D(owner_x), D(0)), D(owner_radius)),
+        filled=True,
+    )
+    hole = Entity(
+        None, Kind.VOID, owner.layer, Circle(Point(D(hole_x), D(hole_y)), D(radius)), owner=owner
+    )
+    children = (hole,)
+    if second_x is not None:
+        children += (replace(hole, geometry=Circle(Point(D(second_x), D(0)), D("0.25"))),)
+    return drawing((owner, *children))
+
+
+class VoidRelationshipTests(unittest.TestCase):
+    def test_compiled_definition_comparison_checks_decoded_void_relationships(self):
+        board = NativeObject(
+            "board",
+            Fields(
+                (
+                    ("objType", "design"),
+                    ("symdefs", (Foreign("definition"),)),
+                    ("padstacks", None),
+                    ("pins", None),
+                    ("text", None),
+                )
+            ),
+            None,
+        )
+        definition = NativeObject(
+            "definition",
+            Fields(
+                (("objType", "symdef"), ("type", "PACKAGE"), ("pins", None), ("children", None))
+            ),
+            None,
+        )
+        observed = Observation(
+            "board",
+            ("LAYOUT", "BOARD"),
+            (board, definition),
+            (),
+            (),
+            (("pin_text", ()), ("text_style_owners", ())),
+        )
+        with temporary_directory() as root:
+            footprint = create(root / "source", "Compiled void", root / "state")
+            for owner_x, refused in (("1", True), ("0.9999", False)):
+                source = void_case(owner_x=owner_x)
+                actual = void_case(owner_x=owner_x, radius="0.24997500000000009")
+                package = replace(footprint, artworks=((root / "artwork.toml", source),))
+                snapshot = artwork_reader.Snapshot((actual,), (), frozenset())
+                with patch.object(artwork_reader, "read", return_value=snapshot):
+                    if refused:
+                        with self.assertRaises(PlainEDAError) as caught:
+                            library.verify(package, observed, observed)
+                        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_VOID_MISMATCH")
+                    else:
+                        self.assertEqual(len(library.verify(package, observed, observed)), 1)
+
+    def test_exact_circle_relation_vocabulary(self):
+        left = Circle(Point(D(0), D(0)), D(1))
+        for x, radius, state in (
+            ("3", "1", "separate"),
+            ("2", "1", "externally tangent"),
+            ("1", "1", "crossing"),
+            ("0.5", "0.5", "internally tangent"),
+            ("0", "0.5", "left contains right"),
+            ("0", "2", "right contains left"),
+            ("0", "1", "coincident"),
+        ):
+            with self.subTest(state=state), localcontext() as context:
+                context.prec = 2
+                self.assertEqual(relation(left, Circle(Point(D(x), D(0)), D(radius))), state)
+
+    def test_sibling_tangency_and_coincidence_changes_are_refused(self):
+        for x, radius, persisted, before, after in (
+            ("0.5", "0.24999999999999997", "0.25", "separate", "externally tangent"),
+            ("0", "0.24999999999999997", "0.25", "right contains left", "coincident"),
+            ("0", "0.25000000000000006", "0.25", "left contains right", "coincident"),
+        ):
+            source = void_case(owner_x="0", owner_radius="2", hole_x="0", radius=radius, second_x=x)
+            observed = void_case(
+                owner_x="0", owner_radius="2", hole_x="0", radius=persisted, second_x=x
+            )
+            self.assert_refused(source, observed, before, after)
+            self.assertEqual(compare(observed, observed), ())
+
+    def assert_refused(self, source, observed, before, after):
+        with self.assertRaises(PlainEDAError) as caught:
+            compare(source, observed)
+        diagnostic = caught.exception.diagnostic
+        self.assertEqual(diagnostic.code, "NATIVE_VOID_MISMATCH")
+        self.assertIn(before, diagnostic.message)
+        self.assertIn(after, diagnostic.message)
+        self.assertIn("radius", diagnostic.message)
+        self.assertIn("ETCH/TOP", diagnostic.message)
+        self.assertIn("owner SHAPE entities[0]", diagnostic.location)
+        self.assertIn("VOID entities[", diagnostic.location)
+        return diagnostic
+
+    def test_opening_crossing_and_grid_step_control(self):
+        for owner_x, refused in (("1", True), ("0.9999", False)):
+            source = void_case(owner_x=owner_x)
+            observed = void_case(owner_x=owner_x, radius="0.24997500000000009")
+            if refused:
+                diagnostic = self.assert_refused(
+                    source, observed, "left contains right", "crossing"
+                )
+                self.assertIn("0.24997499999999997 -> 0.24997500000000009", diagnostic.message)
+            else:
+                records = compare(source, observed)
+                self.assertEqual(len(records), 1)
+                self.assertEqual(records[0].persisted, D("0.24997500000000009"))
+                self.assertIsNotNone(records[0].bound)
+
+    def test_inside_and_crossing_become_tangent_but_exact_tangent_matches(self):
+        observed = void_case(hole_x="0.75", radius="0.25")
+        for radius, before in (
+            ("0.24999999999999997", "left contains right"),
+            ("0.25000000000000006", "crossing"),
+        ):
+            self.assert_refused(
+                void_case(hole_x="0.75", radius=radius), observed, before, "internally tangent"
+            )
+        self.assertEqual(compare(observed, observed), ())
+
+    def test_changed_owner_radius_and_clear_control(self):
+        for radius, persisted, refused in (
+            ("1.5000000000000002", "1.5", True),
+            ("1.5001000000000002", "1.5001", False),
+        ):
+            source = void_case(
+                owner_x="0", owner_radius=radius, hole_x="0.75", hole_y="1", radius="0.25"
+            )
+            observed = void_case(
+                owner_x="0", owner_radius=persisted, hole_x="0.75", hole_y="1", radius="0.25"
+            )
+            if refused:
+                self.assert_refused(source, observed, "left contains right", "internally tangent")
+            else:
+                self.assertEqual(len(compare(source, observed)), 1)
+
+    def test_line_and_arc_boundaries_use_strict_containment(self):
+        for left_x, refused in (("0.5", True), ("0.4999", False)):
+            points = tuple(
+                Point(D(x), D(y))
+                for x, y in ((left_x, "-0.5"), ("1.5", "-0.5"), ("1.5", "0.5"), (left_x, "0.5"))
+            )
+            rectangle = GeometryPath(
+                tuple(Line(points[i], points[(i + 1) % 4]) for i in range(4)), closed=True
+            )
+            source = void_case(boundary=rectangle)
+            observed = void_case(boundary=rectangle, radius="0.24997500000000009")
+            if refused:
+                self.assert_refused(
+                    source, observed, "strictly contained", "not strictly contained"
+                )
+            else:
+                self.assertEqual(len(compare(source, observed)), 1)
+        # A closed two-semicircle owner exercises the shared exact arc predicate.
+        boundary = GeometryPath(
+            (
+                Arc(Point(D("0.5"), D(0)), Point(D("1.5"), D(0)), Point(D(1), D(0)), False),
+                Arc(Point(D("1.5"), D(0)), Point(D("0.5"), D(0)), Point(D(1), D(0)), False),
+            ),
+            closed=True,
+        )
+        self.assert_refused(
+            void_case(boundary=boundary),
+            void_case(boundary=boundary, radius="0.24997500000000009"),
+            "strictly contained",
+            "not strictly contained",
+        )
+
+    def test_changed_circle_owner_checks_owned_path(self):
+        points = tuple(
+            Point(D(x), D(y))
+            for x, y in (("0.5", "-0.8"), ("0.6", "-0.8"), ("0.6", "0.8"), ("0.5", "0.8"))
+        )
+        path = GeometryPath(tuple(Line(points[i], points[(i + 1) % 4]) for i in range(4)), True)
+        for radius, persisted, refused in (
+            ("1.0000000000000002", "1", True),
+            ("1.0001000000000002", "1.0001", False),
+        ):
+            source = void_case(owner_x="0", owner_radius=radius)
+            source = drawing((source.entities[0], replace(source.entities[1], geometry=path)))
+            actual = void_case(owner_x="0", owner_radius=persisted)
+            actual = drawing((actual.entities[0], replace(actual.entities[1], geometry=path)))
+            if refused:
+                self.assert_refused(source, actual, "strictly contained", "not strictly contained")
+            else:
+                self.assertEqual(len(compare(source, actual)), 1)
+
+    def test_siblings_reorder_unrelated_owner_and_clear_control(self):
+        for second_x, refused in (("0.25", True), ("0.2499", False)):
+            source = void_case(owner_x="0", owner_radius="2", second_x=second_x)
+            observed = void_case(
+                owner_x="0", owner_radius="2", second_x=second_x, radius="0.24997500000000009"
+            )
+            unrelated = replace(source.entities[0], geometry=Circle(Point(D(20), D(0)), D(1)))
+            for reordered in (False, True):
+                expected = drawing((*source.entities, unrelated))
+                actual_entities = (*observed.entities, replace(unrelated))
+                actual = drawing(tuple(reversed(actual_entities)) if reordered else actual_entities)
+                if refused:
+                    diagnostic = self.assert_refused(expected, actual, "separate", "crossing")
+                    self.assertIn("left VOID entities[1]", diagnostic.location)
+                    self.assertIn("right VOID entities[2]", diagnostic.location)
+                else:
+                    self.assertEqual(len(compare(expected, actual)), 1)
+                source_reordered = drawing(
+                    (source.entities[0], source.entities[2], source.entities[1], unrelated)
+                )
+                if refused:
+                    diagnostic = self.assert_refused(
+                        source_reordered, actual, "separate", "crossing"
+                    )
+                    self.assertIn("left VOID entities[1]", diagnostic.location)
+                    self.assertIn("right VOID entities[2]", diagnostic.location)
+                    self.assertIn("0.24997499999999997 -> 0.24997500000000009", diagnostic.message)
+                else:
+                    self.assertEqual(len(compare(source_reordered, actual)), 1)
+
+    def test_ambiguous_siblings_choose_relationship_preserving_correspondence(self):
+        source = void_case(owner_x="0", owner_radius="2", hole_x="0", radius="0.25")
+        owner, hole = source.entities
+        source = drawing(
+            (owner, hole, replace(hole, geometry=Circle(Point(0, 0), D("0.25000000000000006"))))
+        )
+        actual_owner = replace(owner)
+        actual_hole = replace(hole, owner=actual_owner)
+        observed = drawing(
+            (
+                actual_owner,
+                replace(actual_hole, geometry=Circle(Point(0, 0), D("0.2500000000000001"))),
+                actual_hole,
+            )
+        )
+        self.assertEqual(len(compare(source, observed)), 1)
+
+    def test_relationship_checks_are_decimal_context_independent_and_bounded(self):
+        source = void_case(owner_x="0", owner_radius="2", second_x="0.2499")
+        observed = void_case(
+            owner_x="0", owner_radius="2", second_x="0.2499", radius="0.24997500000000009"
+        )
+        with localcontext() as context:
+            context.prec = 3
+            self.assertEqual(len(compare(source, observed)), 1)
+        with (
+            patch("plaineda.native.allegro.source_comparator.ARTWORK_MATCH_EDGE_VISIT_LIMIT", 1),
+            self.assertRaises(PlainEDAError) as caught,
+        ):
+            compare(source, observed)
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_MATCH_COMPLEXITY")
 
 
 class ArtworkIdentityFreeComparatorTests(unittest.TestCase):
