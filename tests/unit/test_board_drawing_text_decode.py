@@ -102,7 +102,18 @@ class BoardDrawingTextDecodeTests(unittest.TestCase):
         )
         base = replace(original, objects=(note,))
         cases = [replace(base, parameters=())]
-        for value in (None, True, 2, "", "0", "129", "2.0", chr(0xFF12), Foreign("block")):
+        for value in (
+            None,
+            True,
+            2,
+            "",
+            "0",
+            "129",
+            "2.0",
+            "9" * 5000,
+            chr(0xFF12),
+            Foreign("block"),
+        ):
             fields = dict(note.attributes.entries) | {"textBlock": value}
             cases.append(
                 replace(base, objects=(replace(note, attributes=Fields(tuple(fields.items()))),))
