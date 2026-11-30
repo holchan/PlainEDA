@@ -5,14 +5,16 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from decimal import localcontext
+from unittest.mock import patch
 
 from plaineda.board import model as m
-from plaineda.board import source
+from plaineda.board import routing, source
+from plaineda.board._codec import encode
 from plaineda.board.comparison import compare
 from plaineda.board.routing import normalize
 from plaineda.board.validation import validate
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import dumps, freeze, table
+from plaineda.core.document import canonical_json, dumps, freeze, table
 from plaineda.core.geometry import Arc, Circle, Line, Point
 from tests.support import temporary_directory
 
@@ -128,6 +130,127 @@ class BoardCurvedRouteSemanticsTests(unittest.TestCase):
             trunk, segments=(replace(trunk.segments[0], width=D("0.45")), trunk.segments[1])
         )
         self.assertTrue(compare(board((trunk, self.branch)), board((changed, self.branch))))
+
+    def test_closed_loop_selects_the_exact_rotation_and_preserves_width_changes(self):
+        a, b, c, d, e = (
+            point(0, 0),
+            point(4, 0),
+            point(8, 4),
+            point(6, 10),
+            point(0, 7),
+        )
+        center = point(4, 4)
+        segments = (
+            m.RouteSegment(Line(a, b)),
+            m.RouteSegment(Arc(b, c, center)),
+            m.RouteSegment(Line(c, d), width=D("0.35")),
+            m.RouteSegment(Line(d, e)),
+            m.RouteSegment(Line(e, a)),
+        )
+        authored = route(*[segment.geometry for segment in segments])
+        authored = replace(authored, segments=segments)
+
+        reverse = tuple(
+            replace(
+                segment,
+                geometry=(
+                    Line(segment.geometry.end, segment.geometry.start)
+                    if isinstance(segment.geometry, Line)
+                    else Arc(
+                        segment.geometry.end,
+                        segment.geometry.start,
+                        segment.geometry.center,
+                        not segment.geometry.clockwise,
+                    )
+                ),
+            )
+            for segment in reversed(segments)
+        )
+        candidates = [
+            segments[index:] + segments[:index] for index in range(len(segments))
+        ] + [reverse[index:] + reverse[:index] for index in range(len(reverse))]
+        expected = min(
+            candidates,
+            key=lambda candidate: tuple(canonical_json(encode(item)) for item in candidate),
+        )
+
+        normalized = normalize((authored,))
+        actual = normalized[0]
+        self.assertEqual(actual.width, D("0.2"))
+        self.assertEqual(
+            tuple(canonical_json(encode(item)) for item in actual.segments),
+            tuple(canonical_json(encode(item)) for item in expected),
+        )
+
+        repartitioned = tuple(
+            m.Route("N", "TOP", D("0.2"), (segment,)) for segment in segments
+        )
+        self.assertEqual(normalize(repartitioned), normalized)
+
+        moved = replace(
+            authored,
+            segments=(
+                replace(segments[0], width=D("0.35")),
+                segments[1],
+                replace(segments[2], width=None),
+                *segments[3:],
+            ),
+        )
+        self.assertNotEqual(normalize((moved,)), normalized)
+
+    def test_long_closed_traces_have_stable_data_and_linear_rotation_key_counts(self):
+        rotation_key_counts = []
+        for count in (16, 32):
+            with self.subTest(vertices=count):
+                vertices = tuple(point(i, 10 + i % 2) for i in range(count - 2)) + (
+                    point(count - 3, 0),
+                    point(0, 0),
+                )
+                segments = tuple(
+                    Line(start, end)
+                    for start, end in zip(vertices, vertices[1:] + vertices[:1], strict=True)
+                )
+                with (
+                    patch.object(routing, "encode", wraps=encode) as encoded,
+                    patch.object(
+                        routing, "minimum_rotation_index", wraps=routing.minimum_rotation_index
+                    ) as rotated,
+                ):
+                    normalized = normalize((route(*segments),))
+
+                self.assertEqual(len(normalized), 1)
+                surviving = len(normalized[0].segments)
+                self.assertEqual(surviving, count)
+                self.assertEqual(rotated.call_count, 2)
+                key_sequences = tuple(call.args[0] for call in rotated.call_args_list)
+                self.assertEqual(tuple(map(len, key_sequences)), (surviving, surviving))
+                segment_calls = tuple(
+                    call
+                    for call in encoded.call_args_list
+                    if isinstance(call.args[0], m.RouteSegment)
+                )
+                # Edge sorting encodes k segments before the two rotation traversals.
+                self.assertEqual(len(segment_calls), 3 * surviving)
+                rotation_calls = segment_calls[surviving:]
+                self.assertEqual(
+                    tuple(canonical_json(encode(call.args[0])) for call in rotation_calls),
+                    key_sequences[0] + key_sequences[1],
+                )
+                rotation_key_counts.append(len(rotation_calls))
+
+                expected = tuple(encode(item) for item in normalized)
+                shift = count // 3
+                backward = tuple(Line(segment.end, segment.start) for segment in reversed(segments))
+                variants = (
+                    normalize((route(*(segments[shift:] + segments[:shift])),)),
+                    normalize((route(*backward),)),
+                    normalize(normalized),
+                )
+                for actual in variants:
+                    self.assertEqual(tuple(encode(item) for item in actual), expected)
+
+        self.assertEqual(rotation_key_counts, [32, 64])
+        self.assertEqual(rotation_key_counts[1], 2 * rotation_key_counts[0])
 
     def test_explicit_endpoint_and_managed_transition_scopes_remain_distinct(self):
         whole = route(self.arc)

@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.application import capture_bindings
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
 from plaineda.native.capture import reference_assignment
@@ -21,6 +22,8 @@ from plaineda.schematic.model import Instance, Page, Schematic, instance_data, i
 from plaineda.symbol.model import Display, PhysicalMapping, Pin, Symbol, Unit, View
 from tests.support import temporary_directory
 from tests.unit.test_capture_port import FakeCapture
+
+BINDINGS = capture_bindings()
 
 
 def scenario(*, fixed=True, display=True):
@@ -198,6 +201,13 @@ class CaptureReferenceAssignmentTests(unittest.TestCase):
             native = root / "previous.dsn"
             native.write_bytes(b"unextracted native edits")
             with self.assertRaises(PlainEDAError) as caught:
-                build(source, native, root / "state", ClearedAssignment(value), replace=True)
+                build(
+                    source,
+                    native,
+                    root / "state",
+                    ClearedAssignment(value),
+                    BINDINGS.schematic_projection,
+                    replace=True,
+                )
             self.assertEqual(caught.exception.diagnostic.code, "NATIVE_SEMANTIC_MISMATCH")
             self.assertEqual(native.read_bytes(), b"unextracted native edits")

@@ -45,9 +45,19 @@ Configuration precedence is CLI, optional Project, optional Workspace/user confi
 
 A named library provider uses `plaineda-library.toml` with schema `plaineda/library-index/1` and explicit `artifacts` entries containing `id` and `path`.
 An index can point at arbitrary source filenames. A library folder is never scanned to invent semantic membership.
+Each index ID is an unqualified complete `domain:name`, such as `symbol:part@A:v1`.
+Provider qualifiers and section selectors are not valid index IDs.
 Explicit CLI providers replace equally named workspace providers. Unqualified matches in multiple providers are ambiguous.
 `symbol:passives/resistor` selects that complete artifact name; the first path component is never a provider.
 `symbol@parts:passives/resistor` explicitly selects provider `parts`. A missing selected provider fails without fallback.
+Provider names match case-insensitively; artifact names match exactly.
+Thus `symbol@PARTS:part@A:v1` selects `symbol:part@A:v1` from provider `parts`,
+while `symbol@parts:part@a:v1` selects a different artifact name.
+
+Library renames bind selected Ref consumers to the exact index declaration used by lookup,
+even when another provider declares the same name and points to the same source file.
+Edited Refs retain their provider spelling, such as `symbol@PARTS:new`, and unqualified Refs remain unqualified.
+The target artifact's own identity is independent of the index ID.
 
 == Operation snapshot
 

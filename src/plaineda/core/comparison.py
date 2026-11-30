@@ -34,7 +34,9 @@ def compare(left: Value | None, right: Value | None, path: str = "") -> tuple[Ch
             change
             for key in keys
             for change in compare(
-                left.get(key), right.get(key), f"{path}.{format_key(key)}" if path else format_key(key)
+                left.get(key),
+                right.get(key),
+                f"{path}.{format_key(key)}" if path else format_key(key),
             )
         )
     if isinstance(left, tuple) and isinstance(right, tuple):

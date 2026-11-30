@@ -17,7 +17,6 @@ from plaineda.footprint.contacts import Pin
 from plaineda.footprint.parameters import Settings, TextBlock
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.text import Text
-from plaineda.native.allegro.metadata import Catalog
 from plaineda.native.allegro.presentation_reader import _block
 
 
@@ -218,21 +217,6 @@ class TextBlockLimitTests(unittest.TestCase):
             Pin.read_all(
                 document.with_field("pins", (row.with_field("presentation", presentation),))
             )
-
-    def test_legacy_catalog_reads_128_and_rejects_129(self):
-        catalog = Catalog(
-            EntityId("footprint:example"),
-            "Example",
-            (),
-            (),
-            (),
-            (),
-            ((127, EntityId("block:last")),),
-        )
-        self.assertEqual(Catalog.read(catalog.document()), catalog)
-        invalid = replace(catalog, text_blocks=((128, EntityId("block:outside")),))
-        with self.assertRaises(PlainEDAError):
-            Catalog.read(invalid.document())
 
 
 if __name__ == "__main__":

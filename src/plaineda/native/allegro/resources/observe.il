@@ -1,19 +1,3 @@
-; Capture public baseline records before diagnostic ownership consultation.
-; No save or source-file mutation belongs here; diagnostics use the unsaved copy.
-(defun pedaData (value)
-  (cond
-    ((null value) nil)
-    ((eq value t) t)
-    ((stringp value) value)
-    ((eq (type value) 'flonum) (list "decimal" (sprintf nil "%.17g" value)))
-    ((numberp value) value)
-    ((symbolp value) (get_pname value))
-    ((listp value) (foreach mapcar item value (pedaData item)))
-    (t (list "foreign" (sprintf nil "%L" value)))))
-
-(defun pedaRecord (tag values)
-  (fprintf pedaObservation "%L\n" (cons tag (pedaData values))))
-
 (defun pedaObject (object)
   (when object
     (let ((key (sprintf nil "%L" object)) (attributes object->?) (value nil))
@@ -40,12 +24,18 @@
                       (foreach mapcar seg (axlPathGetPathSegs path)
                         (list (axlPathSegGetEndPoint seg) (axlPathSegGetArcCenter seg)
                           (axlPathSegGetArcClockwise seg) (axlPathSegGetWidth seg))))))))))))
-        (foreach field '(net branch definition autoObject)
+        (foreach field ${single_relations}
           (when (member field attributes) (pedaObject (get object field))))
-        (foreach field '(children segments voids pins padstacks symdefs symbols nets branches ecsets groups components compdefs parentGroups groupMembers)
+        (foreach field ${collection_relations}
           (when (member field attributes)
             (setq value (get object field))
             (foreach child value (pedaObject child))))
+        (foreach field ${mixed_relations}
+          (when (member field attributes)
+            (setq value (get object field))
+            (if (listp value)
+                (foreach child value (pedaObject child))
+              (pedaObject value))))
         (when (member 'parent attributes) (pedaObject object->parent))))))
 
 (defun pedaPad (pad)
@@ -53,6 +43,7 @@
     (unless (arrayref pedaObserved key)
       (setarray pedaObserved key t)
       (pedaRecord "object" (list key pad->?? nil))
+      ${pad_reads}
       (when (or (member pad->figureName '("SHAPE" "FLASH" "OBLONG_X"))
                 (and (equal pad->type "KEEPOUT") (not (equal pad->figureName "NULL"))))
         (pedaRecord "inventory" (list (strcat "pad-outline:" key)
@@ -213,6 +204,7 @@
       (unless definition (error "PROPERTY_DICTIONARY_UNAVAILABLE"))
       (setq pedaDefinitions (cons definition->?? pedaDefinitions)))))
 (pedaRecord "inventory" (list "property_definitions" (reverse pedaDefinitions)))
+${final_inventories}
 (pedaRecord "complete" (list t))
 (fprintf pedaObservation ")\n")
 (close pedaObservation)

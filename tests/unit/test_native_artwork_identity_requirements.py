@@ -39,7 +39,7 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
             authored = replace(self.source, artworks=tuple(artworks))
             return authored.write(root / "source", root / "state")
 
-    def test_unowned_circle_needs_no_identity_in_plan_or_catalog(self):
+    def test_unowned_circle_needs_no_identity_in_plan(self):
         artwork = Artwork(self.circle.layer, self.units, (self.circle,), self.circle.layer)
         footprint = self.footprint((artwork,))
 
@@ -151,6 +151,25 @@ class NativeArtworkIdentityRequirementsTests(unittest.TestCase):
                 self.units,
             )
         )
+
+    def test_single_quarter_arc_plans_as_arc_but_refuses_line_semantics(self):
+        geometry = Path((Arc(Point(D(1), D(0)), Point(D(0), D(1)), Point(D(0), D(0))),))
+        arc = replace(self.circle, kind=Kind.ARC, geometry=geometry, width=D("0.1"))
+        artwork = Artwork(arc.layer, self.units, (arc,), arc.layer)
+        program = "\n".join(plan(((FilePath("arc.toml"), artwork),), self.units))
+        self.assertIn("axlPathArcCenter", program)
+        with self.assertRaises(PlainEDAError) as caught:
+            plan(
+                (
+                    (
+                        FilePath("line.toml"),
+                        replace(artwork, entities=(replace(arc, kind=Kind.LINE),)),
+                    ),
+                ),
+                self.units,
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+        self.assertEqual(caught.exception.diagnostic.location, f"LINE on {arc.layer}")
 
     def test_exact_curve_aliases_are_not_persisted_as_native_properties(self):
         arc_line = Entity(

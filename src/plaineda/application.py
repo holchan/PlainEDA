@@ -905,7 +905,6 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
             set(selected_mapping.excluded) if selected_mapping is not None else set()
         )
         inst_pin_ov = {p.pin: p for p in instance.pins}
-        occ_pin_ov = {(p.pin, p.member): p for p in occ_override.pins} if occ_override else {}
         pins = sch_pins.setdefault(refdes, set())
         unmapped_pins = sch_unmapped_pins.setdefault(refdes, [])
         for pin in view.pins:
@@ -921,15 +920,13 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
                 tuple(range(len(Bus.parse(effective_name).members))) if pin.bus else (None,)
             )
             for member_idx in member_indices:
-                occ_ov = occ_pin_ov.get((pin.id, member_idx))
-                if occ_ov is None and member_idx is not None:
-                    occ_ov = occ_pin_ov.get((pin.id, None))
-                if occ_ov is not None and occ_ov.number is not None:
-                    number: str | None = occ_ov.number
-                elif inst_ov is not None and inst_ov.number is not None:
-                    number = inst_ov.number
-                else:
-                    number = mapping_numbers.get(pin.position)
+                number = hierarchy.terminal_fields(
+                    pin,
+                    member_idx,
+                    instance_override=inst_ov,
+                    occurrence_pins=occ_override.pins if occ_override is not None else (),
+                    mapping_number=mapping_numbers.get(pin.position),
+                ).number
                 if number is None:
                     label = f"{pin.id}[{member_idx}]" if member_idx is not None else pin.id
                     unmapped_pins.append(label)

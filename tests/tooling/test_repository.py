@@ -113,6 +113,47 @@ class RepositoryTests(unittest.TestCase):
             self.assertTrue(any("Invalid implementation location" in error for error in errors))
             self.assertTrue(any("Duplicate implementation area" in error for error in errors))
 
+    def test_catalog_support_can_reference_an_execution_limitation_profile(self):
+        with temporary_directory() as root:
+            catalog = root / "tools/catalog/implementation.toml"
+            catalog.parent.mkdir(parents=True)
+            contents = catalog_document(
+                '[[areas]]\nid="repository-tooling"\nstatus="available"\n'
+                'path="tools/catalog"\n'
+            ).replace('limitation = "limitation"', 'execution = "allegro"')
+            contents = contents.replace('limitations = []', 'limitations = ["Host required"]')
+            catalog.write_text(contents, encoding="utf-8")
+            self.assertEqual(repo.check_catalog(root), [])
+            catalog.write_text(
+                contents.replace('limitations = ["Host required"]', 'limitations = []'),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                repo.check_catalog(root),
+                ["Support record 'example' references no execution limitations"],
+            )
+
+    def test_catalog_support_can_reference_a_feature_gate(self):
+        with temporary_directory() as root:
+            catalog = root / "tools/catalog/implementation.toml"
+            catalog.parent.mkdir(parents=True)
+            contents = catalog_document(
+                '[[areas]]\nid="repository-tooling"\nstatus="available"\n'
+                'path="tools/catalog"\n'
+            ).replace(
+                'scope = "scope"\nprofile = "profile"\nlimitation = "limitation"',
+                'feature = "board.class-class-spacing"',
+            )
+            catalog.write_text(contents, encoding="utf-8")
+            self.assertEqual(repo.check_catalog(root), [])
+            catalog.write_text(
+                contents.replace('feature = "board.class-class-spacing"', 'feature = ""'),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                repo.check_catalog(root), ["Support record 'example' has no feature"]
+            )
+
     def test_result_help_is_retained_and_generated_verbatim(self):
         interface = command_interface()
         commands = [parser for parser in interface.commands if parser.prog == "plaineda result"]

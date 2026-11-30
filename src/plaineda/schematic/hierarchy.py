@@ -11,11 +11,14 @@ from plaineda.schematic.model import (
     Bus,
     ConnectionRole,
     Instance,
+    PinOverride,
     Schematic,
+    TerminalOccurrenceOverride,
     contents_for,
     primitive_for,
     symbol_for,
 )
+from plaineda.symbol.model import Pin, select_mapping
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,71 @@ class FlatConnectivity:
     no_connect: tuple[ResolvedPin, ...]
     occurrences: tuple[tuple[str, ...], ...]
     unbound: tuple[tuple[tuple[str, ...], str], ...] = ()
+
+
+@dataclass(frozen=True)
+class TerminalFields:
+    """Effective sparse display fields for one Schematic terminal occurrence."""
+
+    name: str
+    number: str | None
+
+
+def terminal_fields(
+    pin: Pin,
+    member: int | None,
+    *,
+    instance_override: PinOverride | None,
+    occurrence_pins: tuple[TerminalOccurrenceOverride, ...],
+    mapping_number: str | None,
+) -> TerminalFields:
+    """Resolve name and number independently through the occurrence scopes.
+
+    A bus member's explicit fields take precedence over the whole-pin occurrence;
+    omission then continues independently to the instance and Symbol mapping.
+    ``None`` remains distinct from an explicit empty number for Project capture.
+    """
+
+    effective_name = (
+        instance_override.name
+        if instance_override is not None and instance_override.name is not None
+        else pin.name
+    )
+    member_names = Bus.parse(effective_name).members if pin.bus else (effective_name,)
+    whole = next(
+        (item for item in occurrence_pins if item.pin == pin.id and item.member is None),
+        None,
+    )
+    specific = (
+        next(
+            (
+                item
+                for item in occurrence_pins
+                if item.pin == pin.id and item.member == member
+            ),
+            None,
+        )
+        if member is not None
+        else whole
+    )
+
+    def selected(field: str, fallback: str | None) -> str | None:
+        for override in (specific, whole if member is not None else None):
+            if override is not None:
+                value = getattr(override, field)
+                if value is not None:
+                    return value
+        return fallback
+
+    name = selected("name", member_names[member] if member is not None else member_names[0])
+    number_fallback = (
+        instance_override.number
+        if instance_override is not None and instance_override.number is not None
+        else mapping_number
+    )
+    number = selected("number", number_fallback)
+    assert name is not None
+    return TerminalFields(name, number)
 
 
 def occurrence_paths(value: Schematic) -> dict[tuple[str, ...], Instance | None]:
@@ -173,26 +241,32 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
         child_scene = contents_for(instance, page_defs)
         override = overrides.get(path)
         inst_pins = resolve_pins(page, instance, symbol_for(instance, page_defs))
+        symbol = symbol_for(instance, page_defs)
+        view = next(
+            view
+            for unit in symbol.units
+            if unit.id == instance.unit
+            for view in unit.views
+            if view.name == instance.view
+        )
+        source_pins = {source_pin.id: source_pin for source_pin in view.pins}
+        mapping = select_mapping(symbol, instance.unit, instance.device)
+        mapping_numbers = dict(mapping.numbers) if mapping is not None else {}
+        instance_overrides = {item.pin: item for item in instance.pins}
         authored_pin_ids = {p.pin for p in inst_pins if not p.bus}
         used_pin_ids: set[str] = set()
         for pin in inst_pins:
+            source_pin = source_pins[pin.pin]
+            instance_override = instance_overrides.get(source_pin.id)
             names = Bus.parse(pin.name).members if pin.bus else (pin.name,)
             for index, name in enumerate(names):
-                terminal = None
-                if override:
-                    terminal = next(
-                        (
-                            p
-                            for p in override.pins
-                            if p.pin == pin.pin and p.member == (index if pin.bus else None)
-                        ),
-                        None,
-                    )
-                    if terminal is None and pin.bus:
-                        terminal = next(
-                            (p for p in override.pins if p.pin == pin.pin and p.member is None),
-                            None,
-                        )
+                fields = terminal_fields(
+                    source_pin,
+                    index if pin.bus else None,
+                    instance_override=instance_override,
+                    occurrence_pins=override.pins if override is not None else (),
+                    mapping_number=mapping_numbers.get(source_pin.position),
+                )
                 if pin.bus:
                     candidate = f"{pin.pin}/member-{index}"
                     suffix = 1
@@ -207,12 +281,8 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                     pin,
                     occurrence=path,
                     pin=pin_key,
-                    name=terminal.name
-                    if terminal is not None and terminal.name is not None
-                    else name,
-                    number=terminal.number
-                    if terminal is not None and terminal.number is not None
-                    else pin.number,
+                    name=fields.name,
+                    number=fields.number if fields.number is not None else "",
                     bus=False,
                 )
                 if pin.no_connect:

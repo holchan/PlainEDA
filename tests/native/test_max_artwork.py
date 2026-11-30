@@ -1,8 +1,13 @@
 """Opt-in installed-extension tests in separate Max processes and owned scenes."""
 
+import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
+import zipfile
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -18,7 +23,94 @@ from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.artwork import Path as ArtworkPath
 from plaineda.native.max.installation import install
 from plaineda.native.max.projection import verify
-from plaineda.native.max.runtime import Runtime
+from tests.native.max_batch import Runtime
+
+
+class MaxWheelInstallationTests(unittest.TestCase):
+    def test_installed_wheel_installs_editor_without_max_or_the_test_driver(self):
+        with tempfile.TemporaryDirectory(prefix="plaineda-max-wheel-") as temporary:
+            root = Path(temporary).resolve()
+            environment = dict(os.environ)
+            for name in ("PYTHONPATH", "PYTHONHOME", "PLAINEDA_NATIVE_TESTS"):
+                environment.pop(name, None)
+            empty_host = root / "empty-host"
+            empty_host.mkdir()
+            environment["PLAINEDA_MAX_ROOT"] = str(empty_host)
+            checkout = root / "checkout"
+            shutil.copytree(
+                ROOT / "src", checkout / "src", ignore=shutil.ignore_patterns("__pycache__")
+            )
+            for name in ("pyproject.toml", "README.adoc"):
+                shutil.copy2(ROOT / name, checkout / name)
+            (checkout / "docs/site").mkdir(parents=True)
+
+            def run(*command, cwd=root):
+                return subprocess.run(
+                    command, cwd=cwd, env=environment, capture_output=True, text=True, timeout=120
+                )
+
+            built = run(
+                sys.executable,
+                "-m",
+                "hatchling",
+                "build",
+                "-t",
+                "wheel",
+                "-d",
+                str(root / "dist"),
+                cwd=checkout,
+            )
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            (wheel,) = (root / "dist").glob("*.whl")
+            with zipfile.ZipFile(wheel) as archive:
+                names = set(archive.namelist())
+            for name in ("plaineda_max.py", "plaineda_ui.py"):
+                self.assertIn(f"plaineda/native/max/host/{name}", names)
+            self.assertNotIn("plaineda/native/max/runtime.py", names)
+            self.assertFalse(any(name.startswith("tests/") for name in names))
+            self.assertFalse(any(name.endswith("/max_batch.py") for name in names))
+
+            created = run(sys.executable, "-m", "venv", "--without-pip", str(root / "venv"))
+            self.assertEqual(created.returncode, 0, created.stdout + created.stderr)
+            scripts = root / "venv" / ("Scripts" if os.name == "nt" else "bin")
+            python = scripts / ("python.exe" if os.name == "nt" else "python")
+            installed = run(
+                sys.executable,
+                "-m",
+                "pip",
+                "--python",
+                str(python),
+                "install",
+                "--no-index",
+                "--no-deps",
+                str(wheel),
+            )
+            self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+            located = run(str(python), "-I", "-c", "import plaineda; print(plaineda.__file__)")
+            self.assertEqual(located.returncode, 0, located.stderr)
+            self.assertTrue(Path(located.stdout.strip()).is_relative_to(root / "venv"))
+
+            destination = root / "extension"
+            cli = str(scripts / ("plaineda.exe" if os.name == "nt" else "plaineda"))
+            command = (cli, "max", "install", "--directory", str(destination), "--json")
+            result = run(*command)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            report = json.loads(result.stdout)
+            self.assertIs(report["installed"], True)
+            self.assertEqual(Path(report["directory"]), destination)
+            for name in ("plaineda_max.py", "plaineda_ui.py", "startup.py"):
+                self.assertTrue((destination / name).is_file())
+            launcher = Path(report["startup"]).read_text(encoding="utf-8")
+            self.assertIn(json.dumps((destination / "startup.py").as_posix()), launcher)
+            configuration = json.loads((destination / "configuration.json").read_text())
+            self.assertIsNone(configuration["entry"])
+            before = {path.name: path.read_bytes() for path in destination.iterdir()}
+            refused = run(*command)
+            self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+            self.assertEqual(json.loads(refused.stdout)["error"], "DESTINATION_EXISTS")
+            self.assertEqual(
+                before, {path.name: path.read_bytes() for path in destination.iterdir()}
+            )
 
 
 @unittest.skipUnless(

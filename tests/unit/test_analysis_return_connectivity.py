@@ -170,7 +170,9 @@ class ReturnConnectivityTests(unittest.TestCase):
                     result, _ = self.inspect()
                 self.assertEqual(result["status"], status)
                 self.assertEqual(result.get("reason"), reason)
-                self.assertEqual([item["contact"] for item in result["terminals"]], ["J1.2", "J2.2"])
+                self.assertEqual(
+                    [item["contact"] for item in result["terminals"]], ["J1.2", "J2.2"]
+                )
                 self.assertTrue(all(t["landings"] for t in result["terminals"]))
                 if status == "unverified":
                     self.assertEqual(

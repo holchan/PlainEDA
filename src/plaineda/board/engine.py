@@ -19,8 +19,11 @@ from plaineda.board.model import Board, Net, NetClass, ShapePolicy
 from plaineda.board.ports import BoardBuildPlan, BoardObservation, BoardPort
 from plaineda.board.source import load, required_features, write_source
 from plaineda.board.unit_conversion import ConvertedBoard, convert_board_units
+from plaineda.core.comparison import Change
+from plaineda.core.comparison import compare as compare_documents
+from plaineda.core.constraints import csets_document
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, dumps, freeze, table
+from plaineda.core.document import Table, dumps, freeze, sequence, table, text
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
@@ -1069,7 +1072,7 @@ def _write_candidate(board: Board, staging: Path) -> Path:
 
 def _load_and_compare_source(path: Path, expected: Board) -> Resolved[Board]:
     restored = load(path)
-    changes = compare(expected, restored.value)
+    changes = _source_roundtrip_changes(expected, restored.value)
     if changes:
         raise PlainEDAError(
             "BOARD_CANONICAL_ROUNDTRIP_MISMATCH",
@@ -1077,6 +1080,36 @@ def _load_and_compare_source(path: Path, expected: Board) -> Resolved[Board]:
             changes[0].path,
         )
     return restored
+
+
+def _source_cset_state(board: Board) -> Table:
+    """Index canonical CSet declarations by their family and natural name."""
+    declarations = csets_document(validation.normalized_csets(board))
+    families: dict[str, list[tuple[str, Table]]] = {}
+    for raw in sequence(declarations.require("csets")):
+        declaration = table(raw)
+        family = text(declaration.require("family"))
+        name = text(declaration.require("name"))
+        families.setdefault(family, []).append((name, declaration))
+    return Table(
+        (
+            (
+                "csets",
+                Table(
+                    tuple(
+                        (family, Table(tuple(sorted(named))))
+                        for family, named in sorted(families.items())
+                    )
+                ),
+            ),
+        )
+    )
+
+
+def _source_roundtrip_changes(expected: Board, actual: Board) -> tuple[Change, ...]:
+    """Compare native semantics and the authored CSet declarations independently."""
+    cset_changes = compare_documents(_source_cset_state(expected), _source_cset_state(actual))
+    return (*cset_changes, *compare(expected, actual))
 
 
 def _verify_unchanged_input(native: Path, expected: str) -> str:
@@ -1389,7 +1422,8 @@ def _verify_source_generations(
         first_source.mkdir()
         first_root = write_board_source(board, first_source / "board.toml")
         first = load_source(first_root)
-        if compare(board, first.value) or first.semantic_digest != source_digest:
+        changes = _source_roundtrip_changes(board, first.value)
+        if changes or first.semantic_digest != source_digest:
             raise PlainEDAError(
                 (
                     "BOARD_UNIT_CONVERSION_SOURCE_MISMATCH"
@@ -1401,6 +1435,7 @@ def _verify_source_generations(
                     if unit_conversion
                     else "Source-only generation one changed the canonical Board state."
                 ),
+                changes[0].path if changes else "",
             )
         return first
 
@@ -1419,7 +1454,8 @@ def _verify_source_generations(
         second_source = proof / "generation-2-source"
         second_root = write_board_source(first.board, second_source / "board.toml")
         second = load_source(second_root)
-        if compare(first.board, second.value):
+        changes = _source_roundtrip_changes(first.board, second.value)
+        if changes:
             raise PlainEDAError(
                 (
                     "BOARD_UNIT_CONVERSION_SOURCE_MISMATCH"
@@ -1431,6 +1467,7 @@ def _verify_source_generations(
                     if unit_conversion
                     else "Source-only generation two changed the Board state."
                 ),
+                changes[0].path,
             )
         return second
 

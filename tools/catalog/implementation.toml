@@ -392,9 +392,7 @@ limitation = "This Focused implementation evidence does not qualify the related 
 
 [[support]]
 operation = "board-class-class-spacing-owner"
-scope = "A global or named-Region ClassPair between directly populated Spacing NetClasses is written to Allegro's classClass or classClassRegion table with one named Spacing CSet. Independent extraction reads unordered endpoints and scope by natural Region name; Allegro 25.1 S010 characterization confirms that regional A/B and B/A API creation persist one equivalent classClassRegion owner, reverse lookup resolves that same owner, and an inverse create does not add a row. Regional Spacing A/A is supported only for a directly populated Spacing NetClass. Focused regressions cover exact table cardinality, independent reopen, public extraction and source-only generation two for regional A/B, reversed authored source and A/A, plus global-only and same-pair global/regional coexistence. Physical, SameNet, Electrical and other uncharacterized ClassPair forms remain fail-closed"
-profile = "Allegro 25.1-2025 S010"
-limitation = "Allegro 25.1 S010 characterization confirms that regional A/B and B/A API creation persist one equivalent classClassRegion owner, reverse lookup resolves that same owner, and an inverse create does not add a row.. Physical, SameNet, Electrical and other uncharacterized ClassPair forms remain fail-closed."
+feature = "board.class-class-spacing"
 
 [[support]]
 operation = "board-occurrence-closure"

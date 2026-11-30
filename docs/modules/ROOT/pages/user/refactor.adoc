@@ -45,6 +45,35 @@ Footprint routes cover padstack references in pins, vias and probe settings; art
   Layer name changes include declared appearance-map keys; physical array order remains independent.
 Use `refactor keys` for the kinds available in a particular source.
 
+== Rename a Board layer
+
+Use `board-layer` to rename an authored layer and its declared consumers:
+
+[source,shell]
+----
+plaineda --json refactor rename board.toml board-layer FLEX_DIELECTRIC FLEX_CORE
+plaineda --json refactor rename board.toml board-layer FLEX_DIELECTRIC FLEX_CORE --apply
+----
+
+For the `board/rigid-flex` example, the preview lists only `layers.1.name` and
+`stackups.1.layers.1` in the owned `board.sources/technology.toml`.
+The FLEX stackup becomes `TOP, FLEX_CORE, BOTTOM`; PRIMARY keeps CORE, the
+renamed dielectric keeps its 0.1 mm thickness and FLEX_TAIL still selects FLEX.
+Preview preserves the source bytes. Apply validates every selected Board root
+through the source codec on the staged graph before publishing.
+
+TOP and BOTTOM are fixed built-in Board conductors, including when their rows
+are omitted. An authored TOP or BOTTOM row configures that existing conductor;
+it cannot be renamed. An omitted row has no authored key to select. Renaming
+another layer to TOP or BOTTOM is a key collision.
+
+A source rename requires no native adapter and does not establish native
+build support. Native operations retain their own technology preflight; the
+rigid-flex example's multilayer PRIMARY combined with a secondary stackup
+remains outside the supported Allegro stackup profile after this rename.
+
+== Rename a library alias
+
 An explicit library index can be the primary source:
 
 [source,shell]

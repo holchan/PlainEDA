@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import overload
+from typing import cast, overload
 
 from plaineda.commands import artifacts as artifact_commands
 from plaineda.commands import artwork as artwork_command
@@ -90,8 +90,10 @@ class CommandInterface:
             dict.fromkeys(
                 name
                 for action in self.root._actions
-                if isinstance(action, argparse._SubParsersAction)
-                for name in action.choices
+                for choices in (getattr(action, "choices", None),)
+                if isinstance(choices, dict)
+                for name in cast(Mapping[object, object], choices)
+                if isinstance(name, str)
             )
         )
 
@@ -396,7 +398,12 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
         elif args.command == "status":
             workspace = discover_workspace(Path.cwd(), args.workspace, checkout)
             if workspace is None:
-                raise WorkspaceError("No workspace found. Run plaineda init <directory>.")
+                raise PlainEDAError(
+                    "WORKSPACE_REQUIRED",
+                    "No workspace is selected.",
+                    str(Path.cwd().resolve()),
+                    "Select a workspace or initialize a new one.",
+                )
             _status(workspace, args.json)
         elif args.command == "artwork":
             workspace = discover_workspace(Path.cwd(), args.workspace, checkout)

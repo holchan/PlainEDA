@@ -75,6 +75,33 @@ Known deterministic defaults and empty optional collections are omitted by sourc
 Native numeric fields retain their exact vocabulary and values.
 Symbol collection font defaults use unique slots 0 through 23, and part-field mappings use unique slots 1 through 8. Factory-equivalent slot overrides compare as the same effective library defaults; duplicate or out-of-profile native slots are rejected during read.
 
+== Sparse occurrence terminal fields
+
+Occurrence terminal overrides resolve `name` and `number` independently. For a bus member,
+the member record supplies a field when it assigns one; otherwise that field comes from the
+whole-pin occurrence record. An explicit empty string is an assignment, so it selects an
+unnumbered terminal. When both occurrence scopes omit a field, the effective pin range supplies
+the member name and the instance pin number or selected Symbol mapping supplies the number.
+
+For example, the whole-pin record clears the physical number on every bus member. The
+member-specific record assigns number `1` to member 0, while member 2 is renamed `AUX`
+for display and remains unnumbered:
+
+[source,toml]
+----
+[[occurrence_overrides]]
+path = ["main", "R1"]
+pins = [
+  { pin = "data", number = "" },
+  { pin = "data", member = 0, number = "1" },
+  { pin = "data", member = 2, name = "AUX" },
+]
+----
+
+The member ordinal and electrical net name still come from the effective bus range and
+connectivity. Reordering these sparse records does not change their result, and an override
+belongs only to the occurrence named by its path.
+
 == Ownership and identity
 
 Logical Unit keys, pin keys, Page keys and instance keys remain distinct from source locators, content digests and native handles.

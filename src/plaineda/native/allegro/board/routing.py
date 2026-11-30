@@ -397,7 +397,6 @@ def plan(board: m.Board, *, include_setup: bool = True) -> tuple[str, ...]:
     lines.extend(connections.diff_pairs_plan(board))
     lines.extend(connections.net_groups_plan(board))
     lines.extend(connections.buses_plan(board))
-    lines.extend(connections.xnets_plan(board))
     lines.extend(connections.net_properties_plan(board))
     lines.extend(connections.net_csets_plan(board))
     lines.extend(connections.net_overrides_plan(board))
@@ -581,6 +580,7 @@ def read(
     allow_multisegment_drawing: bool = False,
 ) -> m.Board:
     """Read live names, geometry and per-segment widths, never a builder plan/cache."""
+    connections.refuse_xnets(observed)
     units = read_units(observed)
     flash_members = flash.read(observed).members
     observed_technology = stackups.read(observed, units)
@@ -675,7 +675,7 @@ def read(
         replace(
             base,
             technology=observed_technology,
-            logical=m.BoardLogical(nets, xnets=connections.read_xnets(observed)),
+            logical=m.BoardLogical(nets),
             routing=m.BoardRouting(tuple(routes), placed_vias),
             copper=m.BoardCopper(tuple(shapes)),
             drawing=board_drawing.read(

@@ -249,14 +249,16 @@ def check_catalog(root: Path = ROOT) -> list[str]:
     else:
         operations: set[str] = set()
         for row in support:
-            if not isinstance(row, dict) or set(row) != {
-                "operation",
-                "scope",
-                "profile",
-                "limitation",
-            }:
+            required = {"operation", "scope", "profile"}
+            keys = set(row) if isinstance(row, dict) else set()
+            feature_record = keys == {"operation", "feature"}
+            if not isinstance(row, dict) or (
+                not feature_record
+                and keys not in (required | {"limitation"}, required | {"execution"})
+            ):
                 errors.append(
-                    "Support record must declare operation, scope, profile and limitation"
+                    "Support record must declare operation and either a feature or scope, "
+                    "profile and limitation/execution profile"
                 )
                 continue
             operation = row["operation"]
@@ -264,9 +266,33 @@ def check_catalog(root: Path = ROOT) -> list[str]:
                 errors.append(f"Invalid or duplicate support operation: {operation!r}")
                 continue
             operations.add(operation)
-            for key in ("scope", "profile", "limitation"):
+            if feature_record:
+                if not isinstance(row["feature"], str) or not row["feature"].strip():
+                    errors.append(f"Support record {operation!r} has no feature")
+                continue
+            for key in ("scope", "profile"):
                 if not isinstance(row[key], str) or not row[key].strip():
                     errors.append(f"Support record {operation!r} has no {key}")
+            if "limitation" in row:
+                if not isinstance(row["limitation"], str) or not row["limitation"].strip():
+                    errors.append(f"Support record {operation!r} has no limitation")
+            else:
+                execution_profiles = catalog.get("execution")
+                reference = row["execution"]
+                profile = (
+                    execution_profiles.get(reference)
+                    if isinstance(execution_profiles, dict) and isinstance(reference, str)
+                    else None
+                )
+                limitations = profile.get("limitations") if isinstance(profile, dict) else None
+                if (
+                    not isinstance(limitations, list)
+                    or not limitations
+                    or not all(isinstance(value, str) and value.strip() for value in limitations)
+                ):
+                    errors.append(
+                        f"Support record {operation!r} references no execution limitations"
+                    )
     execution = catalog.get("execution")
     allegro = execution.get("allegro") if isinstance(execution, dict) else None
     if not isinstance(allegro, dict):

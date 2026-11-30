@@ -2,49 +2,23 @@
 
 from __future__ import annotations
 
-from decimal import (
-    Clamped,
-    Decimal,
-    DecimalException,
-    Inexact,
-    Overflow,
-    Rounded,
-    Subnormal,
-    Underflow,
-    localcontext,
-)
+from decimal import Decimal
+from fractions import Fraction
 
 from plaineda.analysis.model import CircuitTransientStudy, VoltageVector
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, freeze, table
-
-_MAX_DIGITS = 128
-_MAX_ADJUSTED = 100
-
-
-def _within_product_bounds(value: Decimal) -> bool:
-    """Return whether a derived Decimal fits the Product number contract."""
-    return (
-        value.is_finite()
-        and len(value.as_tuple().digits) <= _MAX_DIGITS
-        and (value.is_zero() or abs(value.adjusted()) <= _MAX_ADJUSTED)
-    )
+from plaineda.core.values import decimal_from_fraction, number
 
 
 def _exact_product(left: Decimal, right: Decimal) -> Decimal | None:
     """Multiply without observing or changing the caller's Decimal context."""
-    precision = max(1, len(left.as_tuple().digits) + len(right.as_tuple().digits))
     try:
-        with localcontext() as context:
-            context.prec = max(context.prec, precision)
-            context.Emax = max(context.Emax, 1000)
-            context.Emin = min(context.Emin, -1000)
-            for signal in (Clamped, Inexact, Overflow, Rounded, Subnormal, Underflow):
-                context.traps[signal] = False
-            result = left * right
-    except DecimalException:
+        return number(decimal_from_fraction(Fraction(left) * Fraction(right)))
+    except PlainEDAError as error:
+        if error.diagnostic.code != "INVALID_NUMBER":
+            raise
         return None
-    return result if _within_product_bounds(result) else None
 
 
 def _initial_voltage(study: CircuitTransientStudy, vector: VoltageVector) -> Decimal:

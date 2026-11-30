@@ -11,6 +11,7 @@ from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Circle, Line, Path, Point
 from plaineda.core.values import Units
+from plaineda.footprint import materials as fp_materials
 from plaineda.native.allegro import materials as allegro_materials
 from plaineda.native.allegro.board import copper, stackups, technology
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
@@ -203,6 +204,181 @@ def _smooth_fields(**overrides: object) -> Fields:
 
 
 class BoardMaterialTransportTests(unittest.TestCase):
+    @staticmethod
+    def _material_observation(library: fp_materials.Library) -> Observation:
+        return _base_observation(
+            inventory=(("material_library", allegro_materials.write(library).decode("utf-8")),)
+        )
+
+    @staticmethod
+    def _dielectric_material(frequency: str = "1000") -> fp_materials.Material:
+        return fp_materials.Material(
+            "RF_LAM",
+            (),
+            (fp_materials.Model("dielectric", ((D(frequency), D("3.48"), D("0.0037")),)),),
+        )
+
+    def test_single_dielectric_sample_reencodes_complete_typed_record(self):
+        material = self._dielectric_material()
+        defaults = allegro_materials.defaults()
+        observed = self._material_observation(fp_materials.Library((material,)).apply(defaults))
+        decoded = technology.read(observed, self._material_observation(defaults))
+        self.assertEqual(
+            decoded.materials,
+            (m.Material("RF_LAM", dielectric_constant=D("3.48"), loss_tangent=D("0.0037")),),
+        )
+        self.assertEqual(
+            technology._to_footprint_library(decoded.materials), fp_materials.Library((material,))
+        )
+
+    def test_changed_dielectric_curve_or_coordinate_refuses_at_material_owner(self):
+        defaults = allegro_materials.defaults()
+        single = self._dielectric_material()
+        curve = replace(
+            single,
+            models=(
+                fp_materials.Model(
+                    "dielectric", single.models[0].rows + ((D("2000"), D("3.20"), D("0.006")),)
+                ),
+            ),
+        )
+        for material in (curve, self._dielectric_material("800")):
+            for baseline in (defaults, fp_materials.Library((single,)).apply(defaults)):
+                with self.subTest(material=material, baseline=baseline == defaults):
+                    observed = self._material_observation(
+                        fp_materials.Library((material,)).apply(defaults)
+                    )
+                    with self.assertRaises(PlainEDAError) as caught:
+                        technology.read(observed, self._material_observation(baseline))
+                    diagnostic = caught.exception.diagnostic
+                    self.assertEqual(diagnostic.code, "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED")
+                    self.assertEqual(diagnostic.location, "technology.materials[name=RF_LAM]")
+                    self.assertIn("dielectric model", diagnostic.message)
+                    self.assertIn("coordinates", diagnostic.message)
+
+    def test_material_thickness_flags_and_non_scalar_models_refuse_at_owner(self):
+        defaults = allegro_materials.defaults()
+        single = self._dielectric_material()
+        cases = (
+            (replace(single, thickness=D("0.20"), thickness_unit="mm"), "thickness"),
+            (replace(single, flags=("Used",)), "flags"),
+            (
+                replace(
+                    single,
+                    models=(fp_materials.Model("metal", ((D("20"), D("58000000")),)),),
+                ),
+                "metal model",
+            ),
+            (
+                replace(
+                    single,
+                    models=(
+                        fp_materials.Model(
+                            "thermal", ((D("25"), D("0.69"), D("1860"), D("1"), D(0), D(0)),)
+                        ),
+                    ),
+                ),
+                "thermal model",
+            ),
+            (
+                replace(
+                    single,
+                    models=(
+                        fp_materials.Model(
+                            "cte", ((D("25"), D("0.00001775")),), reference_temperature=D("20")
+                        ),
+                    ),
+                ),
+                "cte model",
+            ),
+            (
+                replace(
+                    single,
+                    models=(fp_materials.Model("tension", ((D("1"),),), enabled=False),),
+                ),
+                "tension model",
+            ),
+            (replace(single, models=()), "missing model"),
+        )
+        for material, reason in cases:
+            with self.subTest(reason=reason):
+                observed = self._material_observation(
+                    fp_materials.Library((material,)).apply(defaults)
+                )
+                with self.assertRaises(PlainEDAError) as caught:
+                    technology.read(observed, self._material_observation(defaults))
+                diagnostic = caught.exception.diagnostic
+                self.assertEqual(diagnostic.code, "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED")
+                self.assertEqual(diagnostic.location, "technology.materials[name=RF_LAM]")
+                self.assertIn(reason, diagnostic.message)
+
+    def test_identical_inherited_curve_and_factory_library_elide(self):
+        single = self._dielectric_material()
+        curve = replace(
+            single,
+            models=(
+                fp_materials.Model(
+                    "dielectric", single.models[0].rows + ((D("2000"), D("3.20"), D("0.006")),)
+                ),
+            ),
+        )
+        defaults = allegro_materials.defaults()
+        library = fp_materials.Library((curve,)).apply(defaults)
+        self.assertEqual(
+            technology.read(
+                self._material_observation(library), self._material_observation(library)
+            ).materials,
+            (),
+        )
+        self.assertEqual(
+            technology.read(
+                self._material_observation(defaults), self._material_observation(defaults)
+            ).materials,
+            (),
+        )
+
+    def test_material_removals_refuse_and_identical_removals_elide(self):
+        defaults = allegro_materials.defaults()
+        custom = fp_materials.Library((self._dielectric_material(),)).apply(defaults)
+        missing_air = fp_materials.Library(removed=("AIR",)).apply(defaults)
+        for observed, baseline, name in (
+            (missing_air, defaults, "AIR"),
+            (defaults, custom, "RF_LAM"),
+        ):
+            with self.subTest(name=name):
+                with self.assertRaises(PlainEDAError) as caught:
+                    technology.read(
+                        self._material_observation(observed), self._material_observation(baseline)
+                    )
+                diagnostic = caught.exception.diagnostic
+                self.assertEqual(diagnostic.code, "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED")
+                self.assertEqual(diagnostic.location, f"technology.materials[name={name}]")
+                self.assertIn("removal", diagnostic.message)
+        self.assertEqual(
+            technology.read(
+                self._material_observation(missing_air), self._material_observation(missing_air)
+            ).materials,
+            (),
+        )
+
+    def test_factory_material_replacement_is_compared_as_complete_definition(self):
+        defaults = allegro_materials.defaults()
+        replacement = replace(self._dielectric_material(), name="AIR")
+        changed = fp_materials.Library((replacement,)).apply(defaults)
+        decoded = technology.read(
+            self._material_observation(changed), self._material_observation(defaults)
+        )
+        self.assertEqual(
+            decoded.materials,
+            (m.Material("AIR", dielectric_constant=D("3.48"), loss_tangent=D("0.0037")),),
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            technology.read(
+                self._material_observation(defaults), self._material_observation(changed)
+            )
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED")
+        self.assertEqual(caught.exception.diagnostic.location, "technology.materials[name=AIR]")
+
     def test_material_plan_and_cmfdb_decode_with_baseline_elision(self):
         mat = m.Material(
             name="ROGERS_4350",

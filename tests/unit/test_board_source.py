@@ -58,6 +58,98 @@ def write(path, document):
 
 
 class BoardSourceTests(unittest.TestCase):
+    def test_pin_override_resolves_literal_pin_on_its_enclosing_component(self):
+        footprint = read_footprint(ROOT / "docs/examples/footprint/contacts-basics/footprint.toml")
+        components = (
+            m.Component("J", footprint.id.value, P(10, 10)),
+            m.Component("J.1", footprint.id.value, P(20, 10)),
+        )
+        for override in (
+            m.PinOverride("1.2", no_connect=True),
+            m.PinOverride("1.2", no_connect=False),
+            m.PinOverride("1.2", padstack="SMD_CIRCLE"),
+            m.PinOverride("1.2", padstack="UNDECLARED"),
+        ):
+            for assigned in (False, True):
+                with self.subTest(override=override, assigned=assigned):
+                    with self.assertRaises(PlainEDAError) as caught:
+                        board(
+                            footprints=(m.FootprintDefinition(footprint.id, footprint),),
+                            placement=m.BoardPlacement(
+                                (
+                                    replace(components[0], pin_overrides=(override,)),
+                                    components[1],
+                                )
+                            ),
+                            logical=m.BoardLogical(
+                                nets=(m.Net("SIG", ("J.1.2",) if assigned else ()),)
+                            ),
+                        )
+                    diagnostic = caught.exception.diagnostic
+                    self.assertEqual(diagnostic.code, "BOARD_DANGLING_PIN_REFERENCE")
+                    self.assertEqual(
+                        diagnostic.location,
+                        "placement.components[J].pin_overrides[1.2].pin",
+                    )
+                    self.assertIn("'J'", diagnostic.message)
+                    self.assertIn("'1.2'", diagnostic.message)
+
+    def test_owned_pin_override_preserves_no_connect_relations_and_false_flag(self):
+        footprint = read_footprint(ROOT / "docs/examples/footprint/contacts-basics/footprint.toml")
+        components = (
+            m.Component("J", footprint.id.value, P(10, 10)),
+            m.Component(
+                "J.1", footprint.id.value, P(20, 10),
+                pin_overrides=(m.PinOverride("2", no_connect=True),),
+            ),
+        )
+        with temporary_directory() as root:
+            authored = board(
+                footprints=(m.FootprintDefinition(footprint.id, footprint),),
+                placement=m.BoardPlacement(components),
+                logical=m.BoardLogical(nets=(m.Net("SIG"),)),
+            )
+            manifest = source.write_source(authored, root / "board.toml")
+            loaded = source.load(manifest).value
+            self.assertEqual(pin_selector_map(loaded)["J.1.2"], ("J.1", "2"))
+            self.assertTrue(loaded.placement.components[1].pin_overrides[0].no_connect)
+            for logical in (
+                m.BoardLogical(nets=(m.Net("SIG", ("J.1.2",)),)),
+                m.BoardLogical(
+                    nets=(m.Net("SIG"),),
+                    xnets=(m.XNet("BRIDGE", ("SIG",), ("J.1.2",)),),
+                ),
+            ):
+                with self.subTest(logical=logical):
+                    write(
+                        root / "board.sources/logical.toml",
+                        source.section_data("logical", logical),
+                    )
+                    with self.assertRaises(PlainEDAError) as caught:
+                        source.load(manifest)
+                    self.assertEqual(
+                        caught.exception.diagnostic.code, "BOARD_CONTRADICTORY_NO_CONNECT"
+                    )
+                    self.assertEqual(caught.exception.diagnostic.location, "J.1.2")
+            write(
+                root / "board.sources/placement.toml",
+                source.section_data(
+                    "placement",
+                    m.BoardPlacement(
+                        (components[0], replace(
+                            components[1], pin_overrides=(m.PinOverride("2", no_connect=False),)
+                        ))
+                    ),
+                ),
+            )
+            write(
+                root / "board.sources/logical.toml",
+                source.section_data("logical", m.BoardLogical(nets=(m.Net("SIG", ("J.1.2",)),))),
+            )
+            loaded = source.load(manifest).value
+            self.assertFalse(loaded.placement.components[1].pin_overrides[0].no_connect)
+            self.assertEqual(loaded.logical.nets[0].pins, ("J.1.2",))
+
     def test_pin_selector_map_uses_numbered_pins_and_preserves_dotted_identity(self):
         with temporary_directory() as root:
             package = root / "contacts-basics"
@@ -114,7 +206,10 @@ class BoardSourceTests(unittest.TestCase):
             first = read_footprint(first_manifest)
             second = read_footprint(second_manifest)
             components = (
-                m.Component("J", first.id.value, P(10, 10)),
+                m.Component(
+                    "J", first.id.value, P(10, 10),
+                    pin_overrides=(m.PinOverride("1.2", no_connect=True),),
+                ),
                 m.Component("J.1", second.id.value, P(20, 10)),
             )
             for ordered in (components, tuple(reversed(components))):
@@ -131,6 +226,20 @@ class BoardSourceTests(unittest.TestCase):
                         error.exception.diagnostic.code, "BOARD_AMBIGUOUS_PIN_REFERENCE"
                     )
                     self.assertEqual(error.exception.diagnostic.location, "J.1.2")
+            renamed = board(
+                footprints=(
+                    m.FootprintDefinition(first.id, first),
+                    m.FootprintDefinition(second.id, second),
+                ),
+                placement=m.BoardPlacement((components[0], replace(components[1], refdes="K"))),
+            )
+            manifest = source.write_source(renamed, root / "board.toml")
+            loaded = source.load(manifest).value
+            self.assertEqual(pin_selector_map(loaded)["J.1.2"], ("J", "1.2"))
+            self.assertEqual(
+                loaded.placement.components[0].pin_overrides,
+                (m.PinOverride("1.2", no_connect=True),),
+            )
 
     def test_blank_has_only_numeric_contract_and_source_labels(self):
         value = source.blank()

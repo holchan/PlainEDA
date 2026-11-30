@@ -42,7 +42,13 @@ def test_touchstone_ordinals_labels_and_directional_order(capsys, tmp_path, labe
     assert "2 stored frequencies, 1E+9 to 2E+9 Hz" in output
     assert "Common reference: 50 ohm" in output
     assert [line.strip() for line in output.splitlines() if "[1]" in line] == [
-        f"{name} [1] (dimensionless)" for name in ("S11", "S21", "S12", "S22")
+        f"{name} [1] (dimensionless; outgoing port {outgoing}, incident port {incident})"
+        for name, outgoing, incident in (
+            ("S11", 1, 1),
+            ("S21", 2, 1),
+            ("S12", 1, 2),
+            ("S22", 2, 2),
+        )
     ]
     ports = [line.strip() for line in output.splitlines() if line.startswith("  Port")]
     assert ports == (

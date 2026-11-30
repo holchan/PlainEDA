@@ -84,6 +84,14 @@ def data(value: Image) -> Table:
     )
 
 
+def state(value: Image, *, published: bool = False) -> Table:
+    """Compare published image content independently of its package locator."""
+    document = data(value)
+    if published:
+        document = document.with_field("asset", table(document.require("asset")).without("ref"))
+    return document
+
+
 def from_data(value: Table, provider: AssetProvider | None = None) -> Image:
     if {key for key, _ in value.entries} - {"id"} != {"at", "bounds", "asset"}:
         raise PlainEDAError("UNKNOWN_AUTHORED_FIELD", "Image requires at, bounds and asset.")

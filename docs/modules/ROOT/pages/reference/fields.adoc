@@ -26,40 +26,32 @@ VALUE
 VALUE
 |Versioned canonical format identity. xref:footprint/package-layout.adoc[Contract]
 |`artifact.requires`
-|profile-reference +
+|profile-requirements table +
 VALUE
-|Required runtime contract, separate from implementation status. xref:footprint/package-layout.adoc[Contract]
-|`artwork.role`
-|enum +
-ARTWORK \| SHAPE \| FLASH
-|Role of this document; master artwork has one explicit owner. xref:footprint/padstack-recipes.adoc[Contract]
-|`artwork.master_name`
-|string +
-required for masters
-|Local native master name; identity remains the document ID. xref:footprint/padstack-recipes.adoc[Contract]
+|Required Allegro runtime profile. Native availability and supported operations depend on the selected profile. xref:footprint/package-layout.adoc[Contract]
 |===
 
-== design.toml
+== footprint.sources/design.toml
 
 [cols="2,2,4",options="header"]
 |===
 |Field |Type / state |Meaning
-|`design.unit`
+|`design.units`
 |enum +
 VALUE
-|Native design unit before coordinate construction. xref:footprint/units.adoc[Contract]
+|Canonical Design units before coordinate construction. The reader accepts legacy unit only when units is absent; write units once. Native availability depends on the selected profile. xref:footprint/units.adoc[Contract]
 |`design.accuracy`
 |integer +
 VALUE
 |Decimal accuracy under the selected runtime profile. xref:footprint/units.adoc[Contract]
 |`design.extents`
-|ordered-box +
+|box table +
 VALUE
 |Valid coordinate region, set before geometry. xref:footprint/units.adoc[Contract]
 |`design.design_type`
 |enum +
 VALUE
-|Package Symbol context for the first Footprint backend. xref:footprint/units.adoc[Contract]
+|Source Design type from the Design schema. Native availability depends on the selected runtime profile. xref:footprint/units.adoc[Contract]
 |===
 
 == technology.toml
@@ -1395,6 +1387,21 @@ field-specific
 |native-color-state +
 field-specific
 |Default normalization is explicit, not guessed. xref:footprint/step-lifecycle.adoc[Contract]
+|===
+
+== footprint.sources/artwork.toml documents row
+
+[cols="2,2,4",options="header"]
+|===
+|Field |Type / state |Meaning
+|`artwork.role`
+|enum +
+ARTWORK \| SHAPE \| FLASH
+|Role on a documents array row in the plaineda/footprint-artwork/1 resource. A named SHAPE or FLASH master is selected by role and name. xref:footprint/padstack-recipes.adoc[Contract]
+|`artwork.name`
+|string +
+required for masters
+|Local master name on a documents array row in the plaineda/footprint-artwork/1 resource. Together with role, name selects the named SHAPE or FLASH master. xref:footprint/padstack-recipes.adoc[Contract]
 |===
 
 == declared materials source

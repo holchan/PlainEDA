@@ -1,9 +1,9 @@
 """Read the explicitly bounded passive RC subset without invoking a solver."""
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException
 from pathlib import Path
-from typing import NoReturn, cast
+from typing import NoReturn
 
 from plaineda.analysis.model import (
     Capacitor,
@@ -12,6 +12,7 @@ from plaineda.analysis.model import (
     Resistor,
     VoltageVector,
 )
+from plaineda.analysis.quantities import scale_bounded_decimal
 from plaineda.core.diagnostics import PlainEDAError
 
 _NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
@@ -66,49 +67,6 @@ def _fail(
     raise PlainEDAError(code, message, _location(path, line), remedy)
 
 
-def _decimal(token: str, path: Path, line: int, *, positive: bool = False) -> Decimal:
-    try:
-        value = Decimal(token)
-    except InvalidOperation as exc:
-        raise PlainEDAError(
-            "CIRCUIT_VALUE_INVALID",
-            "A circuit value must be a finite decimal literal.",
-            _location(path, line),
-            "Use a finite decimal or scientific literal with a supported SPICE suffix.",
-        ) from exc
-    _check_decimal(value, path, line)
-    if positive and value <= 0:
-        _fail(
-            "CIRCUIT_VALUE_NOT_POSITIVE",
-            "Passive resistor and capacitor values must be positive.",
-            path,
-            line,
-            "Give the device a positive literal value.",
-        )
-    return value
-
-
-def _check_decimal(value: Decimal, path: Path, line: int) -> None:
-    if not value.is_finite():
-        _fail("NONFINITE_CIRCUIT_VALUE", "Circuit values must be finite.", path, line)
-    if len(value.as_tuple().digits) > 128 or abs(value.adjusted()) > 100:
-        _fail(
-            "CIRCUIT_VALUE_OUT_OF_RANGE",
-            "Circuit values must use a bounded decimal literal.",
-            path,
-            line,
-        )
-
-
-def _scale(value: Decimal, coefficient: int, exponent: int, path: Path, line: int) -> Decimal:
-    sign, digits, source_exponent = value.as_tuple()
-    magnitude = int("".join(str(digit) for digit in digits) or "0") * coefficient
-    scaled_digits = tuple(int(digit) for digit in str(magnitude))
-    result = Decimal((sign, scaled_digits, cast(int, source_exponent) + exponent))
-    _check_decimal(result, path, line)
-    return result
-
-
 def _spice_value(token: str, path: Path, line: int, *, positive: bool = False) -> CircuitScalar:
     match = _ELEMENT_VALUE.fullmatch(token)
     if match is None:
@@ -128,7 +86,15 @@ def _spice_value(token: str, path: Path, line: int, *, positive: bool = False) -
             path,
             line,
         )
-    value = _scale(_decimal(match.group("number"), path, line), scale[0], scale[1], path, line)
+    try:
+        value = scale_bounded_decimal(Decimal(match.group("number")), scale[1], scale[0])
+    except (PlainEDAError, DecimalException):
+        _fail(
+            "CIRCUIT_VALUE_OUT_OF_RANGE",
+            "Circuit values must use a bounded decimal literal.",
+            path,
+            line,
+        )
     if positive and value <= 0:
         _fail(
             "CIRCUIT_VALUE_NOT_POSITIVE",

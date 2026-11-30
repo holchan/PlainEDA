@@ -42,10 +42,8 @@ def load_project(path: Path, graph: SourceGraph | None = None) -> Project:
             str(selected),
         )
     try:
-        with graph.scope() as scope:
-            parsed = tomllib.loads(graph.read_bytes(path).decode("utf-8"))
-        snapshot = graph.snapshot(scope)
-    except (OSError, tomllib.TOMLDecodeError, ValueError) as exc:
+        selected, parsed, snapshot = _read_project_document(path, graph)
+    except (OSError, tomllib.TOMLDecodeError, UnicodeError, ValueError) as exc:
         raise PlainEDAError(
             "PROJECT_READ_FAILED", f"Cannot read Project TOML: {exc}", str(selected)
         ) from exc
@@ -55,15 +53,37 @@ def load_project(path: Path, graph: SourceGraph | None = None) -> Project:
 
 def project_at_root(path: Path, graph: SourceGraph) -> Project | None:
     """Recognize a Project family declaration in the selected manifest's guarded TOML."""
-    payload = graph.read_bytes(path)
     try:
-        parsed = tomllib.loads(payload.decode("utf-8"))
+        selected, parsed, snapshot = _read_project_document(path, graph)
+    except PlainEDAError:
+        raise
     except ValueError as exc:
         raise PlainEDAError("INVALID_TOML", str(exc), str(path)) from exc
     schema = parsed.get("schema")
     if isinstance(schema, str) and schema.startswith("plaineda/project/"):
-        return _project(path, parsed)
+        return replace(_project(selected, parsed), snapshot=snapshot)
     return None
+
+
+def preference_snapshot(
+    project: Project | None, *, unit: str | None, accuracy: int | None
+) -> Snapshot | None:
+    """Return the selected Project guard when any grid dimension consults it."""
+    if project is None or (unit is not None and accuracy is not None):
+        return None
+    return project.snapshot
+
+
+def _read_project_document(
+    path: Path,
+    graph: SourceGraph,
+) -> tuple[Path, dict[str, object], Snapshot]:
+    selected = graph.physical(path)
+    with graph.scope() as scope:
+        payload = graph.read_bytes(path)
+        parsed = tomllib.loads(payload.decode("utf-8"))
+    snapshot = graph.snapshot(scope)
+    return selected, parsed, snapshot
 
 
 def _project(selected: Path, parsed: dict[str, object]) -> Project:

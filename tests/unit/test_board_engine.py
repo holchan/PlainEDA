@@ -4,11 +4,13 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 from plaineda.board import engine, source
 from plaineda.board import model as m
 from plaineda.board.capabilities import Feature, Gate, Profile, Status
 from plaineda.board.ports import BoardObservation, UnknownPersistent
+from plaineda.core.constraints import ConstraintRuleValue, CSetLayerGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, sequence, table
 from plaineda.core.document import load as load_document
@@ -88,6 +90,29 @@ class BoardEngineTests(unittest.TestCase):
         native = root / "input.brd"
         native.write_bytes(b"board-native-input")
         return native, port
+
+    @staticmethod
+    def generic_csets_board() -> m.Board:
+        example = (
+            Path(__file__).parents[2]
+            / "docs"
+            / "examples"
+            / "board"
+            / "generic-csets"
+            / "board.toml"
+        )
+        loaded = source.load(example).value
+        board = source.from_data(source.data(loaded))
+        csets = tuple(
+            replace(
+                cset,
+                rules=(*cset.rules, ConstraintRuleValue("width_max", Decimal("0"))),
+            )
+            if cset.family == "physical" and cset.name == "POWER"
+            else cset
+            for cset in board.constraints.csets
+        )
+        return replace(board, constraints=replace(board.constraints, csets=csets))
 
     def test_build_requires_independent_reopen(self):
         with temporary_directory() as root:
@@ -199,6 +224,162 @@ class BoardEngineTests(unittest.TestCase):
             again = engine.extract(root / "first.brd", root / "second", root / "state", port)
             engine.build(again, root / "second.brd", root / "state", port)
             self.assertEqual(extracted.read_bytes(), again.read_bytes())
+
+    def test_extract_preserves_explicit_zero_cset_rule_and_ignores_definition_order(self):
+        with temporary_directory() as root:
+            board = self.generic_csets_board()
+            board = replace(
+                board,
+                constraints=replace(
+                    board.constraints,
+                    csets=tuple(reversed(board.constraints.csets)),
+                ),
+            )
+            native = root / "input.brd"
+            native.write_bytes(b"original-board-bytes")
+            port = FakePort(board)
+
+            published = engine.extract(native, root / "extracted", root / "state", port)
+
+            restored = source.load(published).value
+            power = next(
+                cset
+                for cset in restored.constraints.csets
+                if cset.family == "physical" and cset.name == "POWER"
+            )
+            rules = {rule.name: rule.value for rule in power.rules}
+            self.assertEqual(rules["width_min"], Decimal("0.2"))
+            self.assertEqual(rules["width_max"], Decimal("0"))
+            self.assertEqual(native.read_bytes(), b"original-board-bytes")
+
+    def test_staged_source_write_refuses_when_it_drops_an_explicit_zero_cset_rule(self):
+        with temporary_directory() as root:
+            board = self.generic_csets_board()
+            native = root / "input.brd"
+            native.write_bytes(b"original-board-bytes")
+            destination = root / "existing-source"
+            destination.mkdir()
+            previous = destination / "previous.txt"
+            previous.write_bytes(b"previous source bytes")
+            destination_digest = content_digest(destination)
+            original_writer = engine.write_source
+            missing_width_max = replace(
+                board,
+                constraints=replace(
+                    board.constraints,
+                    csets=tuple(
+                        replace(
+                            cset,
+                            rules=tuple(rule for rule in cset.rules if rule.name != "width_max"),
+                        )
+                        if cset.family == "physical" and cset.name == "POWER"
+                        else cset
+                        for cset in board.constraints.csets
+                    ),
+                ),
+            )
+            self.assertEqual(engine.compare(board, missing_width_max), ())
+
+            def omit_power_width_max(candidate, path, **kwargs):
+                return original_writer(missing_width_max, path, **kwargs)
+
+            with (
+                patch.object(engine, "write_source", side_effect=omit_power_width_max),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                engine.extract(
+                    native,
+                    destination,
+                    root / "state",
+                    FakePort(board),
+                    replace=True,
+                )
+
+            self.assertEqual(
+                caught.exception.diagnostic.code, "BOARD_CANONICAL_ROUNDTRIP_MISMATCH"
+            )
+            self.assertIn("physical.POWER.rules.width_max", caught.exception.diagnostic.location)
+            self.assertEqual(content_digest(destination), destination_digest)
+            self.assertEqual(native.read_bytes(), b"original-board-bytes")
+
+    def test_source_generations_reject_common_rule_rewritten_as_closed_layer_scope(self):
+        for generation in (1, 2):
+            with self.subTest(generation=generation), temporary_directory() as root:
+                board = _two_region_class_board()
+                self.assertEqual(
+                    board.technology.effective_stackups[0].layers, ("TOP", "BOTTOM")
+                )
+                selected_cset = next(
+                    cset
+                    for cset in board.constraints.csets
+                    if cset.family == "physical" and cset.name == "REGION_PHYSICAL_A"
+                )
+                width_min = next(rule for rule in selected_cset.rules if rule.name == "width_min")
+                self.assertEqual(width_min.value, Decimal("0.2"))
+                native = root / "input.brd"
+                native.write_bytes(b"original-board-bytes")
+                destination = root / "existing-source"
+                destination.mkdir()
+                previous = destination / "previous.txt"
+                previous.write_bytes(b"previous source bytes")
+                destination_digest = content_digest(destination)
+                port = FakePort(board)
+                port.profile = BOARD_PROFILE
+                port.observed_profile = BOARD_PROFILE.name
+                original_writer = source.write_source
+                writer_calls = 0
+
+                def close_scope_after_write(
+                    candidate,
+                    path,
+                    _generation=generation,
+                    _width_min=width_min,
+                    _original_writer=original_writer,
+                    **kwargs,
+                ):
+                    nonlocal writer_calls
+                    writer_calls += 1
+                    if writer_calls == _generation:
+                        csets = tuple(
+                            replace(
+                                cset,
+                                rules=tuple(
+                                    rule for rule in cset.rules if rule.name != "width_min"
+                                ),
+                                layers=(CSetLayerGroup(("TOP", "BOTTOM"), (_width_min,)),),
+                            )
+                            if cset.family == "physical" and cset.name == "REGION_PHYSICAL_A"
+                            else cset
+                            for cset in candidate.constraints.csets
+                        )
+                        scoped_candidate = replace(
+                            candidate,
+                            constraints=replace(candidate.constraints, csets=csets),
+                        )
+                        self.assertEqual(engine.compare(candidate, scoped_candidate), ())
+                        candidate = scoped_candidate
+                    return _original_writer(candidate, path, **kwargs)
+
+                with (
+                    patch.object(source, "write_source", side_effect=close_scope_after_write),
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    engine.extract(
+                        native,
+                        destination,
+                        root / "state",
+                        port,
+                        mode="debug",
+                        replace=True,
+                    )
+
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "BOARD_SOURCE_GENERATION_MISMATCH"
+                )
+                self.assertIn("REGION_PHYSICAL_A", caught.exception.diagnostic.location)
+                self.assertEqual(writer_calls, generation)
+                self.assertEqual(content_digest(destination), destination_digest)
+                self.assertEqual(native.read_bytes(), b"original-board-bytes")
 
     def test_extract_does_not_report_success_after_unexpected_native_inspection_error(self):
         class BrokenInspectionPort(FakePort):

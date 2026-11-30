@@ -23,6 +23,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, sequence, table, text
 from plaineda.core.document import load as load_document
 from plaineda.core.library import Index, registration
+from plaineda.core.project import preference_snapshot
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.publication_group import PublicationGroup
 from plaineda.core.source_graph import SourceGraph, source
@@ -391,6 +392,9 @@ def extract(request: ExtractRequest, context: Context) -> Result:
     artifact_tier = resolve_artifact_tier(request.mode, request.artifact_tier)
     project_unit = context.project.units if context.project is not None else None
     project_accuracy = context.project.accuracy if context.project is not None else None
+    project_snapshot = preference_snapshot(
+        context.project, unit=request.unit, accuracy=request.accuracy
+    )
     conversion_requested = (
         request.unit is not None
         or request.accuracy is not None
@@ -449,6 +453,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         accuracy=request.accuracy,
         project_unit=project_unit,
         project_accuracy=project_accuracy,
+        project_snapshot=project_snapshot,
         report_output=report_output,
         mode=request.mode,
         artifact_tier=artifact_tier,

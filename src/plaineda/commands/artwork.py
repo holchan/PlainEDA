@@ -233,7 +233,6 @@ def run(
     data = table(read_json(args.file.read_text(encoding="utf-8")))
     artwork: Artwork
     if action == "reconcile":
-        from plaineda.native.max.edit_session import read_session
         from plaineda.native.max.reconcile import reconcile
 
         artwork = reconcile(data)
@@ -243,6 +242,8 @@ def run(
     if action == "reconcile":
         validate_role(artwork, args.role, args.master_name)
         if args.session is not None:
+            from plaineda.native.max.edit_session import read_session
+
             session = read_session(args.session)
             if args.baseline and args.baseline != digest(artwork_data(session.baseline)):
                 raise PlainEDAError("SOURCE_CHANGED_DURING_EDIT", "Reload this older projection.")

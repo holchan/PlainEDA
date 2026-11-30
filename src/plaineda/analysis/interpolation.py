@@ -6,6 +6,20 @@ from fractions import Fraction
 from plaineda.analysis.quantities import decimal_from_rational
 
 
+def linear_rational(
+    coordinate: Decimal,
+    lower_coordinate: Decimal,
+    upper_coordinate: Decimal,
+    lower_value: Decimal,
+    upper_value: Decimal,
+) -> Fraction:
+    """Evaluate the exact rational coefficient for a linear query."""
+    weight = (Fraction(coordinate) - Fraction(lower_coordinate)) / (
+        Fraction(upper_coordinate) - Fraction(lower_coordinate)
+    )
+    return Fraction(lower_value) + weight * (Fraction(upper_value) - Fraction(lower_value))
+
+
 def linear(
     coordinate: Decimal,
     lower_coordinate: Decimal,
@@ -13,9 +27,7 @@ def linear(
     lower_value: Decimal,
     upper_value: Decimal,
 ) -> tuple[Decimal, bool]:
-    """Evaluate the final rational coefficient, rounding only nonterminating results."""
-    weight = (Fraction(coordinate) - Fraction(lower_coordinate)) / (
-        Fraction(upper_coordinate) - Fraction(lower_coordinate)
+    """Render the linear coefficient, rounding only nonterminating results."""
+    return decimal_from_rational(
+        linear_rational(coordinate, lower_coordinate, upper_coordinate, lower_value, upper_value)
     )
-    coefficient = Fraction(lower_value) + weight * (Fraction(upper_value) - Fraction(lower_value))
-    return decimal_from_rational(coefficient)

@@ -30,7 +30,7 @@ from plaineda.footprint.artwork import (
 from plaineda.footprint.contacts import Drill, PadstackRef
 from plaineda.footprint.package import blank, read
 from plaineda.footprint.sources import Sources
-from plaineda.native.allegro import foreign_attachments, layer_state, metadata
+from plaineda.native.allegro import foreign_attachments, layer_state
 from plaineda.native.allegro.observation import Fields, Observation
 from plaineda.native.allegro.source_reader import Decoded
 from plaineda.native.max.edit_session import open_session, save, write_session
@@ -75,28 +75,50 @@ class ArtworkLayerKeyTests(unittest.TestCase):
         self.assertEqual(tree(first.root), tree(second.root))
         shutil.copytree(second.root, self.root / "relocated")
         self.assertEqual(first.semantic_digest, read(self.root / "relocated").semantic_digest)
-        catalog = metadata.Catalog.from_footprint(first)
-        record = table(sequence(catalog.document().require("artworks"))[0])
-        self.assertEqual(record.require("layer"), self.layer)
-        self.assertIsNone(record.get("id"))
-        self.assertEqual(metadata.Catalog.read(catalog.document()), catalog)
 
-    def test_native_catalog_normalizes_legacy_mixed_document_keys(self):
-        first = self.source.write(self.root / "first", self.root / "state")
+    def test_legacy_mixed_layer_source_exports_one_document_per_observed_layer(self):
         other_layer = "PACKAGE GEOMETRY/ASSEMBLY_TOP"
         mixed = replace(
             self.art,
             entities=(self.entity, replace(self.entity, id=EntityId("other"), layer=other_layer)),
         )
-        legacy = replace(first, artworks=((self.root / "legacy.toml", mixed),))
-        rows = tuple(
-            table(row)
-            for row in sequence(
-                metadata.Catalog.from_footprint(legacy).document().require("artworks")
-            )
+        legacy = self.root / "legacy.toml"
+        artwork_io.write(legacy, mixed, preserve_id=True)
+        first = Sources.empty(EntityId("test:mixed"), "Mixed layers", self.units).write(
+            self.root / "package", self.root / "state"
         )
-        self.assertEqual({row.require("layer") for row in rows}, {self.layer, other_layer})
-        self.assertTrue(all(row.get("id") is None for row in rows))
+        domains = table(first.manifest.require("domains")).with_field(
+            "artwork",
+            table(
+                freeze(
+                    {
+                        "inline": {
+                            "schema": "plaineda/footprint-artwork/1",
+                            "documents": [{"file": "../legacy.toml", "id": mixed.id}],
+                        }
+                    }
+                )
+            ),
+        )
+        first.manifest_path.write_text(
+            dumps(first.manifest.with_field("domains", domains)), encoding="utf-8"
+        )
+        loaded = read(first.root)
+        expected = {art.layer: artwork_io.source_data(art) for art in artwork_io.by_layer((mixed,))}
+        exported = Sources.resolved(loaded).write(self.root / "export", self.root / "state")
+        shutil.copytree(exported.root, self.root / "relocated")
+        shutil.rmtree(first.root)
+        shutil.rmtree(exported.root)
+        legacy.unlink()
+        relocated = read(self.root / "relocated")
+        self.assertEqual(len(relocated.artworks), 2)
+        self.assertEqual(
+            {art.layer: artwork_io.source_data(art) for _, art in relocated.artworks},
+            expected,
+        )
+        rows = sequence(relocated.section("artwork").require("documents"))
+        self.assertEqual({table(row).require("layer") for row in rows}, {self.layer, other_layer})
+        self.assertTrue(all(table(row).get("id") is None for row in rows))
 
     def test_legacy_assertions_are_checked_before_canonical_export(self):
         legacy = self.root / "legacy.toml"

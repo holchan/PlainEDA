@@ -52,11 +52,11 @@ Source paths in this paragraph are relative to `src/plaineda/`.
 |DrawingLayer.name |Natural |Artwork/Text.layer; display active/alternate layers, appearance keys and natural assignment targets. |Actual CLASS/SUBCLASS selection.
 |PhysicalLayer.id/index |Legacy input only |Compatibility ordering and target input. |Canonical source omits both; physical array order preserves the stackup sequence.
 |PhysicalLayer.name |Natural |ETCH/name geometry, display, grid and shape-override scopes; pad selectors; constraint value.layer. |Named native conductor/mask selection; unnamed dielectric/surface records do not invent a name. The ordered stackup keeps unnamed positions distinct.
-|Text.id |Referenced; legacy input otherwise |Property.target and constraint.target only when they select a text object. Canonical writers retain the key only for those assignments. |No per-occurrence key is needed for standalone presentation equality; multiplicity is compared as a multiset. Preserve a key when it carries an independent owner relationship.
+|Text.id |Legacy input only |Legacy property and constraint targets migrate to complete factual text selectors. Canonical rows omit occurrence IDs. |Text relationships select observed content and presentation facts, not a historical ID; native presentation equality preserves multiplicity as a multiset. Native assignment support remains gated as described below.
 |Text.index |Legacy input only |Compatibility decoding; canonical source array order is retained. |No independent native text ordering fact has been established. Standalone presentation comparison ignores native enumeration order.
-|TextBlock.id |Referenced |Text.text_block. |Source reference, distinct from numeric pin-text selection.
-|TextBlock.index |Order |Pin.text.text_block uses the native numeric block number. |Independent native index; key rename leaves it untouched.
-|TextBlock.name |Natural |Native userDefined text-block label. |Independent native label; not id or index.
+|TextBlock.id/index |Legacy input only |Compatibility decoding migrates block IDs and zero-based indices to native numbers. |Canonical source omits both; the reader derives an internal key from the observed number.
+|TextBlock.number |Natural numeric |Text.text_block and Pin presentation.text_block select the one-based native number. |Independent shared definition numbered 1 through 128; canonical writing preserves numeric references.
+|TextBlock.name |Natural |Native userDefined text-block label. |Independent native label; not an alias for the number.
 |Material.name |Natural |Stackup.material/fill_material; material baseline removals select baseline names. |Case-insensitive library key and native material name.
 |Material model.kind |Natural |One model per material/model kind. |Closed model-type key; no free rename.
 |Property definition.name |Natural |Property assignment.property. |Case-insensitive dictionary key; arbitrary user property text is not a reference.
@@ -150,7 +150,7 @@ Board TOP/BOTTOM conductors and PRIMARY membership are model defaults. Semantic 
 
 Ordinary Artwork documents use their declared CLASS/SUBCLASS layer as the natural key. The native source comparator matches entity collections by semantic fields and multiplicity, without depending on per-entity adapter IDs or collection order. A void remains grouped with the shape that owns it, so assigning the same void geometry to another shape is a mismatch.
 
-Geometry must match exactly except for normalization routes with separate native evidence, such as the bounded circle-radius binary64 roundoff. The native gate independently reopens an unowned filled shape with two voids, verifies their parent links from the shape's native void list and rebuilds the extracted source in generation two without per-entity markers or catalog IDs. External property/constraint owners and exact-geometry recovery still require separate identity evidence.
+Geometry must match exactly except for normalization routes with separate native evidence, such as the bounded circle-radius binary64 roundoff. The native gate independently reopens an unowned filled shape with two voids, verifies their parent links from the shape's native void list and rebuilds the extracted source in generation two without per-entity markers. External property/constraint owners and exact-geometry recovery still require their own observed semantic evidence.
 
 Exact occurrence multisets use a direct comparison. When native normalization requires matching alternative candidates, the comparison bounds both candidate checks and graph traversal; exceeding either limit reports `NATIVE_MATCH_COMPLEXITY` instead of assuming a correspondence. This limit applies to one artwork comparison, including its owned voids.
 
@@ -203,7 +203,7 @@ Named SHAPE/FLASH masters keep their independent key and native name. Entity.id,
 
 Legacy document IDs and expected-ID assertions remain readable. Canonical export groups ordinary geometry by layer; moving a file changes only its locator.
 Max uses the exact source and owner for selection and a transient scene token for coexistence. Its source digest and complete input snapshot still guard Save.
-The native catalog binds ordinary entity membership to the layer and reads changed geometry from the native artifact.
+The native reader groups ordinary artwork by its observed CLASS/SUBCLASS layer. It resolves pad masters by native role and name and reads geometry and values from an independent observation. Hidden unused dictionary names can be absent from native enumeration; source-authored names permit build verification, but cannot establish complete extraction discovery.
 
 The Symbol Pin identity remains an authored key where schematic overrides require it. A Footprint Pin is different: numbered Pins use their native number, while unnamed Pins are compared as factual multisets and a relation to one is allowed only when its facts select exactly one owner.
 
@@ -211,14 +211,14 @@ Symbol `Pin.id` remains a view-local selector for instance and terminal occurren
 
 Footprint Pin/Via legacy `id` and `index` fields are accepted only as migration input. Canonical source omits them. Numbered Pin references use the native number. Mechanical Pin and Via owner references use complete observed facts and are rejected when more than one occurrence matches. Native matching compares complete semantic facts and multiplicity; transient handles are local to one build or observation. This migration does not claim support for the separately refused electrical assignment route or complete DRA extraction while the hidden property dictionary remains unobservable.
 
-Artwork entity identity is not a document key. The semantic comparator pairs entity multisets without IDs or sequence order, preserves exact multiplicity and assigns each void to its matched shape owner. Source refactor updates `Void.parent`, property targets and constraint targets when a referenced entity key changes. New Allegro builds omit private IDs and catalog rows for ordinary unowned layer-scoped occurrences; an independent reopen and source-only generation-two gate moves a circle by its natural layer and confirms the extracted presentation. A filled shape and its two voids also reopen, recover both parent links through native containment and rebuild from extracted sources in generation two without markers or catalog IDs. IDs remain when an external owner relation selects either endpoint, for legacy document scope or exact/ambiguous geometry recovery. Keep `Entity.id` for relationships that select an object, including geometrically identical objects; do not replace it with geometry or a native DBID. Native split/merge interventions and native entity property/constraint edits remain outside these gates.
+Artwork entity identity is not a document key. The semantic comparator pairs entity multisets without IDs or sequence order, preserves exact multiplicity and assigns each void to its matched shape owner. Legacy input references must resolve before canonical writing; canonical voids are nested under their owner and properties travel with the occurrence. Allegro builds omit private identity properties and hidden state attachments. An independent reopen and source-only generation-two gate moves a circle by its natural layer and confirms the extracted presentation. A filled shape and its two voids also reopen, recover both parent links through native containment and rebuild from extracted sources in generation two. Legacy IDs and temporary observation handles do not supply missing native semantics. Ambiguous single-arc `LINE` paths remain refused; the same quarter arc is representable as `ARC`. Native split/merge interventions and native entity property/constraint edits remain outside these gates.
 
 The remaining identity investigation covers Footprint relation identity and structural paths:
 
 [cols="2,5,5",options="header"]
 |===
 |Ticket |Question and required consumers |Acceptance evidence
-|Footprint electrical relation identity |Does relation.id preserve any native fact beyond its named net, typed members and structural paths? Audit pin membership, merged paths, property/constraint targets, source edits and native catalog consumers separately from Pin.id. |Prove independent native membership and path acquisition, causal split/merge and net edits, relocation and source-isolated generations. Keep unresolved assignment semantics refused; do not replace the key with an invented UUID.
+|Footprint electrical relation identity |Does relation.id preserve any native fact beyond its named net, typed members and structural paths? Audit pin membership, merged paths, property/constraint targets, source edits and native readers separately from Pin.id. |Prove independent native membership and path acquisition, causal split/merge and net edits, relocation and source-isolated generations. Keep unresolved assignment semantics refused; do not replace the key with an invented UUID.
 |===
 
 Generic composition selectors and transient editor transport are not evidence that a persistent authored ID is necessary.

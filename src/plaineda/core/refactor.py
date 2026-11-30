@@ -312,33 +312,22 @@ class Index:
 
     def library_references(self, resolver: Resolver) -> None:
         """Bind actual Ref locators to their selected explicit index entries."""
-        for document, field, owner in self._locators:
+        for document, field, _owner in self._locators:
             locator = text(document.require(field))
             if not logical_reference(locator):
                 continue
             reference = Reference.parse(locator)
-            identity = reference.domain + ":" + reference.path.value
-            target = self.graph.locator(locator, owner)
-            for provider in resolver.providers:
-                if reference.provider and reference.provider != provider.name:
+            binding = resolver.binding(reference, self.graph)
+            consumed = self.graph.document(binding.index)
+            for row in rows(consumed, "artifacts"):
+                if row.get("id") != binding.identity:
                     continue
-                path = self.graph.physical(provider.root / "plaineda-library.toml")
-                consumed = dict(self.graph.documents()).get(path)
-                if consumed is None:
-                    continue
-                for row in rows(consumed, "artifacts"):
-                    if row.get("id") != identity:
-                        continue
-                    selected = Path(text(row.require("path")))
-                    selected = selected if selected.is_absolute() else path.parent / selected
-                    if self.graph.physical(selected).resolve() != target:
-                        continue
-                    key = self.key(row, "id", "library-artifact", str(self.graph.location(path)))
-                    use = Use(
-                        key, self.location(document, field), locator, provider=reference.provider
-                    )
-                    if use not in self.uses:
-                        self.uses.append(use)
+                key = self.key(
+                    row, "id", "library-artifact", str(self.graph.location(binding.index))
+                )
+                use = Use(key, self.location(document, field), locator, provider=reference.provider)
+                if use not in self.uses:
+                    self.uses.append(use)
 
     def plan(
         self, selected: set[int], kind: str, old: str, new: str, scope: str, roots: tuple[Path, ...]

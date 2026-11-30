@@ -50,29 +50,29 @@ See xref:footprint/package-layout.adoc[the semantic contract].
 
 == artifact.requires
 
-Required runtime contract, separate from implementation status.
+Required Allegro runtime profile. Native availability and supported operations depend on the selected profile.
 
-Owner: `footprint.toml`. Type: `profile-reference`. State: `VALUE`.
+Owner: `footprint.toml`. Type: `profile-requirements table`. State: `VALUE`.
 
 [source,toml]
 ----
-requires = "25.1-2025-s010"
+requires = { allegro_profile = "25.1-2025-s010" }
 ----
 
 See xref:footprint/package-layout.adoc[the semantic contract].
 
-== design.unit
+== design.units
 
-Native design unit before coordinate construction.
+Canonical Design units before coordinate construction. The reader accepts legacy unit only when units is absent; write units once. Native availability depends on the selected profile.
 
-Owner: `design.toml`. Type: `enum`. State: `VALUE`.
+Owner: `footprint.sources/design.toml`. Type: `enum`. State: `VALUE`.
 
 [source,toml]
 ----
-unit = "mm"
-# unit = "mil"
-# unit = "in"
-# unit = "um"
+units = "mm"
+# units = "mil"
+# units = "in"
+# units = "um"
 ----
 
 See xref:footprint/units.adoc[the semantic contract].
@@ -81,7 +81,7 @@ See xref:footprint/units.adoc[the semantic contract].
 
 Decimal accuracy under the selected runtime profile.
 
-Owner: `design.toml`. Type: `integer`. State: `VALUE`.
+Owner: `footprint.sources/design.toml`. Type: `integer`. State: `VALUE`.
 
 [source,toml]
 ----
@@ -94,24 +94,28 @@ See xref:footprint/units.adoc[the semantic contract].
 
 Valid coordinate region, set before geometry.
 
-Owner: `design.toml`. Type: `ordered-box`. State: `VALUE`.
+Owner: `footprint.sources/design.toml`. Type: `box table`. State: `VALUE`.
 
 [source,toml]
 ----
-extents = [-10, -10, 10, 10]
+extents = { min_x = -10, min_y = -9, max_x = 10, max_y = 12 }
 ----
 
 See xref:footprint/units.adoc[the semantic contract].
 
 == design.design_type
 
-Package Symbol context for the first Footprint backend.
+Source Design type from the Design schema. Native availability depends on the selected runtime profile.
 
-Owner: `design.toml`. Type: `enum`. State: `VALUE`.
+Owner: `footprint.sources/design.toml`. Type: `enum`. State: `VALUE`.
 
 [source,toml]
 ----
 design_type = "PACKAGE"
+# design_type = "SHAPE"
+# design_type = "FLASH"
+# design_type = "MECHANICAL"
+# design_type = "FORMAT"
 ----
 
 See xref:footprint/units.adoc[the semantic contract].
@@ -4354,9 +4358,9 @@ See xref:footprint/parameter-families.adoc[the semantic contract].
 
 == artwork.role
 
-Role of this document; master artwork has one explicit owner.
+Role on a documents array row in the plaineda/footprint-artwork/1 resource. A named SHAPE or FLASH master is selected by role and name.
 
-Owner: `footprint.toml`. Type: `enum`. State: `ARTWORK | SHAPE | FLASH`.
+Owner: `footprint.sources/artwork.toml documents row`. Type: `enum`. State: `ARTWORK | SHAPE | FLASH`.
 
 [source,toml]
 ----
@@ -4367,15 +4371,15 @@ role = "SHAPE"
 
 See xref:footprint/padstack-recipes.adoc[the semantic contract].
 
-== artwork.master_name
+== artwork.name
 
-Local native master name; identity remains the document ID.
+Local master name on a documents array row in the plaineda/footprint-artwork/1 resource. Together with role, name selects the named SHAPE or FLASH master.
 
-Owner: `footprint.toml`. Type: `string`. State: `required for masters`.
+Owner: `footprint.sources/artwork.toml documents row`. Type: `string`. State: `required for masters`.
 
 [source,toml]
 ----
-master_name = "PAD_OUTLINE"
+name = "PAD_OUTLINE"
 ----
 
 See xref:footprint/padstack-recipes.adoc[the semantic contract].

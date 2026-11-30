@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, sequence, table
+from plaineda.core.geometry import minimum_rotation_index
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import (
     Arc,
@@ -94,6 +95,40 @@ class NativeCurveTests(unittest.TestCase):
         return Observation(
             "root", ("SYMBOL", "PACKAGE"), (), (), (), (("exact_curves", canonical_json(data)),)
         )
+
+    def test_minimum_rotation_index_handles_equal_prefixes_and_periodic_keys(self):
+        cases = (
+            (("z", "z", "a", "z", "z", "a"), 2),
+            (("b", "a", "b", "a"), 1),
+            (("x", "x", "x"), 0),
+        )
+        for keys, expected in cases:
+            with self.subTest(keys=keys):
+                self.assertEqual(minimum_rotation_index(keys), expected)
+
+    def test_area_rotation_preserves_distinct_cubic_controls(self):
+        a, b, c, d = Point(D(0), D(0)), Point(D(4), D(0)), Point(D(5), D(4)), Point(D(0), D(5))
+        path = Path(
+            (
+                Cubic(a, Point(D(1), D(2)), Point(D(3), D(3)), b),
+                Line(b, c),
+                Line(c, d),
+                Line(d, a),
+            ),
+            True,
+        )
+        rotated = Path(path.segments[2:] + path.segments[:2], True)
+        backward = Path(
+            tuple(
+                Cubic(segment.end, segment.control2, segment.control1, segment.start)
+                if isinstance(segment, Cubic)
+                else Line(segment.end, segment.start)
+                for segment in reversed(path.segments)
+            ),
+            True,
+        )
+        self.assertEqual(area_geometry_data(path), area_geometry_data(rotated))
+        self.assertEqual(area_geometry_data(path), area_geometry_data(backward))
 
     def test_exact_source_survives_only_its_live_certified_proxy(self):
         data = curves.read(self.observation(self.data), self.units)

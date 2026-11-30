@@ -1,9 +1,8 @@
 """Resolve placed heat sources and explain their Board-space projection."""
 
-from decimal import Decimal, DecimalException, localcontext
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
-from typing import cast
 
 from plaineda.analysis.model import PowerBlock, PowerMap, ThermalPowerMapStudy
 from plaineda.analysis.quantities import decimal_from_rational
@@ -17,6 +16,7 @@ from plaineda.core.document import Table, Value, canonical_json, freeze, sequenc
 from plaineda.core.geometry import Point
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import Ref, SourceGraph
+from plaineda.core.values import decimal_from_fraction, number
 
 _THERMAL_ROOT_FIELDS = frozenset({"schema", "kind", "board", "power_map"})
 _THERMAL_BINDING_FIELDS = frozenset({"component", "ref"})
@@ -55,61 +55,27 @@ def _power_number(value: Value, path: Path, field: str) -> Decimal:
     return number
 
 
-def _power_product(value: Decimal, scale: Decimal, path: Path, field: str) -> Decimal:
+def _power_decimal(
+    value: Fraction, path: Path, field: str, quantity: str = "value"
+) -> Decimal:
     try:
-        with localcontext() as context:
-            context.prec = max(
-                context.prec, len(value.as_tuple().digits) + len(scale.as_tuple().digits)
-            )
-            result = value * scale
-    except DecimalException:
+        return number(decimal_from_fraction(value))
+    except PlainEDAError:
         fail(
             "INVALID_NUMBER",
-            "The value is outside the supported finite range after conversion or arithmetic.",
+            f"The {quantity} is outside the supported finite range after conversion or arithmetic.",
             path,
             field,
             "Use finite values whose converted and derived quantities remain representable.",
         )
-    if not result.is_finite() or (value and scale and not result):
-        fail(
-            "INVALID_NUMBER",
-            "The value is outside the supported finite range after conversion or arithmetic.",
-            path,
-            field,
-            "Use finite values whose converted and derived quantities remain representable.",
-        )
-    return result
+
+
+def _power_product(value: Decimal, scale: Decimal, path: Path, field: str) -> Decimal:
+    return _power_decimal(Fraction(value) * Fraction(scale), path, field)
 
 
 def _power_sum(left: Decimal, right: Decimal, path: Path, field: str) -> Decimal:
-    if not left:
-        return right
-    if not right:
-        return left
-    left_exponent = cast(int, left.as_tuple().exponent)
-    right_exponent = cast(int, right.as_tuple().exponent)
-    precision = max(left.adjusted(), right.adjusted()) - min(left_exponent, right_exponent) + 1
-    try:
-        with localcontext() as context:
-            context.prec = max(context.prec, precision)
-            result = left + right
-    except DecimalException:
-        fail(
-            "INVALID_NUMBER",
-            "The sum is outside the supported finite range.",
-            path,
-            field,
-            "Use finite values whose sum remains exactly representable.",
-        )
-    if not result.is_finite():
-        fail(
-            "INVALID_NUMBER",
-            "The sum is outside the supported finite range.",
-            path,
-            field,
-            "Use finite values whose sum remains exactly representable.",
-        )
-    return result
+    return _power_decimal(Fraction(left) + Fraction(right), path, field)
 
 
 def _power_pair(value: Value, path: Path, field: str) -> tuple[Decimal, Decimal]:
@@ -123,6 +89,27 @@ def _power_pair(value: Value, path: Path, field: str) -> tuple[Decimal, Decimal]
             "Provide exactly two finite coordinates in the declared unit.",
         )
     return tuple(_power_number(item, path, field) for item in values)  # type: ignore[return-value]
+
+
+def _power_position(
+    board: board_model.Board,
+    component: board_model.Component,
+    point: Point,
+    path: Path,
+    field: str,
+) -> Point:
+    try:
+        return component_point_position_mm(board, component, point)
+    except PlainEDAError as error:
+        if error.diagnostic.code != "INVALID_NUMBER":
+            raise
+        fail(
+            "INVALID_NUMBER",
+            "A projected Board coordinate is outside the supported finite range.",
+            path,
+            field,
+            "Use block coordinates and placement whose Board coordinates remain representable.",
+        )
 
 
 def _power_map(
@@ -199,7 +186,7 @@ def _power_map(
     blocks: list[PowerBlock] = []
     bounds: list[tuple[Decimal, Decimal, Decimal, Decimal]] = []
     names: set[str] = set()
-    total_power = Decimal(0)
+    total_power = Fraction(0)
     for index, raw in enumerate(rows):
         row = table(raw, location(owner, f"blocks[{index}]"))
         prefix = f"blocks[{index}]"
@@ -254,7 +241,7 @@ def _power_map(
                 f"{prefix}.power",
                 "Use a nonnegative dissipated-power value.",
             )
-        total_power = _power_sum(total_power, power, owner, f"{prefix}.power")
+        total_power += Fraction(power)
         left, bottom = origin
         right = _power_sum(left, size[0], owner, f"{prefix}.origin")
         top = _power_sum(bottom, size[1], owner, f"{prefix}.origin")
@@ -304,7 +291,7 @@ def _power_map(
                 "Choose finite power and size values whose density remains representable.",
             )
         corners = tuple(
-            component_point_position_mm(board, component, Point(x, y))
+            _power_position(board, component, Point(x, y), owner, f"{prefix}.origin")
             for x, y in ((left, bottom), (right, bottom), (right, top), (left, top))
         )
         center_local = Point(
@@ -321,7 +308,7 @@ def _power_map(
                 f"{prefix}.origin",
             ),
         )
-        center = component_point_position_mm(board, component, center_local)
+        center = _power_position(board, component, center_local, owner, f"{prefix}.origin")
         blocks.append(PowerBlock(name, origin, size, power, area, density, center, corners))
     return PowerMap(
         target.resolve(),
@@ -331,7 +318,7 @@ def _power_map(
         frame,
         length_unit,
         power_unit,
-        total_power,
+        _power_decimal(total_power, owner, "blocks", "total power"),
         tuple(blocks),
     )
 

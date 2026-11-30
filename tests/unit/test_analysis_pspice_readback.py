@@ -68,6 +68,11 @@ class ACPrintResultTests(unittest.TestCase):
         return status, output if human else json.loads(output)
 
     def refused(self, raw: bytes, *, fragment: str = "", line: int | None = None) -> None:
+        with self.assertRaises(ReportError) as caught:
+            read(raw)
+        self.assertEqual(caught.exception.diagnostic.code, "RESULT_PRINT_INVALID")
+        if line is not None:
+            self.assertEqual(caught.exception.line, line)
         self.path.write_bytes(raw)
         status, data = self.invoke()
         self.assertEqual(status, 1, data)
@@ -79,6 +84,102 @@ class ACPrintResultTests(unittest.TestCase):
         self.assertIn(fragment, data["message"])
         self.assertTrue(data["remedy"])
         self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_frequency_rounding_intervals_preserve_exact_recorded_lookup(self) -> None:
+        for hostile in (False, True):
+            with self.subTest(hostile=hostile), localcontext() as context:
+                if hostile:
+                    context.prec = 2
+                    context.Emin = -2
+                    context.Emax = 2
+                    context.rounding = ROUND_UP
+                    context.traps[Inexact] = True
+                    context.traps[Rounded] = True
+                context.clear_flags()
+                for hz, token, accepted in (
+                    ("999.6", "1.000E+03", False),
+                    ("999.6", "9.996E+02", True),
+                    ("999.549", "9.996E+02", False),
+                    ("999.55", "9.996E+02", True),
+                    ("999.65", "9.996E+02", True),
+                    ("999.651", "9.996E+02", False),
+                    ("1000", "+1.000E+03", True),
+                    ("999.949", "1.000E+03", False),
+                    ("999.95", "1.000E+03", True),
+                    ("999.96", "1.000E+03", True),
+                    ("1000.5", "1.000E+03", True),
+                    ("1000.501", "1.000E+03", False),
+                ):
+                    with self.subTest(hz=hz, token=token):
+                        raw = self.single.replace(
+                            b".AC DEC 1 1k 1k", f".AC DEC 1 {hz} {hz}".encode()
+                        ).replace(b"1.000E+03", token.encode())
+                        data_line = raw[: raw.index(token.encode())].count(b"\n") + 1
+                        if not accepted:
+                            self.refused(raw, fragment="DEC grid", line=data_line)
+                            continue
+                        report = read(raw)
+                        sample = report.query("VP(OUT)", Decimal(token))
+                        expected_line = raw[: raw.index(b"-7.234E+01")].count(b"\n") + 1
+                        self.assertEqual(sample.value, "-7.234E+01")
+                        self.assertEqual(sample.unit, "deg")
+                        self.assertEqual(sample.at_hz, token)
+                        self.assertEqual(sample.data_line, expected_line)
+                        self.path.write_bytes(raw)
+                        status, data = self.invoke("VP(OUT)", "--at", f"{token} Hz")
+                        self.assertEqual(status, 0, data)
+                        self.assertEqual(data["value"], sample.value)
+                        self.assertEqual(data["at_hz"], token)
+                        self.assertEqual(data["origin"]["data_line"], expected_line)
+                        if hz == "999.96":
+                            self.assertEqual(report.tables[0].rows[0].frequency, Decimal(1000))
+                            with self.assertRaises(ReportError) as caught:
+                                report.query("VP(OUT)", Decimal(hz))
+                            self.assertEqual(
+                                caught.exception.diagnostic.code, "RESULT_FREQUENCY_UNAVAILABLE"
+                            )
+                            status, data = self.invoke("VP(OUT)", "--at", f"{hz} Hz")
+                            self.assertEqual(status, 1, data)
+                            self.assertEqual(data["error"], "RESULT_FREQUENCY_UNAVAILABLE")
+                        self.assertEqual(self.path.read_bytes(), raw)
+                self.assertEqual(len(read(self.sweep).tables[0].rows), 401)
+                self.path.write_bytes(self.sweep)
+                status, data = self.invoke()
+                self.assertEqual(status, 0, data)
+                self.assertEqual(data["sweep"]["samples"], 401)
+                self.assertFalse(any(context.flags.values()))
+
+    def test_frequency_endpoint_and_both_table_spellings_are_validated(self) -> None:
+        for hostile in (False, True):
+            with self.subTest(hostile=hostile), localcontext() as context:
+                if hostile:
+                    context.prec = 2
+                    context.rounding = ROUND_UP
+                    context.traps[Inexact] = True
+                    context.traps[Rounded] = True
+                context.clear_flags()
+                raw = self.single.replace(b".AC DEC 1 1k 1k", b".AC DEC 1 100 999.6")
+                for row in (CURRENT, VOLTAGE):
+                    raw = raw.replace(
+                        row.encode(), (row.replace("1.000E+03", "1.000E+02") + "\n" + row).encode()
+                    )
+                directive_line = raw[: raw.index(b".AC DEC")].count(b"\n") + 1
+                self.refused(raw, fragment="sweep endpoint", line=directive_line)
+                valid = raw.replace(b"100 999.6", b"100 1000")
+                self.assertEqual(len(read(valid).tables[0].rows), 2)
+                self.path.write_bytes(valid)
+                status, data = self.invoke("VP(OUT)", "--at", "1000 Hz")
+                self.assertEqual(status, 0, data)
+                self.assertEqual(data["value"], "-7.234E+01")
+                for row in (CURRENT, VOLTAGE):
+                    for token in ("0.100E+04", "0.010E+05"):
+                        with self.subTest(row=row, token=token):
+                            invalid = valid.replace(
+                                row.encode(), row.replace("1.000E+03", token).encode()
+                            )
+                            line = invalid[: invalid.index(token.encode())].count(b"\n") + 1
+                            self.refused(invalid, fragment="normalized", line=line)
+                self.assertFalse(any(context.flags.values()))
 
     def test_inventory_and_four_literal_measurements_have_exact_schema_and_locations(self) -> None:
         self.path.write_bytes(self.sweep)

@@ -450,6 +450,130 @@ name = "POWER"
         self.assertIn("removes repeated identical", diagnostic.message)
         self.assertIn("source is left unchanged", diagnostic.remedy)
 
+    def test_via_list_member_boundaries_survive_source_and_native_readback(self):
+        single_member = loads(
+            '''
+schema = "plaineda/constraints/1"
+[[csets]]
+name = "VIA_LIST"
+family = "physical"
+[csets.rules]
+vias = ["A:B"]
+'''
+        )
+        second_member_delimiter = loads(
+            '''
+schema = "plaineda/constraints/1"
+[[csets]]
+name = "VIA_LIST"
+family = "physical"
+[csets.rules]
+vias = ["A", "B:C"]
+'''
+        )
+
+        def read_rewrite(document):
+            source = Constraints.read(document)
+            rewritten = Constraints.read(loads(dumps(source.document())))
+            return source, rewritten
+
+        for source_document, expected, bad_index, member in (
+            (single_member, ("A:B",), 0, "A:B"),
+            (second_member_delimiter, ("A", "B:C"), 1, "B:C"),
+        ):
+            with self.subTest(expected=expected):
+                source, rewritten = read_rewrite(source_document)
+                self.assertEqual(source.csets[0].rules[0].value, expected)
+                self.assertEqual(rewritten.csets[0].rules[0].value, expected)
+                for operation in (
+                    lambda rewritten=rewritten: native_constraints.plan(rewritten),
+                    lambda rewritten=rewritten: native_constraints.cset_signature(
+                        rewritten,
+                        Units("mm", 4),
+                        layers=("TOP", "BOTTOM"),
+                        eligible_layers=("TOP", "BOTTOM"),
+                    ),
+                ):
+                    with self.assertRaises(PlainEDAError) as caught:
+                        operation()
+                    diagnostic = caught.exception.diagnostic
+                    self.assertEqual(diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+                    self.assertEqual(
+                        diagnostic.location, f"csets[0].rules.vias[{bad_index}]"
+                    )
+                    self.assertIn(member, diagnostic.message)
+                    self.assertIn("multiple padstack names", diagnostic.message)
+
+        ordered_source, ordered = read_rewrite(
+            loads(
+                '''
+schema = "plaineda/constraints/1"
+[[csets]]
+name = "VIA_LIST"
+family = "physical"
+[csets.rules]
+vias = ["A", "B"]
+'''
+            )
+        )
+        reversed_source, reversed_order = read_rewrite(
+            loads(
+                '''
+schema = "plaineda/constraints/1"
+[[csets]]
+name = "VIA_LIST"
+family = "physical"
+[csets.rules]
+vias = ["B", "A"]
+'''
+            )
+        )
+        self.assertEqual(ordered_source.csets[0].rules[0].value, ("A", "B"))
+        self.assertEqual(reversed_source.csets[0].rules[0].value, ("B", "A"))
+        self.assertIn("VIA:A:B:", "\n".join(native_constraints.plan(ordered)))
+        self.assertIn("VIA:B:A:", "\n".join(native_constraints.plan(reversed_order)))
+        ordered_signature = native_constraints.cset_signature(
+            ordered,
+            Units("mm", 4),
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        reversed_signature = native_constraints.cset_signature(
+            reversed_order,
+            Units("mm", 4),
+            layers=("TOP", "BOTTOM"),
+            eligible_layers=("TOP", "BOTTOM"),
+        )
+        self.assertNotEqual(ordered_signature, reversed_signature)
+
+        for native_value, expected in (
+            ("VIA:A:B:", ("A", "B")),
+            ("VIA:B:A:", ("B", "A")),
+        ):
+            migrated = native_constraints.migrate_footprint_generic_readback_to_cset_v1(
+                Constraints(
+                    definitions=(
+                        Definition(
+                            EntityId("constraint:via-readback"),
+                            "Physical",
+                            "VIA_LIST",
+                            (Value("vias", native_value, "TOP"),),
+                        ),
+                    ),
+                ),
+                Units("mm", 4),
+                layers=("TOP", "BOTTOM"),
+                eligible_layers=("TOP", "BOTTOM"),
+            )
+            self.assertEqual(migrated.csets[0].rules[0].value, expected)
+
+        empty = Constraints(
+            csets=(CSet("EMPTY_VIAS", "physical", (ConstraintRule("vias", ()),)),),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        empty_plan = "\n".join(native_constraints.plan(empty))
+        self.assertIn("CONSTRAINT_VIA_CLEAR_FAILED", empty_plan)
+
     def test_electrical_cset_lock_fails_before_runtime_or_publication(self):
         state = Constraints(
             csets=(CSet("TIMING", "electrical", locked=True),),
@@ -513,6 +637,40 @@ name = "POWER"
             self.assertFalse(destination.exists())
             self.assertFalse((build_state / "transactions").exists())
             self.assertEqual(source_file.read_bytes(), original_source)
+
+    def test_delimited_via_member_build_preserves_existing_outputs_before_runtime(self):
+        state = Constraints(
+            csets=(
+                CSet("VIA_LIST", "physical", (ConstraintRule("vias", ("A:B",)),)),
+            ),
+            source_schema=CONSTRAINTS_SCHEMA,
+        )
+        authored = replace(pad_master_sources(), padstacks=(), masters=(), constraints=state)
+        with temporary_directory() as directory:
+            footprint = authored.write(directory / "sources", directory / "source-state")
+            source_file = directory / "sources" / "footprint.sources" / "constraints.toml"
+            original_source = source_file.read_bytes()
+            destination = directory / "output.dra"
+            original_destination = b"previous DRA bytes"
+            destination.write_bytes(original_destination)
+            build_state = directory / "build-state"
+            runtime = Runtime(directory / "unused-cadence-root", "Allegro_Enterprise_PCB_Designe")
+            with (
+                patch("plaineda.native.allegro.build.Publication") as publication,
+                patch.object(Runtime, "run") as runtime_run,
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                native_build(footprint, destination, build_state, runtime)
+
+            diagnostic = caught.exception.diagnostic
+            self.assertEqual(diagnostic.code, "NATIVE_CAPABILITY_UNAVAILABLE")
+            self.assertEqual(diagnostic.location, "csets[0].rules.vias[0]")
+            self.assertIn("A:B", diagnostic.message)
+            publication.assert_not_called()
+            runtime_run.assert_not_called()
+            self.assertEqual(destination.read_bytes(), original_destination)
+            self.assertEqual(source_file.read_bytes(), original_source)
+            self.assertFalse(build_state.exists())
 
     def test_electrical_composite_value_is_refused_without_flattening(self):
         root = NativeObject("root", Fields((("ecsets", (Foreign("ecset"),)),)), None)

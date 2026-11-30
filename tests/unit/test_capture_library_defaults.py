@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.application import capture_bindings
 from plaineda.capture.defaults import effective
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
@@ -15,6 +16,8 @@ from plaineda.native.capture.symbols import read_defaults, write_defaults
 from plaineda.native.capture.xml import element, write_font
 from plaineda.symbol.engine import load_collection, semantic_state
 from plaineda.symbol.model import Font, Library, font_data
+
+BINDINGS = capture_bindings()
 
 
 class CaptureLibraryDefaultsTests(unittest.TestCase):
@@ -107,8 +110,14 @@ class CaptureLibraryDefaultsTests(unittest.TestCase):
             (), Table((("field_mappings", (Table((("index", 1), ("value", "Reference"))),)),))
         )
 
-        self.assertEqual(semantic_state(empty), semantic_state(explicit_factory_defaults))
-        self.assertNotEqual(semantic_state(empty), semantic_state(changed_mapping))
+        self.assertEqual(
+            semantic_state(empty, projection=BINDINGS.symbol_projection),
+            semantic_state(explicit_factory_defaults, projection=BINDINGS.symbol_projection),
+        )
+        self.assertNotEqual(
+            semantic_state(empty, projection=BINDINGS.symbol_projection),
+            semantic_state(changed_mapping, projection=BINDINGS.symbol_projection),
+        )
 
 
 if __name__ == "__main__":

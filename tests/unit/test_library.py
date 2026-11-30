@@ -12,8 +12,9 @@ from unittest.mock import patch
 from plaineda.cli import main
 from plaineda.commands.artifacts import load as load_artifact
 from plaineda.commands.footprint import artifact as load_footprint
+from plaineda.commands.refactor import prepare
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import dumps, freeze, load, table
+from plaineda.core.document import dumps, freeze, load, sequence, table
 from plaineda.core.library import Index, register
 from plaineda.core.resolution import Provider, Reference, Resolver
 from plaineda.core.transactions import Publication
@@ -23,10 +24,208 @@ from plaineda.footprint.sources import Sources
 from plaineda.native.max.edit_session import read_session
 from plaineda.schematic.authoring import blank as schematic_blank
 from plaineda.symbol.authoring import blank as symbol_blank
+from plaineda.symbol.source import load_collection
 from tests.support import temporary_directory
 
 
 class LibraryTests(unittest.TestCase):
+    @staticmethod
+    def collection(path, reference):
+        path.write_text(
+            dumps(
+                table(
+                    freeze(
+                        {
+                            "schema": "plaineda/collection/1",
+                            "domain": "symbol",
+                            "symbols": [{"ref": reference, "id": "BlankSymbol"}],
+                        }
+                    )
+                )
+            ),
+            encoding="utf-8",
+        )
+
+    def test_library_rename_preview_and_apply_preserve_reference_qualification(self):
+        for qualifier in ("@PARTS", ""):
+            with self.subTest(qualifier=qualifier), temporary_directory() as root:
+                source = root / "symbol.toml"
+                source.write_text(dumps(symbol_blank("BlankSymbol")), encoding="utf-8")
+                library = root / "parts"
+                register(library, "symbol:old", source, root / "state")
+                index, consumer = library / "plaineda-library.toml", root / "collection.toml"
+                self.collection(consumer, f"symbol{qualifier}:old")
+                before = (index.read_bytes(), consumer.read_bytes(), source.read_bytes())
+                arguments = [
+                    "refactor",
+                    "rename",
+                    str(index),
+                    "library-artifact",
+                    "symbol:old",
+                    "symbol:new",
+                    "--within",
+                    str(consumer),
+                    "--library",
+                    f"parts={library}",
+                    "--json",
+                ]
+                stream = io.StringIO()
+                with contextlib.redirect_stdout(stream):
+                    code = main(arguments)
+                self.assertEqual(code, 0, stream.getvalue())
+                preview = json.loads(stream.getvalue())
+                self.assertFalse(preview["applied"])
+                self.assertEqual(
+                    {(row["file"], row["before"], row["after"]) for row in preview["changes"]},
+                    {
+                        (str(index), "symbol:old", "symbol:new"),
+                        (str(consumer), f"symbol{qualifier}:old", f"symbol{qualifier}:new"),
+                    },
+                )
+                self.assertEqual(
+                    (index.read_bytes(), consumer.read_bytes(), source.read_bytes()), before
+                )
+                stream = io.StringIO()
+                with contextlib.redirect_stdout(stream):
+                    code = main([*arguments, "--apply"])
+                self.assertEqual(code, 0, stream.getvalue())
+                self.assertTrue(json.loads(stream.getvalue())["applied"])
+                self.assertEqual(
+                    table(sequence(load(consumer).require("symbols"))[0]).require("ref"),
+                    f"symbol{qualifier}:new",
+                )
+                resolver = Resolver((Provider("parts", library),))
+                self.assertEqual(
+                    load_collection(consumer, resolver.source_graph()).value.symbols[0].id,
+                    "BlankSymbol",
+                )
+                self.assertEqual(source.read_bytes(), before[2])
+                with self.assertRaises(PlainEDAError) as failure:
+                    resolver.artifact(Reference.parse(f"symbol{qualifier}:old"))
+                self.assertEqual(failure.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+
+    def test_rename_binds_one_index_even_when_two_providers_share_the_source(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            source.write_text(dumps(symbol_blank("BlankSymbol")), encoding="utf-8")
+            parts, spares = root / "parts", root / "spares"
+            for library in (parts, spares):
+                register(library, "symbol:old", source, root / "state")
+            first, second = root / "first.toml", root / "second.toml"
+            self.collection(first, "symbol@PARTS:old")
+            self.collection(second, "symbol@spares:old")
+            resolver = Resolver((Provider("parts", parts), Provider("spares", spares)))
+            with self.assertRaises(PlainEDAError) as failure:
+                resolver.artifact(Reference.parse("symbol:old"))
+            self.assertEqual(failure.exception.diagnostic.code, "REFERENCE_AMBIGUOUS")
+            index, other_index = parts / "plaineda-library.toml", spares / "plaineda-library.toml"
+            before = (other_index.read_bytes(), second.read_bytes(), source.read_bytes())
+            plan, validate = prepare(
+                index,
+                "library-artifact",
+                "symbol:old",
+                "symbol:new",
+                resolver,
+                within=(first, second),
+            )
+            self.assertEqual({change.location.file for change in plan.changes}, {index, first})
+            self.assertIn(other_index, dict(plan.snapshot.publication_inputs))
+            plan.apply(root / "state", validate)
+            self.assertEqual(
+                (other_index.read_bytes(), second.read_bytes(), source.read_bytes()), before
+            )
+            self.assertEqual(
+                table(sequence(load(first).require("symbols"))[0]).require("ref"),
+                "symbol@PARTS:new",
+            )
+            self.assertEqual(
+                table(sequence(load(second).require("symbols"))[0]).require("ref"),
+                "symbol@spares:old",
+            )
+            for consumer in (first, second):
+                self.assertEqual(
+                    load_collection(consumer, resolver.source_graph()).value.symbols[0].id,
+                    "BlankSymbol",
+                )
+
+    def test_rename_refuses_when_a_consulted_competing_index_changes(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            source.write_text(dumps(symbol_blank("BlankSymbol")), encoding="utf-8")
+            parts, spares = root / "parts", root / "spares"
+            register(parts, "symbol:old", source, root / "state")
+            consumer = root / "collection.toml"
+            self.collection(consumer, "symbol:old")
+            resolver = Resolver((Provider("parts", parts), Provider("spares", spares)))
+            index = parts / "plaineda-library.toml"
+            before = (index.read_bytes(), consumer.read_bytes())
+            plan, validate = prepare(
+                index,
+                "library-artifact",
+                "symbol:old",
+                "symbol:new",
+                resolver,
+                within=(consumer,),
+            )
+            register(spares, "symbol:old", source, root / "state")
+            with self.assertRaises(PlainEDAError) as failure:
+                plan.apply(root / "state", validate)
+            self.assertEqual(failure.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertEqual((index.read_bytes(), consumer.read_bytes()), before)
+
+    def test_qualified_index_ids_are_refused_on_read_and_registration(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            source.write_text(dumps(symbol_blank("BlankSymbol")), encoding="utf-8")
+            library = root / "parts"
+            register(library, "symbol:valid", source, root / "state")
+            index = library / "plaineda-library.toml"
+            before = index.read_bytes()
+            invalid = table(
+                freeze(
+                    {
+                        "schema": "plaineda/library-index/1",
+                        "artifacts": [{"id": "symbol@parts:old", "path": "symbol.toml"}],
+                    }
+                )
+            )
+            invalid_index = root / "invalid-library.toml"
+            invalid_index.write_text(dumps(invalid), encoding="utf-8")
+            for operation in (
+                lambda: Index.read(load(invalid_index)),
+                lambda: register(library, "symbol@parts:old", source, root / "state"),
+            ):
+                with self.assertRaises(PlainEDAError) as failure:
+                    operation()
+                diagnostic = failure.exception.diagnostic
+                self.assertEqual(diagnostic.code, "INVALID_LIBRARY")
+                self.assertEqual(diagnostic.location, "symbol@parts:old")
+                self.assertIn("symbol:old", diagnostic.message)
+                self.assertEqual(index.read_bytes(), before)
+            with self.assertRaises(PlainEDAError) as failure:
+                register(library, "symbol:valid#units", source, root / "state")
+            self.assertEqual(failure.exception.diagnostic.code, "INVALID_LIBRARY")
+            self.assertEqual(index.read_bytes(), before)
+
+    def test_library_names_keep_at_signs_colons_and_exact_case(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            source.write_text(dumps(symbol_blank("BlankSymbol")), encoding="utf-8")
+            library = root / "parts"
+            register(library, "symbol:part@A:v1", source, root / "state")
+            resolver = Resolver((Provider("parts", library),))
+            self.assertEqual(resolver.artifact(Reference.parse("symbol@PARTS:part@A:v1")), source)
+            consumer = root / "collection.toml"
+            self.collection(consumer, "symbol@PARTS:part@A:v1")
+            self.assertEqual(
+                load_collection(consumer, resolver.source_graph()).value.symbols[0].id,
+                "BlankSymbol",
+            )
+            self.collection(consumer, "symbol@PARTS:part@a:v1")
+            with self.assertRaises(PlainEDAError) as failure:
+                load_collection(consumer, resolver.source_graph())
+            self.assertEqual(failure.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+
     def test_common_routes_and_max_session_retain_root_library_selection(self):
         with temporary_directory() as root:
             workspace, _ = initialize_workspace(root / "workspace")

@@ -153,6 +153,7 @@ def _validate_components_and_pins(
     check_point = cast(Callable[[Point], None], point)
     terminal_positions: dict[str, Point] = {}
     terminals: set[str] = set()
+    owned_pins: set[tuple[str, str]] = set()
     for component in board.placement.components:
         if component.footprint not in definitions:
             raise PlainEDAError(
@@ -170,17 +171,18 @@ def _validate_components_and_pins(
                 selector,
             )
         terminals.add(selector)
+        owned_pins.add((component.refdes, terminal.number))
         position = component_pin_position(board, component, footprint, terminal)
         if position is not None:
             terminal_positions[selector] = position
     for component in board.placement.components:
-        m.unique(tuple(override.pin for override in component.pin_overrides), "pin override")
         for override in component.pin_overrides:
-            if component.refdes + "." + override.pin not in terminals:
+            if (component.refdes, override.pin) not in owned_pins:
                 raise PlainEDAError(
                     "BOARD_DANGLING_PIN_REFERENCE",
-                    "Pin override selects an undeclared pin.",
-                    override.pin,
+                    f"Pin override on component {component.refdes!r} selects undeclared pin "
+                    f"{override.pin!r}.",
+                    f"placement.components[{component.refdes}].pin_overrides[{override.pin}].pin",
                 )
             if override.padstack is not None and override.padstack not in pads:
                 raise PlainEDAError(
@@ -259,7 +261,6 @@ def _validate_logical_relations(
             xnet_net_owners.add(name)
     bridge_pins = {selector for xnet in board.logical.xnets for selector in xnet.bridge_pins}
     for component in board.placement.components:
-        m.unique(tuple(override.pin for override in component.pin_overrides), "pin override")
         for override in component.pin_overrides:
             if override.no_connect is True:
                 selector = f"{component.refdes}.{override.pin}"

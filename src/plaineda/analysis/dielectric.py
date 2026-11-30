@@ -178,6 +178,7 @@ def bind(
             f"materials.{key}",
             "Use the exact material identity from Board Technology.",
         )
+    temperature_covered = study_temperature.value == characterization.temperature.value
     layers = tuple(
         table(
             freeze(
@@ -196,14 +197,19 @@ def bind(
                         else {}
                     ),
                     **({"frequency": layer.frequency} if layer.frequency is not None else {}),
-                    "disposition": "bound" if layer.material == key else "not-selected",
+                    "disposition": (
+                        "override-unresolved"
+                        if layer.frequency is not None
+                        else "bound"
+                        if temperature_covered
+                        else "unavailable"
+                    ),
                 }
             )
         )
         for layer in board.technology.layers
-        if layer.material == key or layer.frequency is not None
+        if layer.material == key
     )
-    temperature_covered = study_temperature.value == characterization.temperature.value
     evaluations = tuple(
         _evaluate_characterization(characterization, frequency, path)
         for frequency in evaluation_frequencies

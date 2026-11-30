@@ -93,9 +93,13 @@ class CanonicalExampleTests(unittest.TestCase):
                     dumps(document.with_field("pins", pins)), encoding="utf-8"
                 )
 
-            with patch.object(canonical_examples, "write_symbol", side_effect=rename_normal_selector):
-                with self.assertRaisesRegex(ValueError, "changed source semantics"):
-                    canonical_examples.render(source / "symbol.toml", root / "rendered")
+            with (
+                patch.object(
+                    canonical_examples, "write_symbol", side_effect=rename_normal_selector
+                ),
+                self.assertRaisesRegex(ValueError, "changed source semantics"),
+            ):
+                canonical_examples.render(source / "symbol.toml", root / "rendered")
 
             emitted_unit = load(root / "rendered/symbol.sources/units/A.toml")
             renamed = next(

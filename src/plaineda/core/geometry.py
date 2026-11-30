@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal, Inexact, Rounded, localcontext
 
@@ -163,6 +164,29 @@ type _Pair = tuple[Decimal, Decimal]
 type _Hull = tuple[_Pair, _Pair, _Pair, _Pair]
 
 
+def minimum_rotation_index(keys: Sequence[str]) -> int:
+    """Return the first index of the lexicographically least cyclic sequence."""
+    count = len(keys)
+    if not count:
+        raise ValueError("A cyclic sequence requires at least one key.")
+    left, right, offset = 0, 1, 0
+    while left < count and right < count and offset < count:
+        a, b = keys[(left + offset) % count], keys[(right + offset) % count]
+        if a == b:
+            offset += 1
+            continue
+        if a > b:
+            left += offset + 1
+            if left <= right:
+                left = right + 1
+        else:
+            right += offset + 1
+            if right <= left:
+                right = left + 1
+        offset = 0
+    return min(left, right)
+
+
 def _point(value: Value) -> Point:
     values = sequence(value)
     if len(values) != 2:
@@ -223,23 +247,7 @@ def area_geometry_data(geometry: Geometry) -> Table:
             canonical_json(value)
             for value in sequence(geometry_data(Path(segments, True)).require("segments"))
         )
-        count = len(keys)
-        left, right, offset = 0, 1, 0
-        while left < count and right < count and offset < count:
-            a, b = keys[(left + offset) % count], keys[(right + offset) % count]
-            if a == b:
-                offset += 1
-                continue
-            if a > b:
-                left += offset + 1
-                if left <= right:
-                    left = right + 1
-            else:
-                right += offset + 1
-                if right <= left:
-                    right = left + 1
-            offset = 0
-        first = min(left, right)
+        first = minimum_rotation_index(keys)
         return Path(segments[first:] + segments[:first], True)
 
     backward = tuple(

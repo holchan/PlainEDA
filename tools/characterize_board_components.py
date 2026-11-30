@@ -19,7 +19,12 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.transactions import content_digest  # noqa: E402
 from plaineda.native.allegro.contacts import native_point, related  # noqa: E402
-from plaineda.native.allegro.observation import Foreign, Observation, read  # noqa: E402
+from plaineda.native.allegro.observation import (  # noqa: E402
+    Foreign,
+    Observation,
+    read,
+    record_writer,
+)
 from plaineda.native.allegro.profile import BASE_FUNCTIONS  # noqa: E402
 from plaineda.native.allegro.runtime import Runtime  # noqa: E402
 from plaineda.native.allegro.skill import string  # noqa: E402
@@ -64,11 +69,12 @@ GRAPH = r"""
 
 
 def scoped_program(refdes):
-    code = (ROOT / "src/plaineda/native/allegro/resources/observe.il").read_text(encoding="utf8")
-    if code.count("(defun pedaObject") != 1:
-        raise RuntimeError("Native serializer boundary changed")
     selected = "(setq pedaSelected (list " + " ".join(map(string, refdes)) + "))\n"
-    return code.split("(defun pedaObject")[0] + selected + GRAPH
+    return record_writer() + selected + GRAPH
+
+
+def scoped_requirements():
+    return (*BASE_FUNCTIONS, "axlDBGetProperties", "axlDBIsFixed")
 
 
 def indexed(observed: Observation):
@@ -211,7 +217,7 @@ def run(source, refdes, directory, unfix_copy=False):
     guard = content_digest(source)
     runtime = Runtime.discover(timeout=240)
     code = scoped_program(refdes)
-    required = (*BASE_FUNCTIONS, "axlDBIsFixed")
+    required = scoped_requirements()
     try:
         runtime.run(directory / "original", code, source=source, required=required)
         original = read(directory / "original/observation.sexp")

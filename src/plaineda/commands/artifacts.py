@@ -29,6 +29,10 @@ def load(path: Path, resolver: Resolver, *, portable: bool = False) -> Loaded:
     return application.registry().load(path, Context(resolver), portable=portable)
 
 
+def validation_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--portable", action="store_true", help="Reject absolute source references")
+
+
 def parsers(
     sub: CommandGroup, *, compatibility: bool = False
 ) -> tuple[argparse.ArgumentParser, ...]:
@@ -50,9 +54,7 @@ def parsers(
             parser.set_defaults(compatibility_alias=action)
         parser.add_argument("file", type=Path)
         if action == "validate":
-            parser.add_argument(
-                "--portable", action="store_true", help="Reject absolute source references"
-            )
+            validation_options(parser)
         if action == "why":
             parser.add_argument("field", help="Dotted field path or semantic key selector")
         if action in {"build", "extract"}:

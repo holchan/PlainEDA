@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 
 from plaineda.application import BuildRequest, Context, ExtractRequest
+from plaineda.commands.artifacts import validation_options
 from plaineda.commands.parsing import CommandGroup
 from plaineda.core.document import canonical_json
 from plaineda.core.resolution import Resolver
@@ -39,6 +40,8 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
             )
             parser.set_defaults(compatibility_alias=action)
             parser.add_argument("file", type=Path)
+            if action == "validate":
+                validation_options(parser)
             if action in {"extract", "build"}:
                 parser.add_argument(
                     "--output",
@@ -126,5 +129,10 @@ def run(
         from plaineda.commands.artifacts import source_operation
 
         return source_operation(
-            action, args.file, Context(resolver, workspace), args.json, domain=args.capture_domain
+            action,
+            args.file,
+            Context(resolver, workspace),
+            args.json,
+            portable=getattr(args, "portable", False),
+            domain=args.capture_domain,
         )

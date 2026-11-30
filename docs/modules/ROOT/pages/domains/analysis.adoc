@@ -331,6 +331,24 @@ Removing a binding restores the unbound study behavior.
 The Board scalar remains inspectable in `mho/cm`; a layer conductivity override withholds that layer's effective value and reports `MATERIAL_LAYER_PRECEDENCE_UNDEFINED`, even when values agree.
 Other layers retain their own dispositions; layer thickness and thermal coefficients are independent.
 
+For each bound signal or plane layer with positive authored thickness, inspection also reports `layers[name=TOP].sheet_resistance = { value, unit = "ohm/sq" }` and a `rounded` flag, using the layer's actual name.
+This is the uniform, isotropic DC sheet model `1 / (sigma * t)`: conductivity is evaluated at the study temperature in `S/m`, and thickness is converted from the Board unit to meters.
+Conductivity display and its reciprocal use the same exact row value or rational interpolation, so a rounded conductivity display does not force a rounded sheet resistance.
+Bounded terminating decimal results remain exact; repeating or over-precision results round once to 50 significant digits using half-even rounding.
+Missing and zero thickness retain the effective conductivity and report `sheet_resistance_limitation.reason = "missing-thickness"` or `"zero-thickness"`.
+An out-of-range quotient reports `product-number-bounds`; unresolved conductivity keeps its existing layer disposition.
+These offline readings do not alter source comparison, continuity, solver readiness or solved output.
+
+For example, inspect the coupon and locate TOP's reading and inputs:
+
+[source,shell]
+----
+plaineda inspect tests/fixtures/analysis/board/studies/dc-metal.toml
+plaineda why tests/fixtures/analysis/board/studies/dc-metal.toml 'materials.COUPON_CU.layers[name=TOP].sheet_resistance.value'
+----
+
+The explanation follows the selected Board layer's material, thickness and unit, the study's binding and temperature, and contributing rows in the resolved material library; interpolated readings also cite the selected interpolation policy.
+
 `why STUDY materials.COUPON_CU.evaluations[index=0].conductivity.value` locates the study temperature and contributing authored rows, including through forwarded Refs.
 Portable validation and graph inspection capture the complete selected library and Board closure.
 Semantic comparison retains the complete selected metal curve, so changing an unused temperature row changes the study.

@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
+from string import Template
 from types import MappingProxyType
 
 from plaineda.core.diagnostics import PlainEDAError
@@ -176,22 +177,44 @@ def _read(data: Iterator[SkillValue]) -> Observation:
     return result
 
 
-def program(property_names: tuple[str, ...] = ()) -> tuple[str, tuple[str, ...]]:
-    """Observe originals through disposable copies, never save diagnostic changes."""
-    from plaineda.native.allegro import shape_ownership
+@dataclass(frozen=True)
+class Read:
+    code: str
+    required: tuple[str, ...] = ()
+    definitions: str = ""
 
-    code = (Path(__file__).parent / "resources/observe.il").read_text(encoding="utf-8")
-    marker = '(pedaRecord "complete" (list t))'
-    if code.count(marker) != 1:
-        raise RuntimeError("Invalid native observation completion template.")
-    code = code.replace(
-        marker,
-        '(pedaRecord "inventory" (list "dynamic_shape_ownership" '
-        "(pedaObserveShapeOwnership)))\n" + marker,
-    )
-    code = shape_ownership.program() + "\n" + code
-    code = f"(setq pedaRequiredProperties {literal(property_names)})\n" + code
-    required = (
+
+SINGLE_RELATIONS = ("net", "branch", "definition", "autoObject")
+COLLECTION_RELATIONS = (
+    "children",
+    "segments",
+    "voids",
+    "pins",
+    "padstacks",
+    "symdefs",
+    "symbols",
+    "nets",
+    "branches",
+    "ecsets",
+    "groups",
+    "components",
+    "compdefs",
+    "parentGroups",
+    "groupMembers",
+)
+
+
+def resource(name: str) -> str:
+    return (Path(__file__).parent / "resources" / name).read_text(encoding="utf-8")
+
+
+def record_writer() -> str:
+    """Serialize framed records without selecting or traversing native objects."""
+    return resource("observe-records.il")
+
+
+def traversal_functions() -> tuple[str, ...]:
+    return (
         *BASE_FUNCTIONS,
         "axlDBGetProperties",
         "axlDBGetAttachedText",
@@ -203,6 +226,11 @@ def program(property_names: tuple[str, ...] = ()) -> tuple[str, tuple[str, ...]]
         "axlPathSegGetArcCenter",
         "axlPathSegGetArcClockwise",
         "axlPathSegGetWidth",
+    )
+
+
+def inventory_functions() -> tuple[str, ...]:
+    return (
         "axlDBGetShapes",
         "axlDBRefreshId",
         "axlVisibleDesign",
@@ -233,9 +261,55 @@ def program(property_names: tuple[str, ...] = ()) -> tuple[str, tuple[str, ...]]
         "axlCNSSpacingModeGet",
         "axlCNSSameNetModeGet",
         "axlCNSIsCsetLocked",
-        "axlSetParam",
     )
-    return code, required
+
+
+def compose(
+    *,
+    property_names: tuple[str, ...] = (),
+    single_relations: tuple[str, ...] = SINGLE_RELATIONS,
+    collection_relations: tuple[str, ...] = COLLECTION_RELATIONS,
+    mixed_relations: tuple[str, ...] = (),
+    pad_reads: tuple[Read, ...] = (),
+    final_inventories: tuple[Read, ...] = (),
+) -> tuple[str, tuple[str, ...]]:
+    """Close one observation after all selected traversal and inventory reads."""
+    from plaineda.native.allegro import shape_ownership
+
+    ownership = Read(
+        '(pedaRecord "inventory" (list "dynamic_shape_ownership" (pedaObserveShapeOwnership)))',
+        ("axlSetParam",),
+        shape_ownership.program(),
+    )
+    reads = (
+        Read("", traversal_functions()),
+        Read("", inventory_functions()),
+        ownership,
+        *pad_reads,
+        *final_inventories,
+    )
+    code = Template(resource("observe.il")).substitute(
+        single_relations=literal(tuple(Symbol(name) for name in single_relations)),
+        collection_relations=literal(tuple(Symbol(name) for name in collection_relations)),
+        mixed_relations=literal(tuple(Symbol(name) for name in mixed_relations)),
+        pad_reads="\n".join(read.code for read in pad_reads),
+        final_inventories="\n".join(read.code for read in (ownership, *final_inventories)),
+    )
+    definitions = "\n".join(read.definitions for read in reads if read.definitions)
+    return (
+        f"(setq pedaRequiredProperties {literal(property_names)})\n"
+        + record_writer()
+        + "\n"
+        + definitions
+        + "\n"
+        + code,
+        tuple(dict.fromkeys(function for read in reads for function in read.required)),
+    )
+
+
+def program(property_names: tuple[str, ...] = ()) -> tuple[str, tuple[str, ...]]:
+    """Observe originals through disposable copies, never save diagnostic changes."""
+    return compose(property_names=property_names)
 
 
 def observe(

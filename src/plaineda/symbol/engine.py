@@ -11,10 +11,12 @@ from plaineda.capture.defaults import effective as effective_defaults
 from plaineda.capture.defaults import sparse as sparse_defaults
 from plaineda.capture.ports import CapturePort, SymbolProjection
 from plaineda.capture.report import CaptureExtractionReport
+from plaineda.core.comparison import compare
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.transactions import Publication, content_digest
+from plaineda.symbol.comparison import collection as collection_state
 from plaineda.symbol.model import (
     Library,
 )
@@ -170,14 +172,7 @@ def extract(
             write_collection(library, publication.staged / "collection.toml")
             report.complete("canonical_source_serialization")
             report.begin("canonical_source_validation")
-            reconstructed = load_collection(publication.staged / "collection.toml")
-            if semantic_state(
-                reconstructed.value, projection=projection, expected=library
-            ) != semantic_state(library, projection=projection):
-                raise PlainEDAError(
-                    "CANONICAL_ROUNDTRIP_MISMATCH",
-                    "Symbol source serialization changed semantic state.",
-                )
+            _validate_sources(library, publication.staged / "collection.toml")
             report.complete("canonical_source_validation")
 
             if mode == "debug":
@@ -201,7 +196,6 @@ def extract(
                     proof / "generation-1-source",
                     proof / "generation-1-extract",
                     capture,
-                    projection,
                 )
                 report.complete("generation_1_independent_extract")
                 report.begin("generation_1_source_comparison")
@@ -230,7 +224,6 @@ def extract(
                     proof / "generation-2-source",
                     proof / "generation-2-extract",
                     capture,
-                    projection,
                 )
                 report.complete("generation_2_independent_extract")
                 report.begin("generation_2_source_comparison")
@@ -251,7 +244,9 @@ def extract(
                 )
             report.complete("input_integrity")
             report.begin("canonical_source_publication")
-            publication.commit(lambda candidate: load_collection(candidate / "collection.toml"))
+            publication.commit(
+                lambda candidate: _validate_sources(library, candidate / "collection.toml")
+            )
             report.complete("canonical_source_publication")
         report.finish(
             input_after=_raw_file_sha256(native),
@@ -356,7 +351,6 @@ def _extract_candidate(
     destination: Path,
     staging: Path,
     capture: CapturePort,
-    projection: SymbolProjection,
 ) -> tuple[Library, Path]:
     """Observe a native generation and write/validate its canonical source package."""
     staging.mkdir(parents=True, exist_ok=True)
@@ -367,11 +361,31 @@ def _extract_candidate(
     library = capture.observe_symbols(copied, isolated / "observation")
     destination.mkdir(parents=True, exist_ok=True)
     source_path = write_collection(library, destination / "collection.toml")
-    reconstructed = load_collection(source_path).value
-    if semantic_state(
-        reconstructed, projection=projection, expected=library
-    ) != semantic_state(library, projection=projection):
-        raise PlainEDAError(
-            "CANONICAL_ROUNDTRIP_MISMATCH", "Symbol source serialization changed semantic state."
-        )
+    _validate_sources(library, source_path)
     return library, source_path
+
+
+def _validate_sources(expected: Library, source: Path) -> None:
+    """Check authored selectors and the self-contained published source closure."""
+    resolved = load_collection(source)
+    reconstructed = resolved.value
+    changes = compare(
+        collection_state(expected.symbols, expected.defaults, published=True),
+        collection_state(reconstructed.symbols, reconstructed.defaults, published=True),
+    )
+    if changes:
+        change = changes[0]
+        raise PlainEDAError(
+            "CANONICAL_ROUNDTRIP_MISMATCH",
+            f"Symbol source serialization changed {change.path}: "
+            f"{change.before!r} -> {change.after!r}.",
+            change.path,
+        )
+    for item in resolved.snapshot.inputs:
+        if not item.path.resolve().is_relative_to(source.parent.resolve()):
+            raise PlainEDAError(
+                "CANONICAL_ROUNDTRIP_MISMATCH",
+                "Extracted Symbol sources must include their dependencies within the package.",
+                str(item.path),
+            )
+    resolved.snapshot.verify()

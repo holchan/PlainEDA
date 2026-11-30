@@ -1,6 +1,7 @@
 """Compact typed Board ownership preserves independent sources and shared authority."""
 
 import hashlib
+import os
 import shutil
 import unittest
 from dataclasses import replace
@@ -177,7 +178,7 @@ class BoardOwnedSourceEncodingTests(unittest.TestCase):
                 self.assert_refusal(path, "SOURCE_DOMAIN_MISMATCH")
                 target.write_bytes(saved)
 
-    def test_shared_footprint_keeps_provider_and_existing_absolute_relocation_policy(self):
+    def test_shared_footprint_keeps_provider_and_relative_relocation_policy(self):
         with temporary_directory() as root:
             provider = root / "provider"
             shutil.copytree(SPECIMEN, provider)
@@ -219,6 +220,13 @@ class BoardOwnedSourceEncodingTests(unittest.TestCase):
             self.assertEqual(reopened.semantic_digest, loaded.semantic_digest)
             emitted = tuple(table(row) for row in sequence(load(output).require("footprints")))
             expected = provider / "board.sources/footprints/connector-2/footprint.toml"
+            emitted_ref = emitted[0].require("ref")
+            self.assertFalse(Path(emitted_ref).is_absolute())
+            self.assertEqual(
+                (output.parent / emitted_ref).resolve(), expected.resolve()
+            )
+            self.assertIsNone(emitted[0].get("schema"))
+            expected_ref = Path(os.path.relpath(expected, output.parent)).as_posix()
             self.assertEqual(
                 emitted[0],
                 Table(
@@ -226,8 +234,7 @@ class BoardOwnedSourceEncodingTests(unittest.TestCase):
                         sorted(
                             (
                                 ("id", "connector-2"),
-                                ("ref", str(expected.resolve())),
-                                ("schema", "plaineda/footprint/1"),
+                                ("ref", expected_ref),
                             )
                         )
                     )
@@ -236,7 +243,30 @@ class BoardOwnedSourceEncodingTests(unittest.TestCase):
             self.assertIsNone(emitted[1].get("ref"))
             self.assertFalse((output.parent / "board.sources/footprints/connector-2").exists())
             second = source.write_source(reopened.value, root / "second/board.toml")
-            self.assertEqual(contents(output.parent), contents(second.parent))
+            second_loaded = source.load(second)
+            second_definitions = tuple(
+                table(row) for row in sequence(load(second).require("footprints"))
+            )
+            second_ref = second_definitions[0].require("ref")
+            self.assertFalse(Path(second_ref).is_absolute())
+            self.assertEqual(
+                (second.parent / second_ref).resolve(), expected.resolve()
+            )
+            self.assertEqual(second_loaded.semantic_digest, reopened.semantic_digest)
+            first_children = {
+                name: payload
+                for name, payload in contents(output.parent).items()
+                if name != "board.toml"
+            }
+            second_children = {
+                name: payload
+                for name, payload in contents(second.parent).items()
+                if name != "board.toml"
+            }
+            self.assertEqual(
+                first_children,
+                second_children,
+            )
             wrong = shared.with_field("schema", "plaineda/footprint/99")
             write(path, document.with_field("footprints", (wrong, rows[1])))
             self.assert_refusal(path, "SOURCE_DOMAIN_MISMATCH")

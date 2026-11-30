@@ -1,16 +1,18 @@
 """Derived native wire subdivisions preserve authored topology and bus member order."""
 
 import sys
+import tomllib
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Point
+from plaineda.core.geometry import DrawingLine, Point
 from plaineda.native.capture.semantics import schematic_state
 from plaineda.native.capture.topology import NativeMember, NativeWire, Observation, verify
 from plaineda.schematic.comparison import state as source_state
@@ -26,8 +28,9 @@ from plaineda.schematic.model import (
     Schematic,
     Wire,
 )
+from plaineda.schematic.source import load, write_source
 from plaineda.schematic.spans import merged, overlap
-from plaineda.symbol.model import Pin, Role, Symbol, Unit, View
+from plaineda.symbol.model import Graphic, Pin, Role, Stroke, Symbol, Unit, View
 
 
 def point(x, y):
@@ -36,6 +39,99 @@ def point(x, y):
 
 def scene(wires):
     return Schematic("test", "Test", (Page("p", "Page", wires=wires),))
+
+
+class WireSourcePresentationTests(unittest.TestCase):
+    def setUp(self):
+        self.wires = tuple(
+            Wire(
+                (point(10, index * 20), point(110, index * 20)),
+                bus=bus,
+                style=style,
+                width=width,
+            )
+            for index, (bus, style, width) in enumerate(
+                (bus, style, width)
+                for bus in (False, True)
+                for style in ("solid", "default", "dash")
+                for width in range(4)
+            )
+        )
+        self.graphic = Graphic(DrawingLine(point(10, 500), point(110, 510)))
+        self.page = Page("p", "Page", wires=self.wires, graphics=(self.graphic,))
+
+    def assert_source_roundtrip(self, *, split):
+        pages = (self.page, Page("second", "Second")) if split else (self.page,)
+        value = Schematic("test", "Test", pages)
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "schematic.toml"
+            write_source(value, path)
+            root = tomllib.loads(path.read_text(encoding="utf-8"))
+            if split:
+                page_path = path.parent / root["pages"][0]["file"]
+                row = tomllib.loads(page_path.read_text(encoding="utf-8"))
+            else:
+                row = root["pages"][0]
+            for wire, encoded in zip(self.wires, row["wires"], strict=True):
+                with self.subTest(split=split, bus=wire.bus, style=wire.style, width=wire.width):
+                    self.assertEqual("style" in encoded, wire.style != "default")
+                    self.assertEqual("width" in encoded, wire.width != 3)
+                    if "style" in encoded:
+                        self.assertEqual(encoded["style"], wire.style)
+                    if "width" in encoded:
+                        self.assertEqual(encoded["width"], wire.width)
+            graphic = row["graphics"][0]
+            for field in ("style", "width", "fill", "hatch"):
+                self.assertNotIn(field, graphic)
+
+            reloaded = load(path).value
+            self.assertEqual(reloaded.pages, value.pages)
+            self.assertEqual(reloaded.pages[0].graphics[0].stroke, Stroke("solid", 0))
+            self.assertEqual(schematic_state(reloaded), schematic_state(value))
+
+            before = {file: file.read_bytes() for file in path.parent.rglob("*.toml")}
+            write_source(reloaded, path)
+            self.assertEqual(
+                {file: file.read_bytes() for file in path.parent.rglob("*.toml")}, before
+            )
+
+    def test_inline_page_preserves_wire_defaults_independently_of_drawing_stroke(self):
+        self.assert_source_roundtrip(split=False)
+
+    def test_split_page_preserves_wire_defaults_independently_of_drawing_stroke(self):
+        self.assert_source_roundtrip(split=True)
+
+    def test_source_presentation_edits_change_capture_projection(self):
+        value = Schematic("test", "Test", (self.page,))
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "schematic.toml"
+            write_source(value, path)
+            original = path.read_text(encoding="utf-8")
+            for field, old, new in (
+                ("wire style", 'style = "solid"', 'style = "default"'),
+                ("wire width", "width = 0", "width = 3"),
+                ("drawing stroke", "[[pages.graphics]]", "[[pages.graphics]]\nwidth = 2"),
+            ):
+                with self.subTest(field=field):
+                    self.assertIn(old, original)
+                    path.write_text(original.replace(old, new, 1), encoding="utf-8")
+                    changed = load(path).value
+                    if field == "wire style":
+                        expected_page = replace(
+                            self.page,
+                            wires=(replace(self.wires[0], style="default"), *self.wires[1:]),
+                        )
+                    elif field == "wire width":
+                        expected_page = replace(
+                            self.page,
+                            wires=(replace(self.wires[0], width=3), *self.wires[1:]),
+                        )
+                    else:
+                        expected_page = replace(
+                            self.page, graphics=(replace(self.graphic, stroke=Stroke(width=2)),)
+                        )
+                    self.assertEqual(changed.pages, (expected_page,))
+                    self.assertNotEqual(schematic_state(changed), schematic_state(value))
 
 
 class WireRulesTests(unittest.TestCase):

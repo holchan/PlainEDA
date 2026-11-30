@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
-from decimal import Decimal, getcontext
+from decimal import Decimal, getcontext, localcontext
 from pathlib import Path
 
 from plaineda.analysis.application import descriptors, plan_deck, resolve_study
@@ -224,6 +224,135 @@ class AnalysisRCTests(unittest.TestCase):
             self.assertEqual((root / "discharge.cir").read_bytes(), study.raw_circuit)
         finally:
             temporary.cleanup()
+
+    def test_time_range_uses_canonical_seconds_and_preserves_deck_tokens(self) -> None:
+        base = (FIXTURE / "transient.toml").read_text(encoding="utf-8")
+        for field, original, literal, expected in (
+            ("maximum_step", "10 ns", "1e-88 ps", "1e-100"),
+            ("maximum_step", "10 ns", "1e-100 s", "1e-100"),
+            ("stop", "5 us", "1e103 ps", "1e91"),
+            ("stop", "5 us", "1e91 s", "1e91"),
+            ("stop", "5 us", "1e112 ps", "1e100"),
+        ):
+            with self.subTest(field=field, literal=literal):
+                temporary, root = self._case(manifest=base.replace(original, literal))
+                self.addCleanup(temporary.cleanup)
+                study_path = root / "transient.toml"
+                self.cli("validate", "--portable", study_path)
+                resolver = context().resolver
+                graph = resolver.source_graph(portable=True)
+                study = resolve_study(resolver.select(study_path, graph), graph)
+                quantity = study.maximum_step if field == "maximum_step" else study.stop
+                self.assertEqual(quantity.value, Decimal(expected))
+                output = root / "scaled.cir"
+                self.cli("build", study_path, "--output", output)
+                self.assertIn(literal.replace(" ", "").encode(), output.read_bytes())
+
+        for field, original, literal, code in (
+            ("maximum_step", "10 ns", "1e-100 ps", "QUANTITY_OUT_OF_RANGE"),
+            ("maximum_step", "10 ns", "1e-112 s", "QUANTITY_OUT_OF_RANGE"),
+            ("stop", "5 us", "1e113 ps", "QUANTITY_OUT_OF_RANGE"),
+            ("maximum_step", "10 ns", "0e-112 s", "INTERVAL_NOT_POSITIVE"),
+            ("maximum_step", "10 ns", "-1e-88 ps", "INTERVAL_NOT_POSITIVE"),
+            ("maximum_step", "10 ns", "1e-88 PS", "UNKNOWN_UNIT"),
+        ):
+            with self.subTest(field=field, literal=literal):
+                temporary, root = self._case(manifest=base.replace(original, literal))
+                self.addCleanup(temporary.cleanup)
+                result = self.cli("validate", "--portable", root / "transient.toml", status=1)
+                self.assertEqual(result["error"], code)
+                self.assertEqual(result["location"], f"{root / 'transient.toml'}:time.{field}")
+
+    def test_quantity_coefficient_limit_is_exact_at_low_decimal_precision(self) -> None:
+        base = (FIXTURE / "transient.toml").read_text(encoding="utf-8")
+        literal = "1." + "23456789" * 15 + "2345678"
+        self.assertEqual(len(literal.replace(".", "")), 128)
+        temporary, root = self._case(manifest=base.replace("5 us", literal + " us"))
+        self.addCleanup(temporary.cleanup)
+        with localcontext() as decimal_context:
+            decimal_context.prec = 3
+            decimal_context.clear_flags()
+            self.cli("validate", "--portable", root / "transient.toml")
+            resolver = context().resolver
+            graph = resolver.source_graph(portable=True)
+            study = resolve_study(resolver.select(root / "transient.toml", graph), graph)
+            self.assertEqual(study.stop.value.as_tuple(), Decimal(literal + "e-6").as_tuple())
+            self.assertFalse(any(decimal_context.flags.values()))
+        self._rejected(
+            manifest=base.replace("5 us", literal + "9 s"),
+            code="QUANTITY_OUT_OF_RANGE",
+            location="time.stop",
+        )
+
+    def test_passive_scalars_are_bounded_after_spice_scaling(self) -> None:
+        for token, expected in (
+            ("1e-101k", "1e-98"),
+            ("1e-98", "1e-98"),
+            ("1e104mil", "2.54e99"),
+            ("1e-103k", "1e-100"),
+            ("1e97k", "1e100"),
+        ):
+            with self.subTest(token=token):
+                deck = f"RC scaling\nRload out 0 {token}\nCstore out 0 1 IC=0e-150\n.END\n"
+                temporary, root = self._case(deck=deck.encode())
+                self.addCleanup(temporary.cleanup)
+                with localcontext() as decimal_context:
+                    decimal_context.prec = 2
+                    decimal_context.clear_flags()
+                    inspected = self.application.load(
+                        root / "transient.toml", context(), portable=True
+                    )
+                    circuit = table(inspected.display.require("circuit_semantics"))
+                    resistor = table(circuit.require("resistor"))
+                    capacitor = table(circuit.require("capacitor"))
+                    self.assertEqual(
+                        table(resistor.require("resistance")).require("value"), Decimal(expected)
+                    )
+                    self.assertEqual(
+                        table(capacitor.require("initial_voltage")).require("value"), Decimal(0)
+                    )
+                    self.assertFalse(any(decimal_context.flags.values()))
+                output = root / "literal.cir"
+                self.cli("build", root / "transient.toml", "--output", output)
+                self.assertIn(f"Rload out 0 {token}".encode(), output.read_bytes())
+                self.assertIn(b"IC=0e-150", output.read_bytes())
+
+        for resistor, capacitor, code, line in (
+            ("1e-104k", "1 IC=0", "CIRCUIT_VALUE_OUT_OF_RANGE", 2),
+            ("0e-150", "1 IC=0", "CIRCUIT_VALUE_NOT_POSITIVE", 2),
+            ("1", "1e-86f IC=0", "CIRCUIT_VALUE_OUT_OF_RANGE", 3),
+            ("1", "1 IC=1e-104k", "CIRCUIT_VALUE_OUT_OF_RANGE", 3),
+            ("1" * 129, "1 IC=0", "CIRCUIT_VALUE_OUT_OF_RANGE", 2),
+        ):
+            with self.subTest(resistor=resistor, capacitor=capacitor):
+                self._rejected(
+                    deck=(
+                        f"RC scaling\nRload out 0 {resistor}\nCstore out 0 {capacitor}\n.END\n"
+                    ).encode(),
+                    code=code,
+                    location=f"discharge.cir:line {line}",
+                )
+
+    def test_capacitor_and_ic_literals_use_the_same_exact_scaling(self) -> None:
+        deck = b"RC scaling\nRload out 0 1\nCstore out 0 1e-101k IC=-1e104mil\n.END\n"
+        temporary, root = self._case(deck=deck)
+        self.addCleanup(temporary.cleanup)
+        with localcontext() as decimal_context:
+            decimal_context.prec = 2
+            decimal_context.clear_flags()
+            inspected = self.application.load(root / "transient.toml", context(), portable=True)
+            circuit = table(inspected.display.require("circuit_semantics"))
+            capacitor = table(circuit.require("capacitor"))
+            self.assertEqual(
+                table(capacitor.require("capacitance")).require("value"), Decimal("1e-98")
+            )
+            self.assertEqual(
+                table(capacitor.require("initial_voltage")).require("value"), Decimal("-2.54e99")
+            )
+            self.assertFalse(any(decimal_context.flags.values()))
+        output = root / "capacitor.cir"
+        self.cli("build", root / "transient.toml", "--output", output)
+        self.assertIn(b"Cstore out 0 1e-101k IC=-1e104mil", output.read_bytes())
 
     def test_plan_inserts_before_end_and_preserves_trailing_comments_and_line_endings(self) -> None:
         for ending in (b"\n", b"\r\n", b"\r"):

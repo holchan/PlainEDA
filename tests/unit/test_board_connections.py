@@ -6,12 +6,13 @@ from decimal import Decimal as D
 from pathlib import Path
 from unittest.mock import patch
 
+from plaineda.board import engine
 from plaineda.board import model as m
 from plaineda.board.ports import BoardBuildPlan
-from plaineda.board.source import load, required_features, write_source
+from plaineda.board.source import required_features
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Line, Point
-from plaineda.native.allegro.board import connections
+from plaineda.native.allegro.board import connections, routing
 from plaineda.native.allegro.board.audit import records
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.board.routing import plan
@@ -125,6 +126,29 @@ def edited(value, key, **fields):
             if item.locator == key
             else item
             for item in value.objects
+        ),
+    )
+
+
+def xnet_observation():
+    def obj(key, kind, **fields):
+        return NativeObject(key, Fields(tuple({"objType": kind, **fields}.items())), None)
+
+    return Observation(
+        "root",
+        ("LAYOUT", "BOARD"),
+        (
+            obj("root", "design", nets=(Foreign("a"), Foreign("b")), groups=()),
+            obj("a", "net", name="NET_A"),
+            obj("b", "net", name="NET_B"),
+            obj("top", "xsection", name="TOP", layerType="CONDUCTOR"),
+            obj("bottom", "xsection", name="BOTTOM", layerType="CONDUCTOR"),
+        ),
+        (("paramDesign", Fields((("accuracy", 4), ("units", "millimeters")))),),
+        (),
+        (
+            ("board_stackups", (("PRIMARY", (Foreign("top"), Foreign("bottom"))),)),
+            ("board_zone_index", ()),
         ),
     )
 
@@ -782,21 +806,95 @@ class BoardConnectionTests(unittest.TestCase):
                 run.assert_not_called()
                 self.assertEqual(caught.exception.diagnostic.code, code)
 
-    def test_xnet_source_order_is_retained_and_plans_native_xnet_group(self):
-        with temporary_directory() as root:
-            base = routed_component_board(root)
-            authored = replace(
-                base,
-                logical=replace(
-                    base.logical,
-                    xnets=(m.XNet("XNET_AB", ("NET_B", "NET_A"), ("R1.2", "R1.1")),),
-                ),
-            )
-            source = write_source(authored, root / "board.toml")
-            self.assertEqual(load(source).value.logical.xnets, authored.logical.xnets)
-            program = "\n".join(connections.xnets_plan(authored))
-            self.assertIn('(axlDBCreateGroup "XNET_AB" "xnet"', program)
-            self.assertIn('(list "SIGNAL_MODEL" "XNET_AB")', program)
+    def test_xnet_readback_refuses_before_reference_build_and_extraction_publication(self):
+        baseline = xnet_observation()
+        self.assertEqual(routing.read(baseline).logical.nets, (m.Net("NET_A"), m.Net("NET_B")))
+        for kind, members in (
+            ("group", (Foreign("a"), Foreign("b"))),
+            ("group", (Foreign("b"), Foreign("a"))),
+            ("group", ()),
+            ("group", None),
+            ("typed-group", None),
+            ("xnet", None),
+        ):
+            for name in ("PATH_B_A", None):
+                with self.subTest(kind=kind, members=members, name=name):
+                    fields = {} if kind == "typed-group" else {"objType": kind}
+                    if kind in {"group", "typed-group"}:
+                        fields["type"] = "XNET"
+                    if name is not None:
+                        fields["name"] = name
+                    if members is not None:
+                        fields["groupMembers"] = members
+                    owner = NativeObject("xnet-owner", Fields(tuple(fields.items())), None)
+                    observed = replace(baseline, objects=(*baseline.objects, owner))
+                    if kind in {"group", "typed-group"}:
+                        observed = edited(observed, "root", groups=(Foreign(owner.locator),))
+                    with temporary_directory() as root:
+                        native = root / "input.brd"
+                        native.write_bytes(b"original Board input")
+                        runtime = Runtime(root / "cadence", "Allegro_Test")
+                        port = AllegroBoardPort(runtime)
+                        with (
+                            patch(
+                                "plaineda.native.allegro.board.port.observe", return_value=observed
+                            ),
+                            patch.object(AllegroBoardPort, "_reference") as reference,
+                            patch.object(Runtime, "run") as run,
+                            patch(
+                                "plaineda.native.allegro.board.components.read_definitions"
+                            ) as definitions,
+                        ):
+                            result = port.inspect_native(native, root / "inspect")
+                            self.assertEqual(len(result.unknowns), 1)
+                            unknown = result.unknowns[0]
+                            self.assertEqual(unknown.location, "logical.xnets")
+                            self.assertEqual(unknown.category, "unclassified-native-state")
+                            self.assertIn("XNet", unknown.reason)
+                            if name is not None:
+                                self.assertIn(name, unknown.reason)
+                            for replacing in (False, True):
+                                destination = root / ("existing" if replacing else "absent")
+                                if replacing:
+                                    destination.mkdir()
+                                    (destination / "board.toml").write_bytes(b"authored source")
+                                    (destination / "asset.bin").write_bytes(b"owned asset")
+                                before = {
+                                    p.relative_to(destination): p.read_bytes()
+                                    for p in destination.rglob("*")
+                                    if p.is_file()
+                                }
+                                with self.assertRaises(PlainEDAError) as caught:
+                                    engine.extract(
+                                        native, destination, root / "state", port, replace=replacing
+                                    )
+                                self.assertEqual(
+                                    caught.exception.diagnostic.code,
+                                    "BOARD_UNKNOWN_PERSISTENT_STATE",
+                                )
+                                self.assertEqual(
+                                    caught.exception.diagnostic.location, "logical.xnets"
+                                )
+                                if name is not None:
+                                    self.assertIn(name, caught.exception.diagnostic.message)
+                                self.assertEqual(destination.exists(), replacing)
+                                self.assertEqual(
+                                    {
+                                        p.relative_to(destination): p.read_bytes()
+                                        for p in destination.rglob("*")
+                                        if p.is_file()
+                                    },
+                                    before,
+                                )
+                            reference.assert_not_called()
+                            definitions.assert_not_called()
+                            run.assert_not_called()
+                        self.assertEqual(native.read_bytes(), b"original Board input")
+
+    def test_ordinary_net_self_xnet_relation_passes_board_readback(self):
+        observed = edited(xnet_observation(), "a", xnet=Foreign("a"))
+        self.assertEqual(routing.read(observed).logical.xnets, ())
+        self.assertEqual(routing.read(observed).logical.nets, (m.Net("NET_A"), m.Net("NET_B")))
 
     def test_schedule_readback_retains_order_and_refuses_derived_or_partial_sequences(self):
         root = NativeObject(

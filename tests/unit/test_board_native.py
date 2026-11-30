@@ -1,5 +1,6 @@
 """Blank native audit cannot hide persistent state behind empty geometry collections."""
 
+import re
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
@@ -21,7 +22,15 @@ from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.geometry import Point as GeometryPoint
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.constraints import Definition
-from plaineda.native.allegro.board import connections, property_dictionary, stackups, technology
+from plaineda.native.allegro import observation as shared_observation
+from plaineda.native.allegro import profile
+from plaineda.native.allegro.board import (
+    connections,
+    drawing,
+    property_dictionary,
+    stackups,
+    technology,
+)
 from plaineda.native.allegro.board import constraints as board_constraints
 from plaineda.native.allegro.board import observation as board_observation
 from plaineda.native.allegro.board.audit import differences, records
@@ -36,6 +45,7 @@ from plaineda.native.allegro.board.routing import plan
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.observation import read as read_observation
 from plaineda.native.allegro.runtime import Runtime
+from plaineda.native.allegro.skill import string
 from tests.fixtures.board_native import connected_board
 from tests.fixtures.board_rigid_flex import rigid_flex_board
 from tests.support import temporary_directory
@@ -150,14 +160,178 @@ class BoardNativeAuditTests(unittest.TestCase):
         self.assertLess(code.index('"board_stackups"'), code.index(marker))
         self.assertLess(code.index('"board_zone_index"'), code.index(marker))
         self.assertIn("pedaZone->shapeBoundary", code)
-        self.assertIn("functions instances ratsnest netGroup pinpair)", code)
-        self.assertIn("(when (member 'bus attributes)", code)
+        self.assertIn("(foreach field (list 'bus)", code)
         self.assertIn("(axlSchedule net t)", code)
         self.assertIn('"board_net_classes"', code)
         self.assertIn("(axlNetClassGet net domain nil)", code)
         self.assertIn("axlSchedule", required)
         self.assertIn("axlNetClassGet", required)
         self.assertIn("axlXSectionGet", required)
+
+    def test_observer_composition_preserves_reads_under_line_wrapping(self):
+        controls = (shared_observation.program(("CALLER_PROPERTY",)), board_observation.program())
+        original_literal = shared_observation.literal
+
+        def wrapped(value):
+            return original_literal(value).replace("'branch ", "'branch\n  ")
+
+        original_resource = shared_observation.resource
+
+        def wrapped_resource(name):
+            return (
+                original_resource(name)
+                .replace(
+                    "(foreach field ${single_relations}",
+                    "(foreach field\n  ${single_relations}",
+                )
+                .replace(
+                    "(foreach field ${collection_relations}",
+                    "(foreach field\n  ${collection_relations}",
+                )
+            )
+
+        with (
+            patch.object(shared_observation, "literal", side_effect=wrapped),
+            patch.object(shared_observation, "resource", side_effect=wrapped_resource),
+        ):
+            wrapped_programs = (
+                shared_observation.program(("CALLER_PROPERTY",)),
+                board_observation.program(),
+            )
+        for (control, expected), (code, required) in zip(controls, wrapped_programs, strict=True):
+            with self.subTest(board="axlMaterialGet" in required):
+                self.assertEqual(required, expected)
+                self.assertEqual(" ".join(code.split()), " ".join(control.split()))
+                self.assertIn("'branch\n", code)
+                self.assertEqual(code.count('(pedaRecord "complete" (list t))'), 1)
+                self.assertEqual(code.count("(close pedaObservation)"), 1)
+                self.assertIn("plaineda/allegro-observation/1", code)
+                singles, collections, mixed = re.findall(
+                    r"foreach field\s+\(list (.*?)\)\s*\(when", code, re.S
+                )
+                is_board = "axlMaterialGet" in required
+                self.assertEqual(
+                    singles.split(),
+                    [
+                        "'" + name
+                        for name in (
+                            *shared_observation.SINGLE_RELATIONS,
+                            *(("compdef", "symbol") if is_board else ()),
+                        )
+                    ],
+                )
+                self.assertEqual(
+                    collections.split(),
+                    [
+                        "'" + name
+                        for name in (
+                            *shared_observation.COLLECTION_RELATIONS,
+                            *(
+                                (
+                                    "region",
+                                    "functions",
+                                    "instances",
+                                    "ratsnest",
+                                    "netGroup",
+                                    "pinpair",
+                                )
+                                if is_board
+                                else ()
+                            ),
+                        )
+                    ],
+                )
+                self.assertEqual(mixed.split(), ["'bus"] if is_board else [])
+                self.assertEqual('"board_materials"' in code, is_board)
+                self.assertEqual('"board-pad-geometry:"' in code, is_board)
+                self.assertIn('"dynamic_shape_ownership"', code)
+                self.assertIn("(axlDBGetProperties object)", code)
+        self.assertIn('(setq pedaRequiredProperties (list "CALLER_PROPERTY"))', controls[0][0])
+        self.assertIn("(foreach name pedaRequiredProperties", controls[0][0])
+        board_code = controls[1][0]
+        pad_body = board_code.split("(defun pedaPad (pad)", 1)[1].split("(defun ", 1)[0]
+        self.assertEqual(pad_body.count("(pedaBoardPadGeometry pad)"), 1)
+        self.assertLess(
+            pad_body.index("(unless (arrayref pedaObserved key)"),
+            pad_body.index("(pedaBoardPadGeometry pad)"),
+        )
+        self.assertIn("(if (listp value)", board_code)
+        self.assertIn("(foreach child value (pedaObject child))", board_code)
+        self.assertIn("(pedaObject value)", board_code)
+
+    def test_runtime_material_capability_is_required_only_for_board(self):
+        with temporary_directory() as root:
+            path = root / "runtime.sexp"
+            for operation, required in (
+                ("footprint", shared_observation.program()[1]),
+                ("board", board_observation.program()[1]),
+            ):
+                for missing in (None, "axlMaterialGet"):
+                    with self.subTest(operation=operation, missing=missing):
+                        rows = " ".join(
+                            f"({string(name)} {'nil' if name == missing else 't'})"
+                            for name in required
+                        )
+                        path.write_text(
+                            f'("plaineda/allegro-runtime/1" {string(profile.release())} ({rows}))',
+                            encoding="utf-8",
+                        )
+                        if operation == "board" and missing:
+                            with self.assertRaises(PlainEDAError) as caught:
+                                profile.verify(path, required)
+                            self.assertEqual(
+                                caught.exception.diagnostic.code, "CAPABILITY_PROFILE_MISMATCH"
+                            )
+                        else:
+                            self.assertEqual(profile.verify(path, required), profile.release())
+
+    def test_footprint_requirement_order_matches_saved_runtime_fingerprint(self):
+        # This is the public sequence recorded by existing Footprint observations.
+        prior = (
+            *profile.BASE_FUNCTIONS,
+            "axlDBGetProperties",
+            "axlDBGetAttachedText",
+            "axlDBTextBlockGetName",
+            "axlDBGetPad",
+            "axlPathGetWidth",
+            "axlPathGetPathSegs",
+            "axlPathSegGetEndPoint",
+            "axlPathSegGetArcCenter",
+            "axlPathSegGetArcClockwise",
+            "axlPathSegGetWidth",
+            "axlDBGetShapes",
+            "axlDBRefreshId",
+            "axlVisibleDesign",
+            "axlClearSelSet",
+            "axlSetFindFilter",
+            "axlAddSelectAll",
+            "axlGetSelSet",
+            "axlClasses",
+            "axlColorGet",
+            "axlSubclasses",
+            "axlXSectionGet",
+            "axlPadUserMaskLayers",
+            "axlDBGridGet",
+            "axlDBGetPropDict",
+            "axlDBGetPropDictEntry",
+            "axlGetAllAttachmentNames",
+            "axlGetAttachment",
+            "axlDBGetTextStyleCharacteristics",
+            "axlStepGet",
+            "axlDBGetTextStyle",
+            "axlCNSEcsetValueGet",
+            "axlCNSEcsetModeGet",
+            "axlCnsList",
+            "axlCNSGetPhysical",
+            "axlCNSGetSpacing",
+            "axlCNSGetSameNet",
+            "axlCNSPhysicalModeGet",
+            "axlCNSSpacingModeGet",
+            "axlCNSSameNetModeGet",
+            "axlCNSIsCsetLocked",
+            "axlSetParam",
+        )
+        self.assertEqual(shared_observation.program()[1], prior)
 
     def test_named_stackup_zone_plan_uses_authored_names_and_an_unfilled_outline(self):
         program = "\n".join(plan(rigid_flex_board()))
@@ -481,6 +655,167 @@ class BoardNativeAuditTests(unittest.TestCase):
     def test_missing_native_stackup_and_zone_acquisition_fails_closed(self):
         with self.assertRaises(PlainEDAError):
             stackups.read(observation(), Units("mm", 4))
+
+    def test_zone_generated_keepout_is_owned_by_the_zone_reader(self):
+        units = Units("mm", 4)
+        expected = rigid_flex_board().technology.zones[0]
+        properties = (("FIXED_PRIVATE", True), ("ZONE_OUTLINE_ID", "0"))
+        zone = NativeObject(
+            "zone",
+            Fields(
+                (
+                    ("objType", "group"),
+                    ("type", "ZONE_GROUP"),
+                    ("name", "FLEX_TAIL"),
+                    ("stackup", "FLEX"),
+                    ("shapeBoundary", (Foreign("boundary"),)),
+                    ("groupMembers", (Foreign("boundary"), Foreign("keepout"))),
+                )
+            ),
+            None,
+        )
+        layers = tuple(
+            NativeObject(
+                name,
+                Fields(
+                    (("objType", "xsection"), ("name", name), ("layerType", "CONDUCTOR"))
+                ),
+                None,
+            )
+            for name in ("TOP", "BOTTOM")
+        )
+        geometry = []
+        for locator, kind, layer in (
+            ("boundary", "polygon", "RIGID FLEX/ZONE_OUTLINE"),
+            ("keepout", "shape", "ROUTE KEEPOUT/BOTTOM"),
+        ):
+            segments = tuple(
+                NativeObject(
+                    f"{locator}-{index}",
+                    Fields(
+                        (
+                            ("objType", "line"),
+                            ("parent", Foreign(locator)),
+                            ("startEnd", (
+                                (segment.start.x, segment.start.y),
+                                (segment.end.x, segment.end.y),
+                            )),
+                        )
+                    ),
+                    None,
+                )
+                for index, segment in enumerate(expected.boundary.segments)
+            )
+            geometry.extend(
+                (
+                    NativeObject(
+                        locator,
+                        Fields(
+                            (
+                                ("objType", kind),
+                                ("layer", layer),
+                                ("net", None),
+                                ("parent", None),
+                                ("parentGroups", (Foreign("zone"),)),
+                                ("segments", tuple(Foreign(s.locator) for s in segments)),
+                            )
+                        ),
+                        properties,
+                    ),
+                    *segments,
+                )
+            )
+        observed = observation(
+            objects=(zone, *layers, *geometry),
+            inventory=(
+                (
+                    "board_stackups",
+                    (
+                        ("PRIMARY", (Foreign("TOP"), Foreign("BOTTOM"))),
+                        ("FLEX", (Foreign("TOP"),)),
+                    ),
+                ),
+                ("board_zone_index", (Foreign("zone"),)),
+            ),
+        )
+        self.assertEqual(stackups.read(observed, units).zones, (expected,))
+        self.assertEqual(drawing.read(observed, units), m.BoardDrawing())
+
+        keepout = observed.object("keepout")
+        duplicate = replace(keepout, locator="other-keepout")
+        duplicate_zone = replace(
+            zone,
+            attributes=Fields(tuple(
+                (key, (*value, Foreign("other-keepout")) if key == "groupMembers" else value)
+                for key, value in zone.attributes.entries
+            )),
+        )
+        duplicate_observation = replace(
+            observed, objects=(duplicate_zone, *observed.objects[1:], duplicate)
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            drawing.read(duplicate_observation, units)
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_DRAWING_UNCLASSIFIED")
+
+        def changed(item, **fields):
+            return replace(
+                item,
+                attributes=Fields(tuple(
+                    (key, fields.get(key, value)) for key, value in item.attributes.entries
+                )),
+            )
+
+        negatives = (
+            ("unknown group", changed(zone, type="OTHER_GROUP")),
+            ("unowned lookalike", changed(keepout, parentGroups=None)),
+            ("nonreciprocal membership", changed(zone, groupMembers=(Foreign("boundary"),))),
+            ("unknown property", replace(keepout, properties=(*properties, ("UNKNOWN", True)))),
+            ("malformed properties", replace(keepout, properties="FIXED_PRIVATE")),
+            ("duplicate property", replace(keepout, properties=(properties[0], properties[0]))),
+            (
+                "wrong outline identity",
+                replace(keepout, properties=(
+                    ("FIXED_PRIVATE", True), ("ZONE_OUTLINE_ID", "other"),
+                )),
+            ),
+            ("other drawing layer", changed(keepout, layer="PACKAGE KEEPOUT/TOP")),
+            ("different geometry", changed(keepout, segments=(Foreign("keepout-0"),))),
+        )
+        for label, replacement in negatives:
+            candidate = replace(
+                observed,
+                objects=tuple(
+                    replacement if item.locator == replacement.locator else item
+                    for item in observed.objects
+                ),
+            )
+            with self.subTest(case=label), self.assertRaises(PlainEDAError) as caught:
+                drawing.read(candidate, units)
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_DRAWING_UNCLASSIFIED")
+
+        unindexed = replace(
+            observed, inventory=(observed.inventory[0], ("board_zone_index", None))
+        )
+        with self.assertRaises(PlainEDAError):
+            drawing.read(unindexed, units)
+
+        invalid_zone = changed(zone, shapeBoundary=None)
+        candidate = replace(observed, objects=(invalid_zone, *observed.objects[1:]))
+        with self.assertRaises(PlainEDAError) as caught:
+            drawing.read(candidate, units)
+        self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_STACKUP_UNCLASSIFIED")
+
+        ordinary = replace(keepout, properties=())
+        candidate = replace(
+            observed,
+            objects=tuple(
+                ordinary if item.locator == "keepout" else item for item in observed.objects
+            ),
+        )
+        self.assertEqual(
+            drawing.read(candidate, units).geometry,
+            (m.Drawing(m.MechanicalRole.ROUTE_KEEPOUT, expected.boundary, "ROUTE KEEPOUT/BOTTOM"),),
+        )
 
     def test_native_change_during_live_technology_acquisition_is_rejected(self):
         with temporary_directory() as root:

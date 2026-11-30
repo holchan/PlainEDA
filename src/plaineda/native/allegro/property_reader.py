@@ -1,7 +1,8 @@
 """Decode explicit definitions and classify live assignments by semantic owner.
 
-Unknown hidden legacy names remain a discovery gap; the identity catalog can
-name managed dictionaries, but never substitute cached dictionary contents.
+Hidden unused dictionary names may be absent from native enumeration.
+Explicit source names permit build verification; extraction cannot guarantee
+complete discovery. Definition values always come from the live observation.
 """
 
 from __future__ import annotations

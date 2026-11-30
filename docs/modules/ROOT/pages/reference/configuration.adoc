@@ -47,6 +47,13 @@ Storage-role paths must be disjoint, including under case-insensitive comparison
 Host paths, traversal, reserved Windows names, and paths escaping through symlinks are rejected.
 An empty directory can be absent after cloning; reading the manifest does not create it.
 
+== Repairing a manifest
+
+`status --json` reports the selected manifest and the field that needs editing.
+For example, `paths.design = "library/private"` overlaps `paths.library`; edit
+`paths.design` to a separate workspace location such as `design` and run `status`
+again. The manifest is never rewritten by diagnosis.
+
 == Project preferences
 
 A Project is a separate TOML file selected explicitly with `--project PATH` on Footprint or Board extraction.

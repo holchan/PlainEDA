@@ -1,7 +1,14 @@
 """Physical quantities in authored analysis studies."""
 
 import re
-from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation, localcontext
+from decimal import (
+    ROUND_HALF_EVEN,
+    Context,
+    Decimal,
+    DecimalException,
+    InvalidOperation,
+    localcontext,
+)
 from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -48,9 +55,16 @@ _UNIT_DIMENSION = {
 }
 
 
-def _scale_decimal(value: Decimal, exponent: int) -> Decimal:
+def scale_bounded_decimal(value: Decimal, exponent: int, coefficient: int = 1) -> Decimal:
+    """Scale exactly, bounding input digits and the canonical physical value."""
+    if not value.is_finite() or len(value.as_tuple().digits) > 128:
+        raise PlainEDAError("INVALID_NUMBER", "A finite, bounded decimal is required.")
+    if value.is_zero():
+        return Decimal(0)
     sign, digits, source_exponent = value.as_tuple()
-    return Decimal((sign, digits, cast(int, source_exponent) + exponent))
+    magnitude = int("".join(str(digit) for digit in digits)) * coefficient
+    scaled_digits = tuple(int(digit) for digit in str(magnitude))
+    return number(Decimal((sign, scaled_digits, cast(int, source_exponent) + exponent)))
 
 
 def parse_quantity(value: Value, path: Path, field: str, dimension: str) -> "Quantity":
@@ -93,14 +107,15 @@ def parse_quantity(value: Value, path: Path, field: str, dimension: str) -> "Qua
         ) from exc
     if not number.is_finite():
         _fail("NONFINITE_QUANTITY", "Study quantities must be finite.", path, field)
-    if len(number.as_tuple().digits) > 128 or abs(number.adjusted()) > 100:
+    try:
+        normalized = scale_bounded_decimal(number, selected[1])
+    except (PlainEDAError, DecimalException):
         _fail(
             "QUANTITY_OUT_OF_RANGE",
             "Study quantities need a bounded decimal literal.",
             path,
             field,
         )
-    normalized = _scale_decimal(number, selected[1])
     from plaineda.analysis.model import Quantity
 
     return Quantity(value, normalized, _CANONICAL_UNIT[dimension], match.group("number"), unit)

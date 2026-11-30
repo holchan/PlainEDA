@@ -1,7 +1,10 @@
 """Semantic rename changes only declared references and publishes complete valid closures."""
 
 import io
+import json
 import shutil
+import subprocess
+import sys
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
@@ -68,7 +71,7 @@ def authored_tree(root):
     return {
         path.relative_to(root).as_posix(): path.read_bytes()
         for path in root.rglob("*")
-        if path.is_file() and ".plaineda" not in path.parts
+        if path.is_file() and ".plaineda" not in path.relative_to(root).parts
     }
 
 
@@ -698,7 +701,7 @@ class RefactorTests(unittest.TestCase):
                     raise PlainEDAError("TEST_FAILURE", "Injected final validation failure.")
 
             with self.assertRaises(PlainEDAError):
-                plan.apply(root / "state", fail_after_publish)
+                plan.apply(root / ".plaineda/state", fail_after_publish)
             self.assertEqual(authored_tree(root), before)
 
     def test_candidate_tampering_fails_without_publishing_unreviewed_content(self):
@@ -716,7 +719,7 @@ class RefactorTests(unittest.TestCase):
                     )
 
             with self.assertRaises(PlainEDAError) as error:
-                plan.apply(root / "state", tamper)
+                plan.apply(root / ".plaineda/state", tamper)
             self.assertEqual(error.exception.diagnostic.code, "CANDIDATE_CHANGED")
             self.assertEqual(authored_tree(root), before)
 
@@ -796,6 +799,213 @@ class RefactorTests(unittest.TestCase):
                     self.assertEqual(main(arguments), 0)
                 self.assertIn('"scope"', output.getvalue())
             self.assertEqual(source.read_bytes(), before)
+
+    def test_board_layer_cli_renames_rigid_flex_with_or_without_native_imports(self):
+        from plaineda.board.source import load as load_board
+        from plaineda.native.allegro.board.technology import plan as plan_technology
+
+        script = """
+import importlib.abc
+import sys
+from pathlib import Path
+
+blocked = sys.argv.pop(1) == "blocked"
+sys.path.insert(0, str(Path.cwd() / "src"))
+attempts = []
+
+class RefuseNative(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "plaineda.native" or fullname.startswith("plaineda.native."):
+            attempts.append(fullname)
+            raise AssertionError(f"Source rename imported {fullname}")
+
+if blocked:
+    sys.meta_path.insert(0, RefuseNative())
+from plaineda.cli import main
+code = main(sys.argv[1:])
+assert attempts == [], attempts
+if blocked:
+    assert not any(name.startswith("plaineda.native") for name in sys.modules)
+raise SystemExit(code)
+"""
+        for mode in ("available", "blocked"):
+            with self.subTest(mode=mode), temporary_directory() as root:
+                shutil.copytree(EXAMPLES / "board/rigid-flex", root / "design")
+                source = root / "design/board.toml"
+                technology_path = source.parent / "board.sources/technology.toml"
+                before = authored_tree(root)
+                original = load_board(source).value
+                for apply_rename in (False, True):
+                    arguments = [
+                        "--json",
+                        "refactor",
+                        "rename",
+                        str(source),
+                        "board-layer",
+                        "FLEX_DIELECTRIC",
+                        "FLEX_CORE",
+                    ]
+                    if apply_rename:
+                        arguments.append("--apply")
+                    result = subprocess.run(
+                        [sys.executable, "-c", script, mode, *arguments],
+                        cwd=EXAMPLES.parents[1],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["applied"], apply_rename)
+                    self.assertEqual(
+                        [
+                            (Path(row["file"]), row["field"], row["before"], row["after"])
+                            for row in report["changes"]
+                        ],
+                        [
+                            (technology_path, "layers.1.name", "FLEX_DIELECTRIC", "FLEX_CORE"),
+                            (
+                                technology_path,
+                                "stackups.1.layers.1",
+                                "FLEX_DIELECTRIC",
+                                "FLEX_CORE",
+                            ),
+                        ],
+                    )
+                    if not apply_rename:
+                        self.assertEqual(authored_tree(root), before)
+                renamed = load_board(source).value
+                self.assertEqual(
+                    renamed,
+                    replace(
+                        original,
+                        technology=replace(
+                            original.technology,
+                            layers=tuple(
+                                replace(layer, name="FLEX_CORE")
+                                if layer.name == "FLEX_DIELECTRIC"
+                                else layer
+                                for layer in original.technology.layers
+                            ),
+                            stackups=tuple(
+                                replace(stack, layers=("TOP", "FLEX_CORE", "BOTTOM"))
+                                if stack.name == "FLEX"
+                                else stack
+                                for stack in original.technology.stackups
+                            ),
+                        ),
+                    ),
+                )
+                self.assertEqual(renamed.technology.layers[1].thickness, Decimal("0.1"))
+                self.assertEqual(renamed.technology.zones[0].stackup, "FLEX")
+                after = authored_tree(root)
+                self.assertEqual(
+                    {name for name in before if before[name] != after[name]},
+                    {"design/board.sources/technology.toml"},
+                )
+                self.assertEqual(before.keys(), after.keys())
+                with self.assertRaises(PlainEDAError) as error:
+                    plan_technology(renamed.technology, geometry=False, units=renamed.units)
+                self.assertEqual(
+                    error.exception.diagnostic.code, "BOARD_NATIVE_STACKUP_UNCLASSIFIED"
+                )
+                self.assertEqual(error.exception.diagnostic.location, "technology.stackups")
+
+    def test_board_layer_refusals_preserve_sources(self):
+        cases = (
+            ("FLEX_DIELECTRIC", "CORE", None, "REFACTOR_KEY_COLLISION"),
+            ("FLEX_DIELECTRIC", "TOP", None, "REFACTOR_KEY_COLLISION"),
+            ("FLEX_DIELECTRIC", "BOTTOM", None, "REFACTOR_KEY_COLLISION"),
+            ("TOP", "OUTER", None, "REFACTOR_KEY_NOT_FOUND"),
+            ("BOTTOM", "OUTER", None, "REFACTOR_KEY_NOT_FOUND"),
+            ("TOP", "OUTER", "TOP", "INVALID_RENAME"),
+            ("BOTTOM", "OUTER", "BOTTOM", "INVALID_RENAME"),
+            ("FLEX_DIELECTRIC", " ", None, "BOARD_INVALID_NAME"),
+        )
+        for old, new, override, code in cases:
+            for apply_rename in (False, True):
+                with (
+                    self.subTest(old=old, new=new, override=override, apply=apply_rename),
+                    temporary_directory() as root,
+                ):
+                    shutil.copytree(EXAMPLES / "board/rigid-flex", root / "design")
+                    source = root / "design/board.toml"
+                    technology_path = source.parent / "board.sources/technology.toml"
+                    if override:
+                        technology = load(technology_path)
+                        write(
+                            technology_path,
+                            technology.with_field(
+                                "layers",
+                                (
+                                    *sequence(technology.require("layers")),
+                                    table(
+                                        freeze({"name": override, "thickness": Decimal("0.035")})
+                                    ),
+                                ),
+                            ),
+                        )
+                    before = authored_tree(root)
+                    arguments = [
+                        "--json",
+                        "refactor",
+                        "rename",
+                        str(source),
+                        "board-layer",
+                        old,
+                        new,
+                    ]
+                    if apply_rename:
+                        arguments.append("--apply")
+                    with redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(main(arguments), 1)
+                    report = json.loads(output.getvalue())
+                    self.assertEqual(report["error"], code)
+                    if override:
+                        self.assertIn(override, report["message"])
+                        self.assertIn("built-in", report["message"])
+                    self.assertEqual(authored_tree(root), before)
+
+    def test_board_layer_rename_validates_all_selected_roots_on_staged_graph(self):
+        from plaineda.board.source import load as load_board
+
+        with temporary_directory() as root:
+            shutil.copytree(EXAMPLES / "board/rigid-flex", root / "design")
+            source = root / "design/board.toml"
+            consumer = root / "consumer.toml"
+            write(
+                consumer,
+                {
+                    "schema": "plaineda/board/1",
+                    "id": "consumer",
+                    "name": "Consumer",
+                    "units": "mm",
+                    "accuracy": 4,
+                    "technology": {"ref": "design/board.sources/technology.toml"},
+                },
+            )
+            before = consumer.read_bytes()
+            plan, validate = prepare(
+                source,
+                "board-layer",
+                "FLEX_DIELECTRIC",
+                "FLEX_CORE",
+                EMPTY_RESOLVER,
+                within=(consumer,),
+            )
+            invalid = root / "invalid.toml"
+            write(invalid, load(consumer).with_field("name", " "))
+            with self.assertRaises(PlainEDAError) as error:
+                validate(((invalid, consumer),))
+            self.assertEqual(error.exception.diagnostic.code, "BOARD_INVALID_NAME")
+            self.assertEqual(consumer.read_bytes(), before)
+            plan.apply(root / "state", validate)
+            self.assertEqual(consumer.read_bytes(), before)
+            self.assertEqual(
+                load_board(consumer).value.technology.stackups[1].layers,
+                ("TOP", "FLEX_CORE", "BOTTOM"),
+            )
 
     def test_board_refactor_closes_cset_layers_matchgroup_pinpairs_pin_override_and_region_targets(
         self,
