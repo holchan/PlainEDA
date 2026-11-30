@@ -727,6 +727,11 @@ def _verify_definition_text(
                     for block in converted.text_blocks
                     if block.id in {item.block for item in expected}
                 }
+                | (
+                    {1}
+                    if any(item.block is None and item.font_style is None for item in expected)
+                    else set()
+                )
             )
             received = sorted({str(item.attributes.get("textBlock")) for item in actual})
             raise PlainEDAError(
