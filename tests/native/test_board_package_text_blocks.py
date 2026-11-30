@@ -242,9 +242,13 @@ def test_incompatible_or_aliased_blocks_preserve_replace_destination():
     print(f"Package text refusal evidence: {root}", flush=True)
     board = package_board(root, 21)
     destination = root / "existing.brd"
-    # This is an existing caller-owned destination; neither preflight nor an
-    # independently detected binding remap may replace even these sentinel bytes.
-    destination.write_bytes(b"EXISTING BOARD MUST SURVIVE\n")
+    source = write_source(board, root / "existing-source/board.toml")
+    cli("build", source, "--output", destination)
+    check_refusals(root, board, destination)
+
+
+def check_refusals(root, board, destination):
+    """Keep a previously verified native Board usable after either refusal."""
     guard = content_digest(destination)
     for case in ("unequal", "aliased"):
         definitions = []
