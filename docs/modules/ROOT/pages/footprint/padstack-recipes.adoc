@@ -63,6 +63,39 @@ The adapter recognizes this historical name only when its complete boundary exac
 The readable recipe uses `OBLONG_Y`, and the extraction evidence records the verified equivalence.
 A matching bounding box alone is insufficient.
 
+== Trace a land and antipad dimension
+
+A layer can have several pad categories. A TOP land (`REGULAR`) and TOP `ANTIPAD`
+are separate slots even when their widths are equal.
+`inspect` presents pads in normalized order; an inspected `index` addresses that
+order, while a `facts` selector matches the complete inspected row.
+`why` follows the selected slot to its authored row rather than treating the
+inspected index as an authored source index.
+
+For example, in a copy of the SMC0402 recipe, put the 22 mil TOP land before the
+34 mil TOP antipad after the two mask rows. Inspect and follow both widths:
+
+[source,shell]
+----
+python plaineda.py inspect footprint.toml --json
+python plaineda.py why footprint.toml 'padstacks[name=SM_LLB_PAD4].pads[index=2].width' --json
+python plaineda.py why footprint.toml 'padstacks[name=SM_LLB_PAD4].pads[index=3].width' --json
+----
+
+The inspected antipad at index 2 reports 34 from authored `pads[index=3].width`;
+the inspected land at index 3 reports 22 from authored `pads[index=2].width`.
+Reordering the authored rows or setting both widths to 22 does not merge their origins.
+A selector-only `pads[selector=TOP]` query is ambiguous and reports `DUPLICATE_ID`.
+When a category appears on several layers, use the inspected index or facts to select
+one slot. Standard soldermask and pastemask category aliases use the same slot rule.
+
+File and Ref origins retain the supplying leaf and its selected section, such as
+`profiles.normal.pads[index=3].width` in a shared catalog.
+For a composition, an edit through a unique selector such as
+`pads[category=REGULAR].width` cites both the base land and its controlling
+`compose-edit` operation. An explicit set to the inherited width still controls
+that field; the unaffected antipad continues to cite its base slot.
+
 == Pad-derived route keepouts
 
 Define a route keepout as a `KEEPOUT` pad in the recipe.
