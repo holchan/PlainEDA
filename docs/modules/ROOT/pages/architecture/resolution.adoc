@@ -53,6 +53,40 @@ The same rule applies to shared Footprints, Modules and ViaStructures, retaining
 Each selected definition resolves its own children at their declarations.
 Absolute Refs and logical provider spelling remain unchanged.
 
+An Analysis study can select a table in a shared catalog:
+
+[source,toml]
+----
+ref = "library/catalog.toml"
+section = "studies.nominal"
+----
+
+The catalog declares the same study fields as a standalone source:
+
+[source,toml]
+----
+[studies.nominal]
+schema = "plaineda/analysis/1"
+kind = "circuit-transient"
+circuit = "discharge.cir"
+initial_state = "device-initial-conditions"
+save = ["V(out,0)"]
+
+[studies.nominal.time]
+stop = "5 us"
+maximum_step = "10 ns"
+output_step = "50 ns"
+----
+
+Here `discharge.cir` resolves beside `library/catalog.toml`.
+Additional named studies use the same fields under their own catalog tables;
+the entry's `section` selects one explicitly.
+Validation, inspection, graph, comparison and circuit deck planning retain that selection.
+Study-field diagnostics and explanations include the selected section, such as
+`studies.nominal.circuit`; circuit statement lines and geometry fields retain their own locations.
+The snapshot includes the entry, any forwarding Refs, the catalog and the selected input closure.
+Unreferenced files beside the entry do not become inputs.
+
 A named library provider uses `plaineda-library.toml` with schema `plaineda/library-index/1` and explicit `artifacts` entries containing `id` and `path`.
 An index can point at arbitrary source filenames. A library folder is never scanned to invent semantic membership.
 Each index ID is an unqualified complete `domain:name`, such as `symbol:part@A:v1`.
