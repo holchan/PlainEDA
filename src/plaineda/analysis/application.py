@@ -11,6 +11,7 @@ from plaineda.analysis import (
     em_ports,
     network,
     port_geometry,
+    power_map,
     rc_response,
     thermal,
 )
@@ -52,6 +53,7 @@ from plaineda.application import (
     SourceType,
 )
 from plaineda.board import source as board_source
+from plaineda.core.comparison import Change
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, sequence, table
 from plaineda.core.provenance import Provenance, explain
@@ -379,6 +381,10 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     """Adapt one validated typed study to the existing shared application surface."""
     _ = context
     root = graph.resolve_table(path)
+    if root.get("schema") == power_map.SCHEMA:
+        model = power_map.resolve(path, graph)
+        facts = power_map.document(model)
+        return Loaded("analysis", model.document, facts, graph.snapshot(), inspection=facts)
     if root.get("schema") == port_geometry.SCHEMA:
         geometry = port_geometry.parse(root, graph.owner(root, path))
         facts = port_geometry.document(geometry)
@@ -400,6 +406,25 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
         _semantic(study),
         graph.snapshot(),
         inspection=_inspection(study),
+    )
+
+
+def compare_sources(before: Loaded, after: Loaded) -> tuple[Change, ...] | None:
+    """Bind standalone port-geometry differences to each operand's inspection order."""
+    if (
+        before.document.get("schema") != port_geometry.SCHEMA
+        or after.document.get("schema") != port_geometry.SCHEMA
+    ):
+        return None
+    if before.path is None or after.path is None:
+        raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Comparison requires source paths.")
+    return port_geometry.compare(
+        before.semantic,
+        after.semantic,
+        before.display,
+        after.display,
+        before.path,
+        after.path,
     )
 
 
@@ -530,6 +555,8 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
         return explain(graph, graph.document(owner), path, owner)
     if value.document.get("schema") == dielectric.SCHEMA:
         return dielectric.provenance(graph, owner, value.display, path)
+    if value.document.get("schema") == power_map.SCHEMA:
+        return power_map.provenance(graph, owner, value.display, path)
     study = resolve_study(owner, graph)
     if isinstance(study, CircuitTransientStudy) and path[:1] == ("circuit_semantics",):
         origins = explain(graph, study.document, ("circuit",), study.path)
@@ -647,6 +674,8 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
 
 def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
     document = value.display
+    if document.get("schema") == power_map.SCHEMA:
+        return (("Kind", "power-map"), *power_map.summary_rows(document))
     if document.get("schema") == port_geometry.SCHEMA:
         return (
             ("Kind", "port-geometry"),
@@ -745,6 +774,7 @@ def descriptors() -> tuple[Descriptor, ...]:
                 SourceType(SCHEMA),
                 SourceType(dielectric.SCHEMA),
                 SourceType(port_geometry.SCHEMA),
+                SourceType(power_map.SCHEMA),
             ),
             load,
             build=build,
@@ -755,5 +785,6 @@ def descriptors() -> tuple[Descriptor, ...]:
             summary=summary,
             provenance=provenance,
             reference=provide,
+            differ=compare_sources,
         ),
     )

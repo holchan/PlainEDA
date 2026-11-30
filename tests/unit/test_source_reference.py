@@ -30,23 +30,30 @@ class SourceReferenceTests(unittest.TestCase):
             contract.schema
             for contract in (*SYMBOL_CONTRACTS, *SCHEMATIC_CONTRACTS, *BOARD_CONTRACTS)
         }
-        analysis = registry().reference("analysis", ReferenceRequest(schema="circuit-transient"))
-        self.assertEqual(analysis.require("format"), "plaineda/source-reference/1")
+        api = registry()
+        for descriptor in api.descriptors:
+            if descriptor.domain != "analysis":
+                continue
+            for source in descriptor.sources:
+                with self.subTest(schema=source.schema):
+                    reference = api.reference(descriptor.id, ReferenceRequest(schema=source.schema))
+                    self.assertEqual(reference.require("format"), "plaineda/source-reference/1")
+                    self.assertEqual(source_tag(reference), source.schema)
+                    self.assertEqual(
+                        reference.require("type_graph_format"), "plaineda/type-reference/1"
+                    )
+                    known.add(source_tag(reference))
+        analysis = api.reference("analysis", ReferenceRequest(schema="circuit-transient"))
         self.assertEqual(source_tag(analysis), "plaineda/analysis/1")
         self.assertEqual(
             {table(field).require("name") for field in sequence(analysis.require("fields"))},
             {"schema", "kind", "circuit", "initial_state", "time", "save"},
         )
-        self.assertEqual(analysis.require("type_graph_format"), "plaineda/type-reference/1")
-        known.add(source_tag(analysis))
-        known.add("plaineda/dielectric-characterization/1")
-        geometry = registry().reference("analysis", ReferenceRequest(schema="port-geometry"))
-        self.assertEqual(source_tag(geometry), "plaineda/port-geometry/1")
+        geometry = api.reference("analysis", ReferenceRequest(schema="port-geometry"))
         self.assertEqual(
             {table(field).require("name") for field in sequence(geometry.require("fields"))},
             {"schema", "length_unit", "conductors", "sheets"},
         )
-        known.add(source_tag(geometry))
         for descriptor in registry().descriptors:
             for source in descriptor.sources:
                 self.assertIn(source.schema, known, descriptor.id)

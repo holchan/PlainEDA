@@ -52,6 +52,39 @@ def test_stored_power_and_derived_voltage_keep_public_output(capsys, report, bef
     assert power["sha256"] == voltage["sha256"] == hashlib.sha256(RAW).hexdigest()
 
 
+def test_csdf_query_units_scale_before_seconds_order_and_keep_stored_provenance(capsys, tmp_path):
+    assert RAW.count(b"XEND='1.000E-05'") == 2
+    assert RAW.count(b"#C 1.0000000000E-05") == 2
+    raw = RAW.replace(b"XEND='1.000E-05'", b"XEND='1.000E88'")
+    raw = raw.replace(b"#C 1.0000000000E-05", b"#C 1.0000000000E88")
+    report = tmp_path / "wide-time waveform.csd"
+    report.write_bytes(raw)
+
+    results = []
+    for arguments in (
+        ("W(R1)", "--at", "1e100 ps"),
+        ("W(R1)", "--at", "1e88 s"),
+        ("W(R1)", "--at-s", "1e88"),
+    ):
+        code, result = invoke(capsys, report, *arguments)
+        assert code == 0
+        results.append(result)
+
+    assert results[0] == results[1] == results[2]
+    assert (results[0]["value"], results[0]["unit"]) == ("3.697E-03", "W")
+    assert results[0]["time_token"] == "1.0000000000E88"
+    assert results[0]["record_line"] == 60
+
+    code, missing = invoke(capsys, report, "W(R1)", "--at", "2e100 ps")
+    assert code == 1
+    assert missing["error"] == "RESULT_TIME_UNAVAILABLE"
+    assert "1.0000000000E88" in missing["message"]
+
+    code, outside = invoke(capsys, report, "W(R1)", "--at", "1e112 ps")
+    assert code == 1
+    assert outside["error"] == "RESULT_TIME_UNAVAILABLE"
+
+
 def test_digital_records_keep_duplicate_time_and_file_order(capsys, report):
     code, events = invoke(capsys, report, "--events", "--at", "46 ns")
     assert code == 0

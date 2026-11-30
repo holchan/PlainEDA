@@ -103,6 +103,104 @@ class ProjectionProvenanceTests(unittest.TestCase):
         self.assertEqual(rows[1].require("openings"), ("copper.shapes[index=0].voids[index=0]",))
         self.assertEqual(rows[2].require("copper"), ("copper.shapes[index=1]",))
 
+    def test_coplanar_shapes_do_not_hide_reference_openings_or_change_selectors(self):
+        copper = self.root / "copper.toml"
+        original = copper.read_text(encoding="utf-8")
+        baseline = {"covered": 14, "opening": 2, "layer-absent": 4, "uncovered": 0}
+        for x, y in ((2, 2), (6, 4.5)):
+            for reverse in (False, True):
+                with self.subTest(origin=(x, y), reverse=reverse):
+                    extra = (
+                        '\n[[shapes]]\nnet = "GND"\nlayer = "TOP"\n'
+                        '[shapes.boundary]\ntype = "path"\nclosed = true\n'
+                        f'start = [{x}, {y}]\nsegments = [\n'
+                        f'{{ kind = "line", to = [{x + 1}, {y}] }},\n'
+                        f'{{ kind = "line", to = [{x + 1}, {y + 1}] }},\n'
+                        f'{{ kind = "line", to = [{x}, {y + 1}] }},\n'
+                        f'{{ kind = "line", to = [{x}, {y}] }}]\n'
+                    )
+                    source = original + extra
+                    if reverse:
+                        header, *shapes = source.split("[[shapes]]")
+                        source = header + "".join("[[shapes]]" + row for row in reversed(shapes))
+                    copper.write_text(source, encoding="utf-8")
+                    study = (FIXTURE / "study.toml").read_text(encoding="utf-8")
+                    if reverse:
+                        header, first, second = study.split("[[ports]]")
+                        second, sweep = second.split("[sweep]")
+                        study = (
+                            header + "[[ports]]" + second + "[[ports]]" + first + "[sweep]" + sweep
+                        )
+                    self.study.write_text(study, encoding="utf-8")
+                    loaded = self.load()
+                    projection = table(loaded.display.require("return_projection"))
+                    self.assertEqual(dict(table(projection.require("lengths")).entries), baseline)
+                    rows = self.rows(loaded)
+                    opening = next(
+                        row for row in rows
+                        if {row.require("from"), row.require("to")} == {(6, 5), (7, 5)}
+                    )
+                    self.assertEqual(opening.require("state"), "opening")
+                    self.assertEqual(opening.require("from"), (7, 5) if reverse else (6, 5))
+                    selector, = sequence(opening.require("openings"))
+                    board = self.load_board()
+                    self.assertEqual(self.void_extent(board, text(selector)), (6, 10))
+                    shape_path = field_path(text(selector))[:-1]
+                    self.assertEqual(self.api.read(board, (*shape_path, "layer")).value, "BOTTOM")
+                    end = "to" if reverse else "from"
+                    owners = self.owners(self.read(loaded, rows.index(opening), end))
+                    source_index = 2 if reverse else 0
+                    self.assertIn(
+                        ("copper.toml", f"shapes[index={source_index}].voids[index=0].start"),
+                        owners,
+                    )
+
+    def test_signal_layer_must_exist_on_positive_length_stackup_spans(self):
+        self.replace("technology.toml", 'layers = ["TOP", "CORE"]', 'layers = ["CORE", "BOTTOM"]')
+        loaded = self.load()
+        projection = table(loaded.display.require("return_projection"))
+        self.assertEqual(projection.require("status"), "unavailable")
+        self.assertEqual(projection.require("reason"), "signal-layer-absent")
+        self.assertEqual(projection.require("width"), Decimal("0.20"))
+        self.assertEqual(len(sequence(projection.require("width_scopes"))), 3)
+        self.assertIsNone(projection.get("lengths"))
+        field = text(projection.require("field"))
+        board = self.load_board()
+        self.assertEqual(self.api.read(board, field_path(field)).value, ("CORE", "BOTTOM"))
+        self.assertIn(
+            ("technology.toml", "stackups[index=1].layers"),
+            self.owners(self.api.explain(board, field_path(field))),
+        )
+        self.replace("technology.toml", "[9,", "[22,")
+        self.replace("technology.toml", "[13,", "[24,")
+        projection = table(self.load().display.require("return_projection"))
+        self.assertEqual(dict(table(projection.require("lengths")).entries), {
+            "covered": 17, "opening": 3, "layer-absent": 0, "uncovered": 0,
+        })
+
+    def test_primary_signal_layer_absence_applies_outside_zones(self):
+        self.replace(
+            "technology.toml", 'layers = ["TOP", "CORE", "BOTTOM"]',
+            'layers = ["CORE", "BOTTOM"]',
+        )
+        projection = table(self.load().display.require("return_projection"))
+        self.assertEqual(projection.require("reason"), "signal-layer-absent")
+        board = self.load_board()
+        field = field_path(text(projection.require("field")))
+        self.assertEqual(self.api.read(board, field).value, ("CORE", "BOTTOM"))
+        self.assertIn(
+            ("technology.toml", "stackups[index=0].layers"),
+            self.owners(self.api.explain(board, field)),
+        )
+        self.replace("technology.toml", 'layers = ["TOP", "CORE"]',
+                     'layers = ["TOP", "CORE", "BOTTOM"]')
+        self.replace("technology.toml", "[9,", "[1,")
+        self.replace("technology.toml", "[13,", "[24,")
+        projection = table(self.load().display.require("return_projection"))
+        self.assertEqual(dict(table(projection.require("lengths")).entries), {
+            "covered": 17, "opening": 3, "layer-absent": 0, "uncovered": 0,
+        })
+
     def test_reversed_route_and_ports_keep_physical_endpoint_owners(self):
         self.replace(
             "board.toml",

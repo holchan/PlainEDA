@@ -19,6 +19,11 @@ plaineda why path/to/artwork.toml entities
 plaineda diff path/to/artifact.toml path/to/reviewed.toml
 ----
 
+An EM lumped-port study diff compares ordered port facts and complete referenced
+geometry: every conductor bound and sheet face, normalized in exact millimeters.
+For example, moving GUARD's y bounds from 1.25/1.5 mm to 1.75/2 mm appears in
+the study diff even when the port contacts stay in place.
+
 Validation resolves the complete declared closure and checks typed semantic state.
 Absolute references remain valid unless portability is requested.
 Inspection exposes resolved state; graph/ref operations expose concrete dependencies and digests.

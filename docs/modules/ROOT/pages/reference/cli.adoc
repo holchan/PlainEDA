@@ -131,8 +131,8 @@ options:
   --voltage POSITIVE NEGATIVE
   --events              Stored CSDF digital updates
   --input-impedance PORT
-                        Input impedance at port 1 or 2; other port terminated
-                        in the common reference
+                        Input impedance at a measured port; for two ports, the
+                        other is matched to the reference
   --coordinates         List exact stored coordinates and source lines
   --json                Emit JSON for automation
   --workspace PATH      Select a workspace explicitly

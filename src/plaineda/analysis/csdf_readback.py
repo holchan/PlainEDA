@@ -51,16 +51,19 @@ def invalid(line: int, message: str) -> ReportError:
     )
 
 
-def number(token: str, line: int) -> Decimal:
-    """Read a bounded finite literal without caller-context arithmetic."""
+def number(token: str, line: int, *, scale_exponent: int = 0) -> Decimal:
+    """Read a bounded literal and check its exact normalized decimal order."""
     if len(token) > 160 or NUMBER.fullmatch(token) is None:
         raise invalid(line, "invalid decimal token or literal longer than 160 characters")
     exponent = re.search(r"[eE]([+-]?[0-9]+)$", token)
     if exponent and abs(int(exponent[1])) > 300:
         raise invalid(line, "decimal exponent out of range")
-    value = Decimal(token)
-    if len(value.as_tuple().digits) > 128 or (value and abs(value.adjusted()) > 99):
-        raise invalid(line, "decimal exceeds 128 significant digits or order -99 through 99")
+    literal = Decimal(token)
+    if len(literal.as_tuple().digits) > 128:
+        raise invalid(line, "decimal exceeds 128 significant digits")
+    value = scaled(literal, scale_exponent)
+    if value and abs(value.adjusted()) > 99:
+        raise invalid(line, "decimal order outside -99 through 99")
     return value
 
 
@@ -74,9 +77,12 @@ def parse_time(token: str, *, bare_seconds: bool = False) -> Decimal:
             len(parts) < 2 or any(parts[1:-1]) or unit not in ("s", "ms", "us", "ns", "ps")
         ):
             raise invalid(1, "unsupported time syntax")
-        value = number(literal, 1)
-        value = scaled(value, {"s": 0, "ms": -3, "us": -6, "ns": -9, "ps": -12}[unit])
-        if value < 0 or (value and abs(value.adjusted()) > 99):
+        value = number(
+            literal,
+            1,
+            scale_exponent={"s": 0, "ms": -3, "us": -6, "ns": -9, "ps": -12}[unit],
+        )
+        if value < 0:
             raise invalid(1, "time outside supported range")
         return value
     except ReportError as error:

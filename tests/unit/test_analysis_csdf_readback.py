@@ -466,6 +466,43 @@ class CsdfReadbackTests(unittest.TestCase):
                 parse_time(token)
             self.assertEqual(caught.exception.diagnostic.code, "RESULT_TIME_UNAVAILABLE")
 
+    def test_time_decimal_order_is_checked_after_exact_unit_scaling(self):
+        with localcontext() as context:
+            context.prec = 2
+            context.Emin = -2
+            context.Emax = 2
+            for signal in context.traps:
+                context.traps[signal] = True
+
+            self.assertEqual(parse_time("1e111 ps"), Decimal("1e99"))
+            self.assertEqual(parse_time("1e-87 ps"), Decimal("1e-99"))
+            self.assertFalse(any(context.flags.values()))
+
+            for token in ("1e112 ps", "1e-88 ps"):
+                with self.subTest(token=token), self.assertRaises(ReportError) as caught:
+                    parse_time(token)
+                self.assertEqual(caught.exception.diagnostic.code, "RESULT_TIME_UNAVAILABLE")
+                self.assertFalse(any(context.flags.values()))
+
+    def test_time_zero_and_written_literal_digit_limits_are_distinct(self):
+        self.assertEqual(parse_time("0e300 ps"), Decimal("0"))
+        for token in ("0e301 ps", "1." + "1" * 128 + " s"):
+            with self.subTest(token=token), self.assertRaises(ReportError) as caught:
+                parse_time(token)
+            self.assertEqual(caught.exception.diagnostic.code, "RESULT_TIME_UNAVAILABLE")
+
+        self.assertEqual(parse_time("1." + "1" * 127 + " s"), Decimal("1." + "1" * 127))
+
+    def test_stored_analog_numeric_order_error_uses_the_word_source_line(self):
+        malformed = RAW.replace(b"3.697E-03:17", b"1e100:17", 1)
+        with self.assertRaises(ReportError) as caught:
+            read(malformed)
+        self.assertEqual(caught.exception.diagnostic.code, "RESULT_CSDF_INVALID")
+        self.assertEqual(caught.exception.line, 63)
+
+        accepted = read(RAW.replace(b"3.697E-03:17", b"1e99:17", 1))
+        self.assertEqual(accepted.query("W(R1)", Decimal("1e-5")).value, "1e99")
+
     def test_diagnostics_locate_the_changed_record_word_header_and_control(self):
         for old, new, line in (
             (b"COMPLEXVALUES='NO'", b"COMPLEXVALUES='YES'", 7),

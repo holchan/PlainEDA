@@ -17,7 +17,7 @@ from plaineda.core.document import canonical_json, dumps, freeze, table
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_graph import SourceGraph
 from tests.support import temporary_directory
-from tests.unit.test_analysis_return_connectivity import rectangle
+from tests.unit.test_analysis_return_connectivity import island_copper, rectangle
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/board-return-connectivity"
 
@@ -322,6 +322,94 @@ class DcContinuityTests(unittest.TestCase):
             rail = doc["continuity"][key]
             self.assertEqual((rail["status"], rail["reason"]), ("conflict", "distinct-net-contact"))
             self.assertEqual(len(rail["pairs"]), 1)
+
+    def test_foreign_contacts_are_reported_only_on_terminal_reachable_pieces(self):
+        shutil.copyfile(
+            FIXTURE / "board-return-connectivity" / "board.toml", self.package / "board.toml"
+        )
+        cases = (
+            (("10.5", "5.5", "11.5", "6.5"), "connected", None),
+            (("9.5", "5.5", "10", "6.5"), "connected", None),
+            (("8.5", "5.5", "9.5", "6.5"), "conflict", "distinct-net-contact"),
+            (
+                ("9", "5.5", "9.5", "6.5"),
+                "unverified",
+                "possible-distinct-net-contact",
+            ),
+            (("8.5", "5.5", "10", "6.5"), "conflict", "distinct-net-contact"),
+        )
+        connected_path = None
+        expected_connected_path = [
+            "J1.2",
+            "routing.vias[index=0]",
+            "copper.shapes[index=0]",
+            "routing.vias[index=1]",
+            "J2.2",
+        ]
+        conflict_pairs = None
+        for bounds, status, reason in cases:
+            with self.subTest(bounds=bounds):
+                self.edit(
+                    "copper.toml",
+                    lambda doc, bounds=bounds: doc.update(shapes=island_copper(bounds)),
+                )
+                doc, _ = self.inspect()
+                result = doc["continuity"]["return_path"]
+                self.assertEqual((result["status"], result.get("reason")), (status, reason))
+                if status == "connected":
+                    self.assertEqual(result["path"], expected_connected_path)
+                    if connected_path is None:
+                        connected_path = result["path"]
+                else:
+                    self.assertEqual(
+                        result["pairs"],
+                        [["copper.shapes[index=0]", "copper.shapes[index=1]"]],
+                    )
+                    if status == "conflict":
+                        conflict_pairs = result["pairs"]
+
+        self.edit(
+            "copper.toml",
+            lambda doc: doc.update(
+                shapes=island_copper(("8.5", "5.5", "9.5", "6.5"), reverse=True)
+            ),
+        )
+        reordered, _ = self.inspect()
+        reordered_return = reordered["continuity"]["return_path"]
+        self.assertEqual(
+            (reordered_return["status"], reordered_return["reason"]),
+            ("conflict", "distinct-net-contact"),
+        )
+        self.assertEqual(reordered_return["pairs"], conflict_pairs)
+
+        self.edit(
+            "copper.toml",
+            lambda doc: doc.update(
+                shapes=island_copper(("10.5", "5.5", "11.5", "6.5"), reverse=True)
+            ),
+        )
+        connected, _ = self.inspect()
+        connected_return = connected["continuity"]["return_path"]
+        self.assertEqual(connected_return["path"], connected_path)
+
+        def reverse_terminals(document):
+            source, sink = document["source"], document["sink"]
+            document["source"] = {
+                "positive": sink["positive"],
+                "negative": sink["negative"],
+                "voltage": source["voltage"],
+            }
+            document["sink"] = {
+                "positive": source["positive"],
+                "negative": source["negative"],
+                "current": sink["current"],
+            }
+
+        self.edit("study.toml", reverse_terminals)
+        reversed_terminals, _ = self.inspect()
+        self.assertEqual(
+            reversed_terminals["continuity"]["return_path"]["path"], connected_path[::-1]
+        )
 
     def test_both_displaced_rail_shapes_keep_canonical_diagnostics(self):
         def displace(doc):

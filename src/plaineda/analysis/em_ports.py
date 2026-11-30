@@ -8,6 +8,7 @@ from fractions import Fraction
 from math import prod
 from pathlib import Path
 
+from plaineda.analysis import port_geometry
 from plaineda.analysis.port_geometry import (
     LENGTH,
     SCHEMA,
@@ -220,8 +221,7 @@ def port_document(port: LumpedPort) -> Table:
     )
 
 
-def semantic(study: EmLumpedPortsStudy) -> Table:
-    """Return normalized selected port definitions in authored port order."""
+def _port_facts(study: EmLumpedPortsStudy) -> Table:
     return table(
         freeze(
             {
@@ -233,10 +233,15 @@ def semantic(study: EmLumpedPortsStudy) -> Table:
     )
 
 
+def semantic(study: EmLumpedPortsStudy) -> Table:
+    """Return ordered port facts and the complete normalized study geometry."""
+    return _port_facts(study).with_field("geometry", port_geometry.document(study.geometry))
+
+
 def inspection(study: EmLumpedPortsStudy) -> Table:
-    """Publish offline geometry facts with explicitly blocked native readiness."""
+    """Publish selected port facts without expanding the study's full geometry."""
     return (
-        semantic(study)
+        _port_facts(study)
         .with_field("geometry_source", str(study.geometry.path))
         .with_field(
             "output",

@@ -368,6 +368,14 @@ For example, removing all return copper reports `return-copper-missing` at `copp
 Human inspection displays the coverage refusal alongside the signal readings.
 An ambiguous or unsupported signal route supplies only the refusal, without inferred width or scopes.
 Rectangular outline, stackup zones, return copper, voids and active Regions are intersected along the routing axis; endpoints follow the declared port order and lengths use Board units.
+The active stackup must contain the signal layer on every positive-length span; PRIMARY applies outside zones.
+An absent signal layer makes coverage unavailable with `signal-layer-absent` and a Board selector for that stackup's `layers`; follow the selector with `why BOARD` to locate its declaration.
+A zone touching only a route endpoint does not determine a measured span.
+Reference copper must belong to the return Net on one distinct layer whose effective Board function is `signal` or `plane`.
+Coplanar return copper is excluded from coverage: it cannot fill a reference opening or make a distinct reference layer ambiguous.
+Only coplanar conducting return shapes report `coplanar-return-only` at `copper.shapes`; multiple distinct conducting reference layers report `ambiguous-return-layer`.
+Where the signal layer exists but the reference layer is absent, the measured interval remains `layer-absent`.
+Electrical continuity uses the complete Board, including coplanar copper, so unavailable coverage can accompany a `distinct-net-contact` conflict.
 Diagonal routes remain unavailable; a route running along a copper, void, zone or active Region rectangle edge reports `boundary-coincidence`.
 Route, `copper` and `openings` selectors use the Board inspection row order. Follow an `openings` selector directly in `plaineda inspect BOARD`; use `plaineda why STUDY 'return_projection.intervals[index=N].from'` to locate the authored void edge, including after source rows are reordered or through a shared Ref. `why` on a copper interval or width-scope endpoint identifies its contributing authored edge; a port-clipped endpoint retains its port and route anchor.
 `width_scopes` includes only Region-Class physical CSets with a minimum applicable to the signal layer.

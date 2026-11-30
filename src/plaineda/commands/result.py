@@ -31,7 +31,8 @@ def parser(sub: CommandGroup) -> argparse.ArgumentParser:
         "--input-impedance",
         type=int,
         metavar="PORT",
-        help="Input impedance at port 1 or 2; other port terminated in the common reference",
+        help="Input impedance at a measured port; "
+        "for two ports, the other is matched to the reference",
     )
     result.add_argument(
         "--coordinates", action="store_true", help="List exact stored coordinates and source lines"
@@ -87,24 +88,18 @@ def _show_inventory(
                 print(f"  {name} [{pspice_readback.UNITS[name[:2]]}]")
     else:
         rows = report.rows
-        print("Touchstone two-port S RI")
+        size = "one-port" if report.basis.ports == 1 else "two-port"
+        print(f"Touchstone {size} S RI")
         print(
             f"Frequency: {len(rows)} stored frequencies, "
             f"{rows[0].frequency} to {rows[-1].frequency} Hz"
         )
-        for ordinal in (1, 2):
+        for ordinal in range(1, report.basis.ports + 1):
             label = f": {report.basis.labels[ordinal - 1]}" if report.basis.labels else ""
             print(f"  Port {ordinal}{label}")
         print(f"Common reference: {report.basis.reference} ohm")
-        for name, outgoing, incident in (
-            ("S11", 1, 1),
-            ("S21", 2, 1),
-            ("S12", 1, 2),
-            ("S22", 2, 2),
-        ):
-            print(
-                f"  {name} [1] (dimensionless; outgoing port {outgoing}, incident port {incident})"
-            )
+        for name in report.quantities:
+            print(f"  {name} [1] (dimensionless; outgoing port {name[1]}, incident port {name[2]})")
     print("Use --coordinates for exact stored query points.")
     return 0
 
@@ -135,7 +130,11 @@ def run(args: argparse.Namespace) -> int:
         )
     try:
         raw = args.report.read_bytes()
-        csdf = (
+        declared = re.fullmatch(r"\.s([0-9]+)p", args.report.suffix, re.IGNORECASE)
+        declared_network = (
+            touchstone_readback.read(raw, ports=int(declared[1])) if declared else None
+        )
+        csdf = declared_network is None and (
             args.report.suffix.lower() == ".csd"
             or re.match(rb"#H[ \t]*(?:\r|\n|$)", raw.lstrip()) is not None
         )
@@ -145,7 +144,7 @@ def run(args: argparse.Namespace) -> int:
                     "RESULT_QUERY_INVALID",
                     "Input impedance requires Touchstone S RI data.",
                     str(args.report),
-                    "Use a two-port Touchstone export.",
+                    "Use a one-port or two-port Touchstone export.",
                 )
             waveform = csdf_readback.read(raw)
             if args.coordinates:
@@ -212,10 +211,10 @@ def run(args: argparse.Namespace) -> int:
                 str(args.report),
                 "Use frequency options for AC Print or Touchstone.",
             )
-        touchstone = args.report.suffix.lower() == ".s2p" or raw.lstrip().startswith(
-            (b"!", b"#", b"[")
+        touchstone = declared_network is not None or raw.lstrip().startswith((b"!", b"#", b"["))
+        report = declared_network or (
+            touchstone_readback.read(raw) if touchstone else pspice_readback.read(raw)
         )
-        report = touchstone_readback.read(raw) if touchstone else pspice_readback.read(raw)
         if args.input_impedance is not None and (
             not touchstone or args.quantity is not None or args.input_impedance not in (1, 2)
         ):
@@ -255,11 +254,16 @@ def run(args: argparse.Namespace) -> int:
                 impedance = report.input_impedance(args.input_impedance, hz)
                 result = impedance.document()
                 if not args.json:
+                    assumption = (
+                        f"port {3 - impedance.port} assumed terminated in "
+                        f"{report.basis.reference} ohm"
+                        if report.basis.ports == 2
+                        else f"single connector; file reference {report.basis.reference} ohm"
+                    )
                     print(
                         f"Input impedance port {impedance.port}: {impedance.value[0]} + "
                         f"({impedance.value[1]})j ohm at {impedance.operand.at_hz} Hz "
-                        f"(derived; port {3 - impedance.port} assumed terminated in "
-                        f"{report.basis.reference} ohm)"
+                        f"(derived; {assumption})"
                     )
                 else:
                     print(json.dumps(result, sort_keys=True, separators=(",", ":")))

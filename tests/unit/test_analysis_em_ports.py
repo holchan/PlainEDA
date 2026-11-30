@@ -46,6 +46,18 @@ class EmPortTests(unittest.TestCase):
     def loaded(self):
         return self.registry.load(self.path, application.Context(Resolver(())), portable=True)
 
+    def study_copy(self, name):
+        root = self.root / name
+        root.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(FIXTURE, root)
+        return root / "study.toml", root / "geometry/launch.toml"
+
+    def json_diff(self, left, right):
+        output = StringIO()
+        with redirect_stdout(output):
+            status = main(["--json", "diff", str(left), str(right)])
+        return status, json.loads(output.getvalue(), parse_float=Decimal)
+
     def change(self, path, field, value):
         parts = field.split(".")
 
@@ -89,6 +101,185 @@ class EmPortTests(unittest.TestCase):
                 e.relationship == "ref" and e.target == str(self.geometry)
                 for e in value.snapshot.edges
             )
+        )
+
+    def test_study_diff_includes_full_geometry_and_reverses_bounds(self):
+        left, _ = self.study_copy("guard-before")
+        right, right_geometry = self.study_copy("guard-after")
+        self.change(
+            right_geometry,
+            "conductors.GUARD",
+            {"min": [0, 1750, 400], "max": [10000, 2000, 600]},
+        )
+
+        status, result = self.json_diff(left, right)
+        self.assertEqual(status, 2)
+        self.assertFalse(result["equivalent"])
+        changes = result["changes"]
+        self.assertEqual(
+            [change["path"] for change in changes],
+            ["geometry.conductors.GUARD.max[1]", "geometry.conductors.GUARD.min[1]"],
+        )
+        by_path = {change["path"]: change for change in changes}
+        self.assertEqual(
+            (
+                by_path["geometry.conductors.GUARD.min[1]"]["before"],
+                by_path["geometry.conductors.GUARD.min[1]"]["after"],
+            ),
+            (Decimal("1.25"), Decimal("1.75")),
+        )
+        self.assertEqual(
+            (
+                by_path["geometry.conductors.GUARD.max[1]"]["before"],
+                by_path["geometry.conductors.GUARD.max[1]"]["after"],
+            ),
+            (Decimal("1.5"), Decimal("2")),
+        )
+
+        reverse_status, reverse = self.json_diff(right, left)
+        self.assertEqual(reverse_status, 2)
+        self.assertEqual(
+            [(c["path"], c["before"], c["after"]) for c in reverse["changes"]],
+            [(c["path"], c["after"], c["before"]) for c in changes],
+        )
+
+    def test_study_diff_detects_conductor_thickness_and_unselected_faces(self):
+        left, _ = self.study_copy("thickness-before")
+        right, right_geometry = self.study_copy("thickness-after")
+        self.change(
+            right_geometry,
+            "conductors.SIG",
+            {"min": [0, -1000, 1000], "max": [10000, 1000, 1400]},
+        )
+        status, result = self.json_diff(left, right)
+        self.assertEqual(status, 2)
+        self.assertEqual(
+            [(c["path"], c["before"], c["after"]) for c in result["changes"]],
+            [("geometry.conductors.SIG.max[2]", Decimal("1.2"), Decimal("1.4"))],
+        )
+        original = self.registry.load(left, application.Context(Resolver(())), portable=True)
+        thicker = self.registry.load(right, application.Context(Resolver(())), portable=True)
+        self.assertEqual(original.display.require("ports"), thicker.display.require("ports"))
+
+        face_before, _ = self.study_copy("face-before")
+        face_after, face_geometry = self.study_copy("face-after")
+        document = load(face_geometry)
+        sheets = table(document.require("sheets"))
+        launch = table(sheets.require("launch"))
+        faces = sequence(launch.require("faces"))
+        extra = freeze({"min": [5000, -1000, 0], "max": [5000, 1000, 1000]})
+        face_geometry.write_text(
+            dumps(
+                document.with_field(
+                    "sheets",
+                    sheets.with_field("launch", launch.with_field("faces", (*faces, extra))),
+                )
+            ),
+            encoding="utf-8",
+        )
+        status, result = self.json_diff(face_before, face_after)
+        self.assertEqual(status, 2)
+        self.assertTrue(
+            any(change["path"] == "geometry.sheets.launch.faces[2]" for change in result["changes"])
+        )
+        inspected = self.registry.load(
+            face_after, application.Context(Resolver(())), portable=True
+        ).display
+        self.assertEqual(len(sequence(inspected.require("ports"))), 2)
+        self.assertIsNone(inspected.get("geometry"))
+
+    def test_relocated_unit_and_face_order_equivalence_keeps_current_why_row(self):
+        original, _ = self.study_copy("study-original")
+        relocated, geometry_path = self.study_copy("relocated/deep/study")
+        document = load(geometry_path)
+        conductors = table(document.require("conductors"))
+        sheets = table(document.require("sheets"))
+
+        def millimeters(value):
+            row = table(value)
+            return row.with_field(
+                "min", tuple(Decimal(v) / 1000 for v in sequence(row.require("min")))
+            ).with_field("max", tuple(Decimal(v) / 1000 for v in sequence(row.require("max"))))
+
+        converted_conductors = Table(
+            tuple((name, millimeters(value)) for name, value in conductors.entries)
+        )
+        converted_sheets = Table(
+            tuple(
+                (
+                    name,
+                    table(sheet).with_field(
+                        "faces",
+                        tuple(
+                            millimeters(face)
+                            for face in sequence(table(sheet).require("faces"))[::-1]
+                        ),
+                    ),
+                )
+                for name, sheet in sheets.entries
+            )
+        )
+        geometry_path.write_text(
+            dumps(
+                document.with_field("length_unit", "mm")
+                .with_field("conductors", converted_conductors)
+                .with_field("sheets", converted_sheets)
+            ),
+            encoding="utf-8",
+        )
+        study_document = load(relocated)
+        ports = list(sequence(study_document.require("ports")))
+        ports[0] = table(ports[0]).with_field(
+            "surface", freeze({"sheet": "launch", "at": ["0 mm", "0.25 mm", "0.5 mm"]})
+        )
+        relocated.write_text(
+            dumps(study_document.with_field("ports", tuple(ports))), encoding="utf-8"
+        )
+
+        status, result = self.json_diff(original, relocated)
+        self.assertEqual(status, 0)
+        self.assertEqual(result, {"equivalent": True, "changes": []})
+        output = StringIO()
+        with redirect_stdout(output):
+            why_status = main(["--json", "why", str(relocated), "ports[name=input].line"])
+        self.assertEqual(why_status, 0, output.getvalue())
+        why = json.loads(output.getvalue())
+        self.assertTrue(
+            any(
+                origin["source"] == str(geometry_path) and "faces[index=1]" in origin["field"]
+                for origin in why["origins"]
+            ),
+            why,
+        )
+
+        reversed_study = load(relocated)
+        ports = list(sequence(reversed_study.require("ports")))
+        ports[0] = table(ports[0]).with_field("positive", "REF").with_field("reference", "SIG")
+        relocated.write_text(
+            dumps(reversed_study.with_field("ports", tuple(ports))), encoding="utf-8"
+        )
+        status, result = self.json_diff(original, relocated)
+        self.assertEqual(status, 2)
+        changes = {change["path"]: change for change in result["changes"]}
+        self.assertEqual(
+            set(changes),
+            {
+                "ports[0].line.from_mm[2]",
+                "ports[0].line.to_mm[2]",
+                "ports[0].positive",
+                "ports[0].reference",
+            },
+        )
+        self.assertEqual(
+            (changes["ports[0].positive"]["before"], changes["ports[0].positive"]["after"]),
+            ("SIG", "REF"),
+        )
+        self.assertEqual(
+            (
+                changes["ports[0].line.from_mm[2]"]["before"],
+                changes["ports[0].line.from_mm[2]"]["after"],
+            ),
+            (0, 1),
         )
 
     def test_polarity_and_port_order_are_semantic(self):

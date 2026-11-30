@@ -151,6 +151,135 @@ class RecursiveReferenceTests(unittest.TestCase):
         symbol = fields("plaineda/schematic/1")["symbols"]
         self.assertEqual(symbol["relationships"], ["inline", "file", "ref"])
 
+    def test_analysis_family_reference_projects_each_branch_and_transitive_types(self):
+        exported = self.description("analysis", "plaineda/analysis/1")
+        self.assertEqual(exported["format"], "plaineda/source-reference/1")
+        self.assertEqual(exported["schema"], "plaineda/analysis/1")
+        self.assertEqual(
+            {field["name"] for field in exported["fields"]}, {"schema", "kind"}
+        )
+        family = exported["types"]["plaineda/analysis/1"]
+        self.assertEqual(
+            [variant["ref"] for variant in family["variants"]],
+            [
+                "board-dc-drop",
+                "board-network",
+                "circuit-transient",
+                "em-lumped-ports",
+                "thermal-power-map",
+            ],
+        )
+        types = exported["types"]
+        for variant in family["variants"]:
+            self.assertIn(variant["ref"], types)
+            fields = {field["name"]: field for field in types[variant["ref"]]["fields"]}
+            self.assertEqual(fields["kind"]["type"]["const"], variant["ref"])
+        for definition in types.values():
+            if definition.get("kind") == "record":
+                self.assertTrue(all("type" in field for field in definition["fields"]))
+        self.assertIn("PinCurrent", types)
+        self.assertIn("PortSurface", types)
+        self.assertEqual(types["CurrentSink"]["fields"][2]["type"]["kind"], "union")
+
+        def visit(value):
+            if isinstance(value, dict):
+                if set(value) <= {"ref", "relationships"} and "ref" in value:
+                    self.assertIn(value["ref"], types)
+                for key, child in value.items():
+                    if key != "default":
+                        visit(child)
+            elif isinstance(value, list):
+                for child in value:
+                    visit(child)
+
+        visit(types)
+
+    def test_em_geometry_relationship_preserves_its_structural_reference(self):
+        direct = self.description("analysis", "em-lumped-ports")
+        family = self.description("analysis", "plaineda/analysis/1")
+        for fields in (
+            direct["fields"],
+            direct["types"]["em-lumped-ports"]["fields"],
+            family["types"]["em-lumped-ports"]["fields"],
+        ):
+            with self.subTest(fields=fields):
+                geometry = next(field for field in fields if field["name"] == "geometry")
+                self.assertEqual(geometry["relationships"], ["ref"])
+                self.assertTrue(geometry["required"])
+                self.assertEqual(geometry["type"], {"ref": "PortGeometryRef"})
+        for exported in (direct, family):
+            locator = exported["types"]["PortGeometryRef"]
+            self.assertEqual(locator["kind"], "record")
+            self.assertEqual(len(locator["fields"]), 1)
+            ref = locator["fields"][0]
+            self.assertEqual(ref["name"], "ref")
+            self.assertTrue(ref["required"])
+            self.assertEqual(ref["relationships"], ["ref"])
+            self.assertEqual(ref["type"], {"kind": "string"})
+
+    def test_analysis_family_examples_match_one_branch_and_nearby_edits_match_none(self):
+        from plaineda.core.document import load
+
+        examples = (
+            ROOT / "docs/examples/analysis/rc/transient.toml",
+            ROOT / "docs/examples/analysis/specified-pin-current/study.toml",
+            ROOT / "docs/examples/analysis/thermal-power-map/study.toml",
+            ROOT / "tests/fixtures/analysis/board/studies/channel.toml",
+            ROOT / "tests/fixtures/analysis/em-ports/study.toml",
+        )
+        exported = self.description("analysis", "plaineda/analysis/1")
+        types = exported["types"]
+        branches = tuple(
+            types[name]
+            for name in (
+                "board-dc-drop",
+                "board-network",
+                "circuit-transient",
+                "em-lumped-ports",
+                "thermal-power-map",
+            )
+        )
+
+        def matching(document):
+            value = json.loads(canonical_json(document))
+            result = []
+            for branch in branches:
+                fields = {field["name"]: field for field in branch["fields"]}
+                if not set(value) <= set(fields):
+                    continue
+                if not {
+                    field["name"] for field in fields.values() if field["required"]
+                } <= set(value):
+                    continue
+                kind = fields["kind"]["type"].get("const")
+                if value.get("kind") != kind:
+                    continue
+                result.append(kind)
+            return result
+
+        for path in examples:
+            with self.subTest(source=path.relative_to(ROOT)):
+                loaded = registry().load(path, Context(EMPTY_RESOLVER), portable=True)
+                self.assertEqual(matching(loaded.document), [str(loaded.document.require("kind"))])
+
+        network = load(examples[3])
+        self.assertEqual(matching(network), ["board-network"])
+        self.assertEqual(matching(network.without("sweep")), [])
+        self.assertEqual(
+            matching(network.with_field("kind", "circuit-transient")), []
+        )
+
+        direct = self.description("analysis", "board-network")
+        family_branch = types["board-network"]
+        self.assertEqual(
+            {field["name"] for field in direct["fields"]},
+            {field["name"] for field in family_branch["fields"]},
+        )
+        self.assertEqual(
+            {field["name"] for field in direct["fields"] if field["required"]},
+            {field["name"] for field in family_branch["fields"] if field["required"]},
+        )
+
     def test_blanks_and_resolved_official_examples_conform_to_the_exported_structure(self):
         application = registry()
         for domain, section in (

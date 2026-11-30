@@ -115,6 +115,16 @@ class ConvertCommandTests(unittest.TestCase):
             result = main(arguments, checkout=ROOT)
         return result, output.getvalue()
 
+    def invoke_after_staging(self, arguments: list[str], edit) -> tuple[int, str]:
+        preserve = convert_command._preserve_unrelated_files
+
+        def preserve_then_edit(source_root, staged, snapshot, manifest):
+            preserve(source_root, staged, snapshot, manifest)
+            edit(staged)
+
+        with patch.object(convert_command, "_preserve_unrelated_files", preserve_then_edit):
+            return self.invoke(arguments)
+
     def shared_board(self, workspace) -> tuple[Path, Path]:
         package = workspace.root / workspace.paths.design / "consumer"
         package.mkdir()
@@ -317,6 +327,209 @@ class ConvertCommandTests(unittest.TestCase):
                     self.assertEqual(routing_path.read_bytes(), before)
                     report = table(load(Path(json.loads(output)["report"])).require("report"))
                     self.assertEqual(report.require("quantized_fields"), 0)
+                    self.assertEqual(route.net, "N")
+                    self.assertEqual(route.width, Decimal("0.20"))
+                    self.assertEqual(route.segments[0].width, Decimal("0.20"))
+                    self.assertIsNone(route.segments[1].width)
+                    routing_document = load(routing_path)
+                    route_document = tuple(
+                        map(table, sequence(routing_document.require("routes")))
+                    )[0]
+                    changed_default = routing_document.with_field(
+                        "routes", (route_document.with_field("width", Decimal("0.30")),)
+                    )
+                    routing_path.write_text(dumps(changed_default), encoding="utf-8")
+                    reopened = load_board(path).value.routing.routes[0]
+                    self.assertEqual(
+                        [
+                            segment.width if segment.width is not None else reopened.width
+                            for segment in reopened.segments
+                        ],
+                        [Decimal("0.20"), Decimal("0.30")],
+                    )
+
+    def test_board_conversion_refuses_a_dropped_segment_width_in_both_publication_modes(self):
+        for in_place in (False, True):
+            with self.subTest(in_place=in_place), temporary_directory() as root:
+                workspace = self.workspace(root)
+                package = root / "source"
+                package.mkdir()
+                path = write_width_board(
+                    package,
+                    width_ownership_route(default="0.200", override="0.204"),
+                    "file",
+                )
+                path.write_text(
+                    path.read_text(encoding="utf-8").replace("accuracy = 4", "accuracy = 3"),
+                    encoding="utf-8",
+                )
+                original_package = content_digest(package)
+                destination = package if in_place else root / "converted"
+                options = [] if in_place else ["--output", str(destination)]
+                report_directory = workspace.root / workspace.paths.analysis / "unit-conversions"
+                report_directory.mkdir(parents=True)
+                previous_report = report_directory / "previous.toml"
+                previous_report.write_bytes(b"previous report\x00bytes")
+                reports_before = {
+                    report.name: report.read_bytes() for report in report_directory.glob("*.toml")
+                }
+
+                def drop_first_segment_width(staged: Path) -> None:
+                    staged_manifest = staged / "board.toml"
+                    manifest = load(staged_manifest)
+                    routing = table(manifest.require("routing"))
+                    routing_path = staged / str(routing.require("file"))
+                    document = load(routing_path)
+                    routes = tuple(map(table, sequence(document.require("routes"))))
+                    route = routes[0]
+                    segments = tuple(map(table, sequence(route.require("segments"))))
+                    edited = route.with_field(
+                        "segments", (segments[0].without("width"), *segments[1:])
+                    )
+                    routing_path.write_text(
+                        dumps(document.with_field("routes", (edited,))), encoding="utf-8"
+                    )
+
+                code, output = self.invoke_after_staging(
+                    [
+                        "convert",
+                        str(path),
+                        "--accuracy",
+                        "2",
+                        *options,
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ],
+                    drop_first_segment_width,
+                )
+
+                self.assertEqual(code, 1, output)
+                self.assertIn("CONVERSION_VALIDATION_FAILED", output)
+                self.assertIn("routing.routes", output)
+                self.assertIn("segments[0].width", output)
+                self.assertIn("0.2", output)
+                self.assertIn("inherited", output)
+                self.assertEqual(content_digest(package), original_package)
+                self.assertEqual(
+                    {
+                        report.name: report.read_bytes()
+                        for report in report_directory.glob("*.toml")
+                    },
+                    reports_before,
+                )
+                if not in_place:
+                    self.assertFalse(destination.exists())
+
+    def test_board_conversion_refuses_staged_net_and_root_source_changes(self):
+        for changed_field in ("net", "name", "id", "accuracy"):
+            with self.subTest(changed_field=changed_field), temporary_directory() as root:
+                workspace = self.workspace(root)
+                package = root / "source"
+                package.mkdir()
+                path = write_width_board(package, width_ownership_route(), "file")
+                destination = root / "converted"
+
+                def change_staged_field(staged: Path, changed_field: str = changed_field) -> None:
+                    staged_manifest = staged / "board.toml"
+                    manifest = load(staged_manifest)
+                    if changed_field == "name":
+                        staged_manifest.write_text(
+                            dumps(manifest.with_field("name", "Renamed Board")),
+                            encoding="utf-8",
+                        )
+                        return
+                    if changed_field == "id":
+                        staged_manifest.write_text(
+                            dumps(manifest.with_field("id", "renamed-board")),
+                            encoding="utf-8",
+                        )
+                        return
+                    if changed_field == "accuracy":
+                        staged_manifest.write_text(
+                            dumps(manifest.with_field("accuracy", 2)), encoding="utf-8"
+                        )
+                        return
+                    routing = table(manifest.require("routing"))
+                    routing_path = staged / str(routing.require("file"))
+                    document = load(routing_path)
+                    routes = tuple(map(table, sequence(document.require("routes"))))
+                    routing_path.write_text(
+                        dumps(document.with_field("routes", (routes[0].with_field("net", "M"),))),
+                        encoding="utf-8",
+                    )
+
+                code, output = self.invoke_after_staging(
+                    [
+                        "convert",
+                        str(path),
+                        "--accuracy",
+                        "3",
+                        "--output",
+                        str(destination),
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ],
+                    change_staged_field,
+                )
+
+                self.assertEqual(code, 1, output)
+                self.assertIn("CONVERSION_VALIDATION_FAILED", output)
+                self.assertIn(changed_field, output)
+                if changed_field == "name":
+                    self.assertIn("Width reading", output)
+                    self.assertIn("Renamed Board", output)
+                elif changed_field == "id":
+                    self.assertIn("'width-reading'", output)
+                    self.assertIn("'renamed-board'", output)
+                elif changed_field == "accuracy":
+                    self.assertIn("expected 3", output)
+                    self.assertIn("reloaded 2", output)
+                else:
+                    self.assertIn("'N'", output)
+                    self.assertIn("'M'", output)
+                self.assertFalse(destination.exists())
+
+    def test_board_conversion_accepts_reordered_independent_net_declarations(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            package = root / "source"
+            package.mkdir()
+            path = write_width_board(package, width_ownership_route(), "file")
+            destination = root / "converted"
+
+            def reverse_independent_nets(staged: Path) -> None:
+                manifest_path = staged / "board.toml"
+                manifest = load(manifest_path)
+                logical_relationship = table(manifest.require("logical"))
+                logical_path = staged / str(logical_relationship.require("file"))
+                logical = load(logical_path)
+                nets = sequence(logical.require("nets"))
+                logical_path.write_text(
+                    dumps(logical.with_field("nets", tuple(reversed(nets)))),
+                    encoding="utf-8",
+                )
+
+            code, output = self.invoke_after_staging(
+                [
+                    "convert",
+                    str(path),
+                    "--accuracy",
+                    "3",
+                    "--output",
+                    str(destination),
+                    "--workspace",
+                    str(workspace.root),
+                    "--json",
+                ],
+                reverse_independent_nets,
+            )
+
+            self.assertEqual(code, 0, output)
+            converted = load_board(destination / "board.toml")
+            self.assertEqual({net.name for net in converted.value.logical.nets}, {"N", "M"})
+            self.assertTrue(Path(json.loads(output)["report"]).is_file())
 
     def test_board_shared_ref_follows_original_after_copy_and_in_place_conversion(self):
         for in_place in (False, True):

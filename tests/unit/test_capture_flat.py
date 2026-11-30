@@ -5,6 +5,7 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -12,9 +13,10 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import Point
-from plaineda.native.capture.flat import Observation, Occurrence, verify
+from plaineda.native.capture.flat import Observation, Occurrence, decode, verify
 from plaineda.native.capture.flat import Pin as NativePin
 from plaineda.schematic.connectivity import compile
+from plaineda.schematic.hierarchy import data as flat_data
 from plaineda.schematic.hierarchy import occurrence_paths
 from plaineda.schematic.model import (
     Connection,
@@ -22,12 +24,15 @@ from plaineda.schematic.model import (
     Instance,
     OccurrenceOverride,
     Page,
+    PinOverride,
     Scene,
     Schematic,
     TerminalOccurrenceOverride,
+    Wire,
     data,
     from_data,
 )
+from plaineda.schematic.source import load, write_source
 from plaineda.symbol.model import PhysicalMapping, Pin, Role, Symbol, Unit, View
 from tests.fixtures.capture_global_scope import scenario
 
@@ -291,12 +296,8 @@ class FlatHierarchyTests(unittest.TestCase):
                 self.value.pages[1],
             ),
         )
-        d1_gnd_pin = next(
-            p for p in self.actual.pins if p.owner == "d1" and p.position == 1
-        )
-        d1_gnd_join = next(
-            j for j in self.actual.joins if j.owner == "d1" and j.position == 1
-        )
+        d1_gnd_pin = next(p for p in self.actual.pins if p.owner == "d1" and p.position == 1)
+        d1_gnd_join = next(j for j in self.actual.joins if j.owner == "d1" and j.position == 1)
         global_nc_actual = replace(
             self.actual,
             pins=tuple(
@@ -315,9 +316,7 @@ class FlatHierarchyTests(unittest.TestCase):
                 replace(
                     global_nc_actual,
                     joins=tuple(
-                        j
-                        for j in global_nc_actual.joins
-                        if j.owner != "d1" or j.position != 1
+                        j for j in global_nc_actual.joins if j.owner != "d1" or j.position != 1
                     ),
                 ),
             )
@@ -528,8 +527,7 @@ class FlatHierarchyTests(unittest.TestCase):
         assert compiled.flat is not None
         self.assertEqual(
             sorted(
-                (n.global_names, sorted(pin.instance for pin in n.pins))
-                for n in compiled.flat.nets
+                (n.global_names, sorted(pin.instance for pin in n.pins)) for n in compiled.flat.nets
             ),
             [(("GND",), ["U1", "U2"]), (("VCC",), ["U1", "U2"])],
         )
@@ -588,6 +586,279 @@ class FlatHierarchyTests(unittest.TestCase):
             sorted(sorted(n.names) for n in cross_compiled.nets),
             [["A"], ["B"], ["GND"]],
         )
+
+
+class FlatBusMemberTests(unittest.TestCase):
+    def source(self, *, renamed=True, collision=False, scalar_only=False, connected=False):
+        pins = () if scalar_only else (Pin("data", "D[1..0]", 0, p(0, 0), p(0, 0), bus=True),)
+        if collision or scalar_only:
+            pins += (Pin("data/member-0", "SCALAR", 1, p(0, 20), p(0, 20)),)
+        symbol = Symbol("bus", "Bus", (Unit("main", (View("normal", pins),)),))
+        overrides = (
+            ()
+            if scalar_only
+            else (PinOverride("data", not connected, name="RENAMED[3..0]" if renamed else None),)
+        )
+        if collision or scalar_only:
+            overrides += (PinOverride("data/member-0", True),)
+        instances = (Instance("U1", "bus", "main", p(0, 0), pins=overrides),)
+        if connected:
+            instances += (replace(instances[0], reference="U2", at=p(100, 0)),)
+        value = Schematic(
+            "s",
+            "S",
+            (
+                Page(
+                    "p",
+                    "Page",
+                    instances,
+                    wires=(Wire((p(0, 0), p(100, 0)), True, "RENAMED[3..0]"),) if connected else (),
+                ),
+            ),
+            (symbol,),
+            occurrence_overrides=(
+                OccurrenceOverride(
+                    ("p", "U1"),
+                    Table(),
+                    (
+                        TerminalOccurrenceOverride(
+                            "data", Table(), member=3, name="AUX", number="7"
+                        ),
+                    ),
+                ),
+            )
+            if renamed and not scalar_only and not connected
+            else (),
+        )
+        with TemporaryDirectory() as directory:
+            return load(write_source(value, Path(directory) / "schematic.toml")).value
+
+    def observation(self, pins, joins=(), *, connected=False):
+        occurrences = (
+            Occurrence("root", "", "main", "", "", "", False),
+            Occurrence("u1", "root", "main", "Page", "U1", "", True),
+        )
+        if connected:
+            occurrences += (Occurrence("u2", "root", "main", "Page", "U2", "", True),)
+        rows = [
+            ("OCC", (o.id, o.parent, o.scene, o.page, o.reference, o.device, str(int(o.primitive))))
+            for o in occurrences
+        ]
+        rows += [
+            (
+                kind,
+                (
+                    pin.owner,
+                    str(pin.position),
+                    pin.name,
+                    pin.number,
+                    pin.member,
+                    str(int(pin.no_connect)),
+                    pin.group,
+                ),
+            )
+            for kind, items in (("PIN", pins), ("JOIN", joins))
+            for pin in items
+        ]
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "flat.txt"
+            path.write_text(
+                "\n".join(
+                    "PLAINEDA_FLAT\t"
+                    + kind
+                    + "\t"
+                    + "\t".join(field.encode("utf-8").hex() for field in fields)
+                    for kind, fields in rows
+                ),
+                encoding="utf-8",
+            )
+            return decode(path.read_text(encoding="utf-8"))
+
+    def mismatch(self, value, actual):
+        with self.assertRaises(PlainEDAError) as caught:
+            verify(value, actual)
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_FLAT_MISMATCH")
+        return caught.exception.diagnostic
+
+    def test_effective_range_and_sparse_display_are_independent(self):
+        value = self.source()
+        flat = compile(value).flat
+        self.assertEqual(
+            [
+                (
+                    terminal.occurrence,
+                    terminal.position,
+                    terminal.member,
+                    terminal.member_name,
+                    terminal.pin,
+                )
+                for terminal in flat.terminals
+            ],
+            [
+                (("p", "U1"), 0, ordinal, member, f"data/member-{ordinal}")
+                for ordinal, member in enumerate(("RENAMED3", "RENAMED2", "RENAMED1", "RENAMED0"))
+            ],
+        )
+        self.assertEqual(
+            {key for key, _ in flat_data(flat).entries},
+            {"nets", "no_connect", "occurrences", "unbound"},
+        )
+        pins = tuple(
+            NativePin("u1", 0, name, number, member, True)
+            for member, name, number in (
+                ("RENAMED0", "AUX", "7"),
+                ("RENAMED2", "RENAMED2", ""),
+                ("RENAMED3", "RENAMED3", ""),
+                ("RENAMED1", "RENAMED1", ""),
+            )
+        )
+        actual = self.observation(pins)
+        verify(value, actual)
+        for field, wrong in (
+            ("member", "D0"),
+            ("member", "AUX"),
+            ("name", "RENAMED0"),
+            ("number", ""),
+            ("no_connect", False),
+        ):
+            with self.subTest(field=field, wrong=wrong):
+                diagnostic = self.mismatch(
+                    value, replace(actual, pins=(replace(pins[0], **{field: wrong}), *pins[1:]))
+                )
+                if field == "member":
+                    self.assertIn("p", diagnostic.location)
+                    self.assertIn("U1", diagnostic.location)
+                    self.assertIn("0", diagnostic.location)
+                    self.assertIn(repr(wrong), diagnostic.message)
+        for inventory in (pins[:-1], (*pins, pins[0])):
+            self.mismatch(value, replace(actual, pins=inventory))
+        self.mismatch(value, replace(actual, joins=(replace(pins[0], group="unexpected"),)))
+
+    def test_flat_id_collision_preserves_scalar_and_bus_identity(self):
+        value = self.source(renamed=False, collision=True)
+        flat = compile(value).flat
+        self.assertEqual(
+            {(pin.pin, pin.name) for pin in flat.no_connect},
+            {("data/member-0", "SCALAR"), ("data/member-0#1", "D1"), ("data/member-1", "D0")},
+        )
+        pins = (
+            NativePin("u1", 1, "SCALAR", "", "", True),
+            NativePin("u1", 0, "D0", "", "D0", True),
+            NativePin("u1", 0, "D1", "", "D1", True),
+        )
+        verify(value, self.observation(pins))
+        self.mismatch(value, self.observation((replace(pins[0], member="D1"), *pins[1:])))
+
+    def test_scalar_literal_member_id_requires_empty_native_member(self):
+        value = self.source(scalar_only=True)
+        pin = NativePin("u1", 1, "SCALAR", "", "", True)
+        verify(value, self.observation((pin,)))
+        diagnostic = self.mismatch(value, self.observation((replace(pin, member="GHOST"),)))
+        self.assertIn("U1", diagnostic.location)
+        self.assertIn("1", diagnostic.location)
+        self.assertIn("GHOST", diagnostic.message)
+
+    def test_selected_view_position_mapping_and_effective_leaf_fields(self):
+        symbol = Symbol(
+            "bus",
+            "Bus",
+            (
+                Unit(
+                    "main",
+                    (
+                        View("normal", (Pin("data", "D[1..0]", 0, p(0, 0), p(0, 0), bus=True),)),
+                        View("convert", (Pin("data", "D[1..0]", 4, p(0, 0), p(0, 0), bus=True),)),
+                    ),
+                ),
+            ),
+            mappings=(PhysicalMapping("main", ((0, "1"), (4, "9"))),),
+        )
+        instance = Instance(
+            "U1",
+            "bus",
+            "main",
+            p(0, 0),
+            view="convert",
+            pins=(PinOverride("data", True, name="R[0..1]"),),
+        )
+        value = Schematic(
+            "s",
+            "S",
+            (Page("p", "Page", (instance,)),),
+            (symbol,),
+            occurrence_overrides=(
+                OccurrenceOverride(
+                    ("p", "U1"),
+                    pins=(
+                        TerminalOccurrenceOverride("data", name="WHOLE", number=""),
+                        TerminalOccurrenceOverride("data", member=1, name="AUX", number="7"),
+                    ),
+                ),
+            ),
+        )
+        with TemporaryDirectory() as directory:
+            value = load(write_source(value, Path(directory) / "schematic.toml")).value
+        pins = (
+            NativePin("u1", 4, "WHOLE", "", "R0", True),
+            NativePin("u1", 4, "AUX", "7", "R1", True),
+        )
+        actual = self.observation(pins)
+        verify(value, actual)
+        for field, wrong in (
+            ("position", 0),
+            ("name", "R0"),
+            ("number", "9"),
+            ("member", "D1"),
+            ("member", "WHOLE"),
+            ("member", "r0"),
+        ):
+            with self.subTest(field=field, wrong=wrong):
+                self.mismatch(
+                    value, replace(actual, pins=(replace(pins[0], **{field: wrong}), pins[1]))
+                )
+
+    def test_connected_effective_bus_requires_matching_join_partition_and_fields(self):
+        value = self.source(connected=True)
+        exported = flat_data(compile(value).flat)
+        self.assertEqual(len(exported.require("nets")), 4)
+        self.assertEqual(exported.require("no_connect"), ())
+        members = ("RENAMED3", "RENAMED2", "RENAMED1", "RENAMED0")
+        pins = tuple(
+            NativePin(owner, 0, member, "", member, False)
+            for owner in ("u2", "u1")
+            for member in members
+        )
+        joins = tuple(replace(pin, group="group-" + pin.member) for pin in reversed(pins))
+        actual = self.observation(pins, joins, connected=True)
+        verify(value, actual)
+        self.mismatch(value, replace(actual, joins=joins[:-1]))
+        self.mismatch(
+            value,
+            replace(
+                actual,
+                joins=tuple(
+                    replace(
+                        pin,
+                        group="group-"
+                        + {"RENAMED0": "RENAMED1", "RENAMED1": "RENAMED0"}[pin.member],
+                    )
+                    if pin.owner == "u1" and pin.member in {"RENAMED0", "RENAMED1"}
+                    else pin
+                    for pin in joins
+                ),
+            ),
+        )
+        for field, wrong in (
+            ("name", "AUX"),
+            ("number", "7"),
+            ("no_connect", True),
+            ("member", "D0"),
+            ("position", 1),
+        ):
+            with self.subTest(field=field):
+                self.mismatch(
+                    value, replace(actual, joins=(replace(joins[0], **{field: wrong}), *joins[1:]))
+                )
 
 
 if __name__ == "__main__":

@@ -68,3 +68,5 @@ It does not reconstruct historical vendor-library provenance.
 
 Root `id` and `name` identify PlainEDA source. They participate in source digests/diffs but do not assert a native BRD filename.
 Native comparison checks layout semantics after independent reopening.
+
+Route widths are authored assignments as well as physical dimensions. If a route defaults to `0.200 mm`, a segment explicitly set to `0.204 mm` and a following segment that inherits the default remain distinct through `convert board.toml --accuracy 2`: the report records the override rounded to `0.20 mm`. Changing the published route default to `0.30 mm` then leaves the first segment at `0.20 mm` and changes the inherited segment to `0.30 mm`.

@@ -1,4 +1,4 @@
-"""Public controls for bounded stored two-port results."""
+"""Public controls for bounded stored one-port and two-port results."""
 
 from __future__ import annotations
 
@@ -24,9 +24,232 @@ RAW = (
     b"1 0.1 -0.2 0.25 -0.5 0 0.125 -0.3 0.4\n"
     b"1.25 0 0 1 0 0 1 0 0\n"
 )
+ONE_PORT = b"! Port1::J1\n# MHz S RI R +7.5e1\n2.5 0 +0.5\n"
 
 
 class TouchstoneResultTests(unittest.TestCase):
+    def test_one_port_python_and_cli_preserve_measured_basis_and_impedance(self):
+        self.path = self.root / "coupon.S1P"
+        self.path.write_bytes(ONE_PORT)
+        network = read(self.path.read_bytes(), ports=1)
+        sample = network.query("S11", Decimal("2500000"))
+        self.assertEqual(sample.value, ("0", "+0.5"))
+        self.assertEqual(sample.document()["origin"], {"data_line": 3, "columns": (2, 3)})
+        inventory = network.inventory()
+        self.assertEqual(inventory["ports"], ("Port1::J1",))
+        self.assertEqual(inventory["quantities"], {"S11": "1"})
+        self.assertEqual(inventory["reference_ohm"], "+7.5e1")
+        self.assertEqual(inventory["sha256"], hashlib.sha256(ONE_PORT).hexdigest())
+        status, document = self.invoke("S11", "--at", "2.5 MHz")
+        self.assertEqual(status, 0, document)
+        self.assertEqual(document["value"], ["0", "+0.5"])
+        self.assertEqual(document["origin"], {"data_line": 3, "columns": [2, 3]})
+        self.assertEqual(document["frequency_token"], "2.5")
+        self.assertEqual(Decimal(document["at_hz"]), Decimal("2500000"))
+        self.assertEqual(document["outgoing_port"], 1)
+        self.assertEqual(document["incident_port"], 1)
+        status, saved_inventory = self.invoke()
+        self.assertEqual(status, 0, saved_inventory)
+        self.assertEqual(saved_inventory["quantities"], {"S11": "1"})
+        self.assertEqual(saved_inventory["ports"], ["Port1::J1"])
+        status, impedance = self.invoke("--input-impedance", "1", "--at", "2.5 MHz")
+        self.assertEqual(status, 0, impedance)
+        self.assertEqual(impedance["value"], ["45", "60"])
+        self.assertEqual(impedance["rounded"], [False, False])
+        self.assertEqual(impedance["selected_port"], 1)
+        self.assertNotIn("terminated_port", impedance)
+        self.assertEqual(impedance["operand"], document)
+        self.assertEqual(impedance["ports"], ["Port1::J1"])
+        self.assertEqual(impedance["reference_ohm"], "+7.5e1")
+        self.assertEqual(network.input_impedance(1, Decimal("2500000")).value, ("45", "60"))
+        status, coordinates = self.invoke("--coordinates")
+        self.assertEqual(status, 0, coordinates)
+        self.assertEqual(coordinates["series"][0]["quantities"], ["S11"])
+        self.assertEqual(coordinates["series"][0]["records"], network.coordinates()[0]["records"])
+        for args, expected in (
+            ((), ("Touchstone one-port S RI", "Port 1: Port1::J1", "S11")),
+            (("--coordinates",), ("S11", "2.5E+6 Hz")),
+            (
+                ("--input-impedance", "1", "--at", "2.5 MHz"),
+                ("45 + (60)j ohm", "single connector", "+7.5e1 ohm"),
+            ),
+        ):
+            status, human = self.invoke(*args, human=True)
+            self.assertEqual(status, 0, human)
+            for token in expected:
+                self.assertIn(token, human)
+            self.assertNotIn("port 2", human.lower())
+        self.assertEqual(self.path.read_bytes(), ONE_PORT)
+
+    def test_one_port_query_refusals_and_singular_impedance_preserve_raw_sample(self):
+        self.path = self.root / "singular.s1p"
+        raw = ONE_PORT + b"3 1 0\n"
+        self.path.write_bytes(raw)
+        network = read(self.path.read_bytes(), ports=1)
+        for name in ("S21", "S12", "S22"):
+            with self.subTest(name=name):
+                with self.assertRaises(ReportError) as caught:
+                    network.query(name, Decimal("2500000"))
+                self.assertEqual(caught.exception.diagnostic.code, "RESULT_QUANTITY_UNAVAILABLE")
+                status, error = self.invoke(name, "--at", "2.5 MHz")
+                self.assertEqual(status, 1, error)
+                self.assertEqual(error["error"], "RESULT_QUANTITY_UNAVAILABLE")
+        for port in (2, 0, True, 1.0, "1"):
+            with self.assertRaises(PlainEDAError) as caught:
+                network.input_impedance(port, Decimal("2500000"))
+            self.assertEqual(caught.exception.diagnostic.code, "RESULT_QUERY_INVALID")
+        status, error = self.invoke("--input-impedance", "2", "--at", "2.5 MHz")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_QUERY_INVALID")
+        status, sample = self.invoke("S11", "--at", "3 MHz")
+        self.assertEqual(status, 0, sample)
+        self.assertEqual(sample["value"], ["1", "0"])
+        with self.assertRaises(ReportError) as caught:
+            network.input_impedance(1, Decimal("3000000"))
+        self.assertEqual(caught.exception.line, 4)
+        status, error = self.invoke("--input-impedance", "1", "--at", "3 MHz")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_QUANTITY_UNAVAILABLE")
+        self.assertEqual(error["location"], f"{self.path}:line 4")
+        self.assertIn("singular", error["message"])
+
+    def test_one_port_validates_labels_options_and_entire_snapshot(self):
+        self.path = self.root / "coupon.s1p"
+        for raw, line in (
+            (ONE_PORT.replace(b"# MHz", b"! Port2::J2\n# MHz"), 2),
+            (ONE_PORT.replace(b"0 +0.5", b"0 +0.5 0 0 0 0 0 0"), 3),
+            (ONE_PORT + b"3 0\n", 4),
+            (ONE_PORT + b"3 0 NaN\n", 4),
+            (ONE_PORT + b"! Port1::late\n", 4),
+            (ONE_PORT.replace(b"MHz", b"THz"), 2),
+            (ONE_PORT.replace(b" S RI ", b" S MA "), 2),
+            (ONE_PORT.replace(b"+7.5e1", b"0"), 2),
+            (ONE_PORT.replace(b"+7.5e1", b"-75"), 2),
+            (ONE_PORT.replace(b"# MHz S RI R +7.5e1", b"# S RI R 75"), 2),
+            (b"! Port2::J2\n" + ONE_PORT, 1),
+        ):
+            with self.subTest(raw=raw):
+                self.path.write_bytes(raw)
+                with self.assertRaises(ReportError) as caught:
+                    read(self.path.read_bytes(), ports=1)
+                self.assertEqual(caught.exception.line, line)
+                for args in ((), ("S11", "--at", "2.5 MHz"), ("--coordinates",)):
+                    status, error = self.invoke(*args)
+                    self.assertEqual(status, 1, error)
+                    self.assertEqual(error["error"], "RESULT_TOUCHSTONE_INVALID")
+                    self.assertEqual(error["location"], f"{self.path}:line {line}")
+                self.assertEqual(self.path.read_bytes(), raw)
+        self.path.write_bytes(ONE_PORT)
+        self.assertEqual(self.invoke()[0], 0)
+        self.path = self.root / "coupon.s2p"
+        self.path.write_bytes(ONE_PORT.split(b"\n", 1)[1])
+        status, error = self.invoke()
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_TOUCHSTONE_INVALID")
+        self.assertEqual(error["location"], f"{self.path}:line 2")
+
+    def test_declared_port_count_precedes_content_and_cannot_truncate_four_ports(self):
+        raw = b"# GHz S RI R 50\n1 0.1 0 0.2 0 0.3 0 0.5 0\n"
+        queries = (
+            (),
+            ("S21", "--at", "1 GHz"),
+            ("--input-impedance", "2", "--at", "1 GHz"),
+            ("--coordinates",),
+        )
+        for suffix, count in ((".S4P", "4"), (".s12p", "12"), (".s0p", "0")):
+            self.path = self.root / ("fixture" + suffix)
+            self.path.write_bytes(raw)
+            for args in queries:
+                with self.subTest(suffix=suffix, args=args):
+                    status, error = self.invoke(*args)
+                    self.assertEqual(status, 1, error)
+                    self.assertEqual(error["error"], "RESULT_TOUCHSTONE_INVALID")
+                    self.assertIn(str(self.path), error["location"])
+                    self.assertIn(count, error["message"])
+                    self.assertIn("1", error["remedy"])
+                    self.assertIn("2", error["remedy"])
+            self.assertEqual(self.path.read_bytes(), raw)
+        for suffix in (".s2p", ".data"):
+            self.path = self.root / ("fixture" + suffix)
+            self.path.write_bytes(raw)
+            status, sample = self.invoke("S21", "--at", "1 GHz")
+            self.assertEqual(status, 0, sample)
+            self.assertEqual(sample["value"], ["0.2", "0"])
+            status, impedance = self.invoke("--input-impedance", "2", "--at", "1 GHz")
+            self.assertEqual(status, 0, impedance)
+            self.assertEqual(impedance["value"], ["150", "0"])
+            self.assertEqual(impedance["terminated_port"], 1)
+        self.assertEqual(read(raw).query("S21", Decimal("1e9")).value, ("0.2", "0"))
+        self.assertEqual(read(raw, ports=2), read(raw))
+        for ports in (0, 3, 4, 12, -1, True, 1.0, "1", None):
+            with self.subTest(ports=ports), self.assertRaises(ReportError) as caught:
+                read(raw, ports=ports)
+            self.assertEqual(caught.exception.diagnostic.code, "RESULT_TOUCHSTONE_INVALID")
+
+    def test_declared_touchstone_suffix_overrides_csdf_detection(self):
+        fixture = Path(__file__).resolve().parents[1] / "fixtures/analysis/csdf/osc-excerpt.csd"
+        for suffix in (".s1p", ".S2P", ".data"):
+            self.path = self.root / ("scope" + suffix)
+            shutil.copyfile(fixture, self.path)
+            status, result = self.invoke()
+            if suffix == ".data":
+                self.assertEqual(status, 0, result)
+                status, human = self.invoke(human=True)
+                self.assertEqual(status, 0, human)
+                self.assertIn("Analog:", human)
+                self.assertIn("Digital:", human)
+            else:
+                self.assertEqual(status, 1, result)
+                self.assertEqual(result["error"], "RESULT_TOUCHSTONE_INVALID")
+                self.assertEqual(result["location"], f"{self.path}:line 1")
+            self.assertEqual(self.path.read_bytes(), fixture.read_bytes())
+
+    def test_one_port_optional_label_units_and_line_endings_share_exact_readback(self):
+        self.path = self.root / "connector.s01P"
+        for unit, token in (
+            (b"Hz", b"2500000"),
+            (b"kHz", b"2500"),
+            (b"MHz", b"2.5"),
+            (b"GHz", b"0.0025"),
+        ):
+            for label in (b"", b"! Port1::J1\n"):
+                for ending in (b"\n", b"\r\n", b"\r"):
+                    with self.subTest(unit=unit, label=label, ending=ending):
+                        raw = (
+                            label + b"# " + unit + b" S RI R 75\n" + token + b" 0 +0.5\n"
+                        ).replace(b"\n", ending)
+                        self.path.write_bytes(raw)
+                        with localcontext() as context:
+                            context.prec = 2
+                            context.Emin, context.Emax = -2, 2
+                            context.rounding = ROUND_UP
+                            context.traps[Inexact] = context.traps[Rounded] = True
+                            context.clear_flags()
+                            network = read(self.path.read_bytes(), ports=1)
+                            status, impedance = self.invoke(
+                                "--input-impedance", "1", "--at", "2.5 MHz"
+                            )
+                            self.assertEqual(status, 0, impedance)
+                            self.assertEqual(impedance["value"], ["45", "60"])
+                            self.assertEqual(impedance["rounded"], [False, False])
+                            self.assertFalse(any(context.flags.values()))
+                        self.assertEqual(
+                            network.inventory()["ports"], ("Port1::J1",) if label else (None,)
+                        )
+                        self.assertEqual(
+                            impedance["operand"]["origin"],
+                            {"data_line": 3 if label else 2, "columns": [2, 3]},
+                        )
+                        self.assertEqual(impedance["sha256"], hashlib.sha256(raw).hexdigest())
+                        self.assertEqual(self.path.read_bytes(), raw)
+        self.path = self.root / "connector.data"
+        self.path.write_bytes(ONE_PORT)
+        status, error = self.invoke()
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_TOUCHSTONE_INVALID")
+        with self.assertRaises(ReportError):
+            read(ONE_PORT)
+
     def test_input_impedance_diagonals_provenance_and_termination(self):
         raw = b"# GHz S RI R +5.0e1\n1 0 +0.5 0.25 -0.50 0 0.125 -0.5 0\n"
         repeating = "16.666666666666666666666666666666666666666666666667"

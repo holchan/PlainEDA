@@ -368,18 +368,60 @@ def inspect(study: BoardNetworkStudy) -> Table:
                     ):
                         raise _ReturnProjectionUnavailable("ambiguous-stackup", "technology.zones")
 
+            def active_stackup(
+                coordinate: Decimal,
+            ) -> tuple[str, tuple[str, ...], board_model.Zone | None]:
+                local_zones = [
+                    (zone, index)
+                    for span, zone, index in zones
+                    if span is not None and span[0] < coordinate < span[1]
+                ]
+                zone, _ = local_zones[0] if local_zones else (None, None)
+                name = zone.stackup if zone is not None else "PRIMARY"
+                layers = stacks.get(name)
+                if layers is None:
+                    raise _ReturnProjectionUnavailable(
+                        "unknown-stackup", f"technology.zones[index={local_zones[0][1]}]"
+                    )
+                return name, layers, zone
+
+            def check_signal_layer(coordinate: Decimal) -> None:
+                name, layers, _ = active_stackup(coordinate)
+                if route.layer not in layers:
+                    raise _ReturnProjectionUnavailable(
+                        "signal-layer-absent",
+                        f"technology.stackups[name={canonical_json(name)}].layers",
+                    )
+
+            _projection_partition(
+                start_value,
+                end_value,
+                fixed,
+                tuple(span for span, _, _ in zones),
+                check_signal_layer,
+                axis,
+            )
+            conducting_layers = {
+                layer.name
+                for layer in board.technology.effective_layers
+                if layer.function
+                in (board_model.LayerFunction.SIGNAL, board_model.LayerFunction.PLANE)
+            }
             canonical_indexes = continuity.copper_indexes(board)
             return_shapes = [
                 (canonical_indexes[index], index, shape)
                 for index, shape in enumerate(board.copper.shapes)
-                if shape.net == return_net
+                if shape.net == return_net and shape.layer in conducting_layers
             ]
+            if not return_shapes:
+                raise _ReturnProjectionUnavailable("return-copper-missing", "copper.shapes")
+            return_shapes = [item for item in return_shapes if item[2].layer != route.layer]
+            if not return_shapes:
+                raise _ReturnProjectionUnavailable("coplanar-return-only", "copper.shapes")
             return_shapes.sort(key=lambda item: item[0])
             layers = {shape.layer for _, _, shape in return_shapes}
             if len(layers) > 1:
                 raise _ReturnProjectionUnavailable("ambiguous-return-layer", "copper.shapes")
-            if not return_shapes:
-                raise _ReturnProjectionUnavailable("return-copper-missing", "copper.shapes")
             (return_layer,) = layers
             copper: list[
                 tuple[
@@ -418,18 +460,7 @@ def inspect(study: BoardNetworkStudy) -> Table:
                 bounds.append(outer)
 
             def interval_facts(coordinate: Decimal) -> dict[str, object]:
-                local_zones = [
-                    (zone, index)
-                    for span, zone, index in zones
-                    if span is not None and span[0] < coordinate < span[1]
-                ]
-                zone, _ = local_zones[0] if local_zones else (None, None)
-                stackup_name = zone.stackup if zone is not None else "PRIMARY"
-                stackup_layers = stacks.get(stackup_name)
-                if stackup_layers is None:
-                    raise _ReturnProjectionUnavailable(
-                        "unknown-stackup", f"technology.zones[index={local_zones[0][1]}]"
-                    )
+                stackup_name, stackup_layers, zone = active_stackup(coordinate)
                 facts: dict[str, object] = {
                     "stackup": stackup_name,
                     "state": "uncovered",

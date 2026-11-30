@@ -1,94 +1,23 @@
 """Resolve placed heat sources and explain their Board-space projection."""
 
-from decimal import Decimal
-from fractions import Fraction
+from dataclasses import replace
 from pathlib import Path
 
-from plaineda.analysis.model import PowerBlock, PowerMap, ThermalPowerMapStudy
-from plaineda.analysis.quantities import decimal_from_rational
+from plaineda.analysis import power_map as power_maps
+from plaineda.analysis.model import PowerMap, ThermalPowerMapStudy
 from plaineda.analysis.source import SCHEMA, fail, fields, load_board, location, required, text
 from plaineda.board import model as board_model
 from plaineda.board import source as board_source
 from plaineda.board.placement import component_point_position_mm
 from plaineda.core.composition import field_part, field_path, lookup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
+from plaineda.core.document import Table, canonical_json, freeze, sequence, table
 from plaineda.core.geometry import Point
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import Ref, SourceGraph
-from plaineda.core.values import decimal_from_fraction, number
 
 _THERMAL_ROOT_FIELDS = frozenset({"schema", "kind", "board", "power_map"})
 _THERMAL_BINDING_FIELDS = frozenset({"component", "ref"})
-_POWER_MAP_FIELDS = frozenset(
-    {"schema", "footprint", "frame", "length_unit", "power_unit", "blocks"}
-)
-_POWER_BLOCK_FIELDS = frozenset({"name", "origin", "size", "power"})
-_POWER_LENGTH_SCALE = {
-    "um": Decimal("0.001"),
-    "mm": Decimal(1),
-    "cm": Decimal(10),
-    "mil": Decimal("0.0254"),
-    "in": Decimal("25.4"),
-}
-_POWER_SCALE = {"uW": Decimal("0.000001"), "mW": Decimal("0.001"), "W": Decimal(1)}
-
-
-def _power_number(value: Value, path: Path, field: str) -> Decimal:
-    if isinstance(value, bool) or not isinstance(value, (Decimal, int)):
-        fail(
-            "INVALID_NUMBER",
-            "Expected a finite decimal number.",
-            path,
-            field,
-            "Use a finite decimal number without quotes or boolean values.",
-        )
-    number = Decimal(value)
-    if not number.is_finite():
-        fail(
-            "INVALID_NUMBER",
-            "Expected a finite decimal number.",
-            path,
-            field,
-            "Use a finite decimal number without quotes or boolean values.",
-        )
-    return number
-
-
-def _power_decimal(
-    value: Fraction, path: Path, field: str, quantity: str = "value"
-) -> Decimal:
-    try:
-        return number(decimal_from_fraction(value))
-    except PlainEDAError:
-        fail(
-            "INVALID_NUMBER",
-            f"The {quantity} is outside the supported finite range after conversion or arithmetic.",
-            path,
-            field,
-            "Use finite values whose converted and derived quantities remain representable.",
-        )
-
-
-def _power_product(value: Decimal, scale: Decimal, path: Path, field: str) -> Decimal:
-    return _power_decimal(Fraction(value) * Fraction(scale), path, field)
-
-
-def _power_sum(left: Decimal, right: Decimal, path: Path, field: str) -> Decimal:
-    return _power_decimal(Fraction(left) + Fraction(right), path, field)
-
-
-def _power_pair(value: Value, path: Path, field: str) -> tuple[Decimal, Decimal]:
-    values = sequence(value, location(path, field))
-    if len(values) != 2:
-        fail(
-            "EXPECTED_PAIR",
-            "Expected exactly two finite coordinates.",
-            path,
-            field,
-            "Provide exactly two finite coordinates in the declared unit.",
-        )
-    return tuple(_power_number(item, path, field) for item in values)  # type: ignore[return-value]
 
 
 def _power_position(
@@ -134,193 +63,31 @@ def _power_map(
             location(path, field),
             diagnostic.remedy or "Restore the declared portable power-map source.",
         ) from error
+    local = power_maps.resolve(target, graph)
     owner = graph.owner(document, target)
-    fields(document, _POWER_MAP_FIELDS, owner)
-    footprint = text(required(document, "footprint", owner), owner, "footprint")
-    if footprint != component.footprint:
+    if local.footprint != component.footprint:
         fail(
             "REFERENCE_ID_MISMATCH",
-            f"Power map Footprint {footprint!r} does not match component {component.refdes!r}.",
+            f"Power map Footprint {local.footprint!r} does not match "
+            f"component {component.refdes!r}.",
             owner,
             "footprint",
             "Use the exact Footprint identity placed on the selected Board component.",
         )
-    frame = text(required(document, "frame", owner), owner, "frame")
-    if frame != "footprint-xy":
-        fail(
-            "UNSUPPORTED_MAP_FRAME",
-            "Only the footprint-xy power-map frame is supported.",
-            owner,
-            "frame",
-            'Use frame = "footprint-xy".',
-        )
-    length_unit = text(required(document, "length_unit", owner), owner, "length_unit")
-    if length_unit not in _POWER_LENGTH_SCALE:
-        fail(
-            "UNKNOWN_UNIT",
-            f"Unknown unit token {length_unit!r}.",
-            owner,
-            "length_unit",
-            "Choose um, mm, cm, mil, or in.",
-        )
-    power_unit = text(required(document, "power_unit", owner), owner, "power_unit")
-    if power_unit not in _POWER_SCALE:
-        fail(
-            "UNKNOWN_UNIT",
-            f"Unknown unit token {power_unit!r}.",
-            owner,
-            "power_unit",
-            "Choose uW, mW, or W.",
-        )
-    rows = sequence(required(document, "blocks", owner), location(owner, "blocks"))
-    if not rows:
-        fail(
-            "EMPTY_POWER_MAP",
-            "A power map needs at least one block.",
-            owner,
-            "blocks",
-            "Add at least one named rectangular power block.",
-        )
-    length_scale = _POWER_LENGTH_SCALE[length_unit]
-    power_scale = _POWER_SCALE[power_unit]
-    blocks: list[PowerBlock] = []
-    bounds: list[tuple[Decimal, Decimal, Decimal, Decimal]] = []
-    names: set[str] = set()
-    total_power = Fraction(0)
-    for index, raw in enumerate(rows):
-        row = table(raw, location(owner, f"blocks[{index}]"))
-        prefix = f"blocks[{index}]"
-        fields(row, _POWER_BLOCK_FIELDS, owner, prefix)
-        name = text(required(row, "name", owner, prefix), owner, f"{prefix}.name")
-        if not name.strip():
-            fail(
-                "INVALID_BLOCK_NAME",
-                "A block name must be nonempty.",
-                owner,
-                f"{prefix}.name",
-                "Give each block a nonempty name.",
-            )
-        if name in names:
-            fail(
-                "DUPLICATE_BLOCK_NAME",
-                "Block names must be unique.",
-                owner,
-                f"{prefix}.name",
-                "Give each power block a distinct name.",
-            )
-        names.add(name)
-        raw_origin = _power_pair(required(row, "origin", owner, prefix), owner, f"{prefix}.origin")
-        origin = (
-            _power_product(raw_origin[0], length_scale, owner, f"{prefix}.origin"),
-            _power_product(raw_origin[1], length_scale, owner, f"{prefix}.origin"),
-        )
-        raw_size = _power_pair(required(row, "size", owner, prefix), owner, f"{prefix}.size")
-        size = (
-            _power_product(raw_size[0], length_scale, owner, f"{prefix}.size"),
-            _power_product(raw_size[1], length_scale, owner, f"{prefix}.size"),
-        )
-        if size[0] <= 0 or size[1] <= 0:
-            fail(
-                "NONPOSITIVE_BLOCK_SIZE",
-                "Block dimensions must be positive.",
-                owner,
-                f"{prefix}.size",
-                "Set both block dimensions to positive finite lengths.",
-            )
-        power = _power_product(
-            _power_number(required(row, "power", owner, prefix), owner, f"{prefix}.power"),
-            power_scale,
-            owner,
-            f"{prefix}.power",
-        )
-        if power < 0:
-            fail(
-                "NEGATIVE_BLOCK_POWER",
-                "Block power must be nonnegative.",
-                owner,
-                f"{prefix}.power",
-                "Use a nonnegative dissipated-power value.",
-            )
-        total_power += Fraction(power)
-        left, bottom = origin
-        right = _power_sum(left, size[0], owner, f"{prefix}.origin")
-        top = _power_sum(bottom, size[1], owner, f"{prefix}.origin")
-        if not right.is_finite() or not top.is_finite() or right <= left or top <= bottom:
-            fail(
-                "INVALID_NUMBER",
-                "Block bounds must remain finite and have positive extent.",
-                owner,
-                f"{prefix}.origin",
-                "Use finite coordinates whose block bounds remain distinct and representable.",
-            )
-        if any(
-            max(left, old_left) < min(right, old_right)
-            and max(bottom, old_bottom) < min(top, old_top)
-            for old_left, old_bottom, old_right, old_top in bounds
-        ):
-            fail(
-                "POWER_BLOCK_OVERLAP",
-                "Power blocks cannot overlap over a positive area.",
-                owner,
-                f"{prefix}.origin",
-                "Move the later block so its positive-area rectangle does not overlap "
-                "an earlier block.",
-            )
-        bounds.append((left, bottom, right, top))
-        area = _power_product(size[0], size[1], owner, f"{prefix}.size")
-        if area <= 0:
-            fail(
-                "INVALID_NUMBER",
-                "Block area must remain positive after unit conversion.",
-                owner,
-                f"{prefix}.size",
-                "Use positive dimensions whose converted area remains representable.",
-            )
-        try:
-            density, _ = decimal_from_rational(
-                Fraction(power) / Fraction(area), round_terminating_over_limit=True
-            )
-        except PlainEDAError as error:
-            if error.diagnostic.code != "INVALID_NUMBER":
-                raise
-            fail(
-                "INVALID_NUMBER",
-                "Block power density is outside the supported finite range.",
-                owner,
-                f"{prefix}.power",
-                "Choose finite power and size values whose density remains representable.",
-            )
-        corners = tuple(
-            _power_position(board, component, Point(x, y), owner, f"{prefix}.origin")
-            for x, y in ((left, bottom), (right, bottom), (right, top), (left, top))
-        )
-        center_local = Point(
-            _power_sum(
-                left,
-                _power_product(size[0], Decimal("0.5"), owner, f"{prefix}.size"),
-                owner,
-                f"{prefix}.origin",
+    blocks = tuple(
+        replace(
+            block,
+            center=_power_position(
+                board, component, block.center, owner, f"blocks[{index}].origin"
             ),
-            _power_sum(
-                bottom,
-                _power_product(size[1], Decimal("0.5"), owner, f"{prefix}.size"),
-                owner,
-                f"{prefix}.origin",
+            corners=tuple(
+                _power_position(board, component, point, owner, f"blocks[{index}].origin")
+                for point in block.corners
             ),
         )
-        center = _power_position(board, component, center_local, owner, f"{prefix}.origin")
-        blocks.append(PowerBlock(name, origin, size, power, area, density, center, corners))
-    return PowerMap(
-        target.resolve(),
-        locator,
-        document,
-        footprint,
-        frame,
-        length_unit,
-        power_unit,
-        _power_decimal(total_power, owner, "blocks", "total power"),
-        tuple(blocks),
+        for index, block in enumerate(local.blocks)
     )
+    return replace(local, locator=locator, blocks=blocks)
 
 
 def resolve(path: Path, graph: SourceGraph) -> ThermalPowerMapStudy:
@@ -351,61 +118,26 @@ def resolve(path: Path, graph: SourceGraph) -> ThermalPowerMapStudy:
     )
 
 
-def _point_document(point: Point) -> tuple[Decimal, Decimal]:
-    return point.x, point.y
-
-
 def _power_map_document(study: ThermalPowerMapStudy, *, source: bool) -> Table:
-    power_map = study.power_map
-    by_name = sorted(power_map.blocks, key=lambda item: item.name)
-    ratios = {
-        block.name: Fraction(block.power) / Fraction(block.area) for block in by_name
-    }
-    peak_ratio = max(ratios.values(), default=Fraction(0))
-    peak, _ = decimal_from_rational(
-        peak_ratio, round_terminating_over_limit=True
-    )
-    blocks_list: list[dict[str, object]] = []
-    for block in by_name:
-        density, density_rounded = decimal_from_rational(
-            ratios[block.name], round_terminating_over_limit=True
+    local = power_maps.document(study.power_map)
+    values = {key: value for key, value in local.entries if key != "schema"}
+    values["blocks"] = tuple(
+        Table(
+            tuple(
+                (key, value) for key, value in table(row).entries if key not in {"origin", "size"}
+            )
         )
-        blocks_list.append(
-            {
-                "name": block.name,
-                "area": block.area,
-                "power": block.power,
-                "density": density,
-                "density_rounded": density_rounded,
-                "center": _point_document(block.center),
-                "corners": tuple(_point_document(point) for point in block.corners),
-            }
-        )
-    blocks = tuple(blocks_list)
-    total = power_map.total_power
-    peaks = tuple(
-        name for name in sorted(ratios) if peak_ratio > 0 and ratios[name] == peak_ratio
+        for row in sequence(local.require("blocks"))
     )
-    values: dict[str, object] = {
-        "component": study.component,
-        "footprint": power_map.footprint,
-        "side": next(
-            item.side.value
-            for item in study.board.placement.components
-            if item.refdes == study.component
-        ),
-        "frame": "board-xy",
-        "length_unit": "mm",
-        "area_unit": "mm2",
-        "power_unit": "W",
-        "density_unit": "W/mm2",
-        "total_power": total,
-        "peak_density": peak,
-        "peak_blocks": peaks,
-        "blocks": blocks,
-    }
+    values["component"] = study.component
+    values["side"] = next(
+        item.side.value
+        for item in study.board.placement.components
+        if item.refdes == study.component
+    )
+    values["frame"] = "board-xy"
     if source:
-        values["source"] = str(power_map.path)
+        values["source"] = str(study.power_map.path)
     return table(freeze(values))
 
 

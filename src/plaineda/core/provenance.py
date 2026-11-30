@@ -67,11 +67,13 @@ def composed(
         operation = operations.operations[origin.operation]
         return isinstance(operation, Edit) and operation.kind is EditKind.DEFAULT
 
-    def semantic(parts: tuple[str, ...]) -> tuple[tuple[str, tuple[str, str] | None], ...]:
-        result: list[tuple[str, tuple[str, str] | None]] = []
+    def semantic(parts: tuple[str, ...]) -> tuple[tuple[str, str, str], ...]:
+        result: list[tuple[str, str, str]] = []
         for name, selector in map(field_part, parts):
-            key, _, value = selector_parts(selector)
-            result.append((name, (key, value) if selector else None))
+            result.append(("field", name, ""))
+            if selector:
+                key, explicit, value = selector_parts(selector)
+                result.append(("selector", key if explicit else "id", value))
         return tuple(result)
 
     selected_path = semantic(path)

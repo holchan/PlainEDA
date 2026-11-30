@@ -10,6 +10,8 @@ class Change:
     path: str
     before: Value | None
     after: Value | None
+    before_field: str | None = None
+    after_field: str | None = None
 
     def document(self) -> Table:
         fields: list[tuple[str, Value]] = [
@@ -21,6 +23,10 @@ class Change:
             fields.append(("before", self.before))
         if self.after is not None:
             fields.append(("after", self.after))
+        if self.before_field is not None:
+            fields.append(("before_field", self.before_field))
+        if self.after_field is not None:
+            fields.append(("after_field", self.after_field))
         return Table(tuple(sorted(fields)))
 
 

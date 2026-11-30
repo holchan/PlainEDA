@@ -306,6 +306,7 @@ type Creator = Callable[[CreateRequest, Context], Result]
 type Summarizer = Callable[[Loaded], tuple[tuple[str, str], ...]]
 type Explainer = Callable[[Loaded, tuple[str, ...]], tuple[Provenance, ...]]
 type Reader = Callable[[Loaded, tuple[str, ...]], FieldReading | None]
+type Differ = Callable[[Loaded, Loaded], tuple[Change, ...] | None]
 
 
 @dataclass(frozen=True)
@@ -329,6 +330,7 @@ class Descriptor:
     reference: ReferenceProvider | None = None
     debug_extraction: bool = False
     read: Reader | None = None
+    differ: Differ | None = None
 
     @property
     def operations(self) -> tuple[str, ...]:
@@ -505,6 +507,27 @@ class Registry:
         graph = context.resolver.source_graph(portable=portable)
         path = self._manifest(source, context, graph)
         return self._load_manifest(path, context, graph)
+
+    def dependencies(self, source: Path, context: Context, *, portable: bool = False) -> Loaded:
+        """Read declared inputs independently of cross-domain assembly agreement."""
+        from plaineda.project.sources import read
+
+        graph = context.resolver.source_graph(portable=portable)
+        path = self._manifest(source, context, graph)
+        project = project_at_root(path, graph)
+        if project is None:
+            return self._load_manifest(path, context, graph)
+        read(project, graph)
+        document = graph.resolve_table(path, allow_compose=False)
+        return Loaded(
+            "project",
+            document,
+            document,
+            graph.snapshot(),
+            source_type="project",
+            path=path,
+            graph=graph,
+        )
 
     def validate(
         self, source: Path, context: Context, *, portable: bool = False
@@ -693,7 +716,10 @@ class Registry:
                 "Compare sources of the same type.",
                 f"{before.source_type}, {after.source_type}",
             )
-        changes = compare(before.semantic, after.semantic)
+        differ = self.descriptor(before.source_type).differ
+        changes = differ(before, after) if differ is not None else None
+        if changes is None:
+            changes = compare(before.semantic, after.semantic)
         before.snapshot.verify_consistent(after.snapshot)
         return before, after, changes
 
@@ -870,10 +896,9 @@ def capture_project(project_path: Path, graph: SourceGraph) -> CapturedProject:
 
 
 def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
-    from plaineda.board import source as board_source
     from plaineda.footprint.contacts import Pin as FootprintPin
+    from plaineda.project.sources import read
     from plaineda.schematic import connectivity, hierarchy
-    from plaineda.schematic import source as schematic_source
     from plaineda.schematic.model import primitive_for, symbol_for
 
     if project.schematic is None or project.board is None:
@@ -882,20 +907,15 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
             "Project must declare both 'schematic' and 'board' paths for cross-domain validation.",
             str(project.path),
         )
-    if graph.portable and (
-        Path(project.schematic).is_absolute() or Path(project.board).is_absolute()
-    ):
+    sources = read(project, graph)
+    schematic, board = sources.schematic, sources.board
+    schematic_path, board_path = sources.schematic_path, sources.board_path
+    if schematic is None or board is None or schematic_path is None or board_path is None:
         raise PlainEDAError(
-            "PROJECT_PATH_NOT_PORTABLE",
-            "Portable validation requires relative schematic and board paths.",
+            "PROJECT_CROSS_DOMAIN_INCOMPLETE",
+            "Project must declare both 'schematic' and 'board' paths for cross-domain validation.",
             str(project.path),
         )
-    schematic_path = graph.locator(project.schematic, project.path)
-    board_path = graph.locator(project.board, project.path)
-    graph.record(str(project.path), str(schematic_path), "ref")
-    graph.record(str(project.path), str(board_path), "ref")
-    schematic = schematic_source.load(schematic_path, graph).value
-    board = board_source.load(board_path, graph).value
 
     from plaineda.schematic.model import Bus
     from plaineda.symbol.model import Symbol, select_mapping
@@ -1025,9 +1045,7 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
                 for index, instance in enumerate(page.instances)
                 if instance.key == occ_path[-1]
             )
-            location = _project_instance_location(
-                graph, schematic_path, page_id, instance_index
-            )
+            location = _project_instance_location(graph, schematic_path, page_id, instance_index)
             raise PlainEDAError(
                 "PROJECT_FOOTPRINT_REQUIRED",
                 f"Component {refdes} at occurrence {canonical_json(occ_path)} has no selected "

@@ -1,17 +1,25 @@
 """Compact typed Board ownership preserves independent sources and shared authority."""
 
 import hashlib
+import io
+import json
 import os
 import shutil
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
 from decimal import Decimal, getcontext
 from pathlib import Path
 
+from plaineda.board import model as m
 from plaineda.board import source
+from plaineda.cli import main
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps, load, sequence, table
+from plaineda.core.resolution import Provider, Resolver
 from plaineda.core.source_graph import File, Ref
+from plaineda.core.workspace import initialize_workspace
+from tests.fixtures.board_vias import via_board
 from tests.support import temporary_directory
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +38,51 @@ def hashes(root):
 def write(path, document):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(dumps(document), encoding="utf-8", newline="\n")
+
+
+DEFINITIONS = (
+    ("footprints", "footprint.toml", "plaineda/footprint/1"),
+    ("padstacks", "padstack.toml", "plaineda/footprint-padstack/1"),
+    ("module_definitions", "module.toml", "plaineda/board-module/1"),
+    ("via_structure_definitions", "via-structure.toml", "plaineda/board-via-structure/1"),
+)
+
+
+def forwarded_definitions(root):
+    library = root / "library"
+    for revision, diameter in (("A", "0.3"), ("B", "0.4")):
+        directory = library / revision
+        shutil.copytree(ROOT / "docs/examples/footprint/blank", directory)
+        path = directory / "footprint.toml"
+        write(path, load(path).with_field("id", "part").with_field("name", revision))
+        recipe = via_board().padstacks[0].document()
+        write(
+            directory / "padstack.toml",
+            recipe.with_field(
+                "drill", table(recipe.require("drill")).with_field("diameter", Decimal(diameter))
+            ),
+        )
+        for _, filename, schema in DEFINITIONS[2:]:
+            write(
+                directory / filename,
+                Table(
+                    (
+                        ("id", "part"),
+                        ("logical", Table((("nets", (Table((("name", revision),)),)),))),
+                        ("schema", schema),
+                    )
+                ),
+            )
+    document = source.blank("Forwarded definitions", "forwarded")
+    for scope, filename, schema in DEFINITIONS:
+        write(library / filename, Table((("ref", "A/" + filename),)))
+        row = Table((("ref", "../library/" + filename), ("schema", schema)))
+        if scope != "padstacks":
+            row = row.with_field("id", "part")
+        document = document.with_field(scope, (row,))
+    path = root / "designs/board.toml"
+    write(path, document)
+    return path
 
 
 class BoardOwnedSourceEncodingTests(unittest.TestCase):
@@ -55,6 +108,275 @@ class BoardOwnedSourceEncodingTests(unittest.TestCase):
             {net.name: net.pins for net in resolved.value.logical.nets},
             {"GND": ("J1.2", "R1.1"), "SIGNAL": ("J1.1", "R1.2")},
         )
+
+    def assert_definition_values(self, resolved, revision):
+        board = resolved.value
+        self.assertEqual(board.footprints[0].id.value, "part")
+        self.assertEqual(board.footprints[0].footprint.name, revision)
+        self.assertEqual(board.padstacks[0].name, "BOARD_THROUGH")
+        self.assertEqual(
+            board.padstacks[0].drill.width, Decimal("0.3" if revision == "A" else "0.4")
+        )
+        for definition in (*board.module_definitions, *board.via_structure_definitions):
+            self.assertEqual(definition.id.value, "part")
+            self.assertEqual(tuple(net.name for net in definition.logical.nets), (revision,))
+
+    def assert_ref_edge(self, resolved, owner, target):
+        self.assertIn(
+            (str(owner.resolve()), str(target.resolve()), "ref"),
+            {(edge.owner, edge.target, edge.relationship) for edge in resolved.snapshot.edges},
+        )
+
+    def test_same_grid_convert_keeps_padstack_forwarder_and_snapshot(self):
+        with temporary_directory() as root:
+            recipe = via_board().padstacks[0].document()
+            for revision, diameter in (("A", "0.3"), ("B", "0.4")):
+                write(
+                    root / "library" / (revision + ".toml"),
+                    recipe.with_field(
+                        "drill",
+                        table(recipe.require("drill")).with_field("diameter", Decimal(diameter)),
+                    ),
+                )
+            forwarder = root / "library/current.toml"
+            write(forwarder, Table((("ref", "A.toml"),)))
+            path = root / "designs/board.toml"
+            write(
+                path,
+                source.blank("Forwarded via", "forwarded-via").with_field(
+                    "padstacks", (Table((("ref", "../library/current.toml"),)),)
+                ),
+            )
+            workspace, _ = initialize_workspace(root / "workspace")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = main(
+                    [
+                        "convert",
+                        str(path),
+                        "--unit",
+                        "mm",
+                        "--accuracy",
+                        "4",
+                        "--output",
+                        str(root / "copies/deep"),
+                        "--workspace",
+                        str(workspace.root),
+                        "--json",
+                    ],
+                    checkout=ROOT,
+                )
+            self.assertEqual(code, 0, output.getvalue())
+            json.loads(output.getvalue())
+            copied = root / "copies/deep/board.toml"
+            emitted = table(sequence(load(copied).require("padstacks"))[0])
+            locator = emitted.require("ref")
+            self.assertFalse(Path(locator).is_absolute())
+            self.assertEqual((copied.parent / locator).resolve(), forwarder.resolve())
+            before = source.load(copied)
+            for selected in (source.load(path), before):
+                self.assertEqual(selected.value.padstacks[0].drill.width, Decimal("0.3"))
+                selected.snapshot.verify()
+            write(forwarder, Table((("ref", "B.toml"),)))
+            for manifest in (path, copied):
+                selected = source.load(manifest)
+                self.assertEqual(selected.value.padstacks[0].drill.width, Decimal("0.4"))
+                self.assert_ref_edge(selected, manifest, forwarder)
+                self.assert_ref_edge(selected, forwarder, root / "library/B.toml")
+            with self.assertRaises(PlainEDAError) as caught:
+                before.snapshot.verify()
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertEqual(Path(caught.exception.diagnostic.location), forwarder.resolve())
+
+    def test_definition_forwarders_survive_two_relocations_and_keep_direct_refs(self):
+        for form in ("relative", "absolute", "logical"):
+            with self.subTest(form=form), temporary_directory() as root:
+                path = forwarded_definitions(root)
+                resolver = Resolver((Provider("parts", root / "library"),))
+                if form == "logical":
+                    write(
+                        root / "library/plaineda-library.toml",
+                        Table(
+                            (
+                                (
+                                    "artifacts",
+                                    (
+                                        Table(
+                                            (("id", "footprint:part"), ("path", "footprint.toml"))
+                                        ),
+                                    ),
+                                ),
+                                ("schema", "plaineda/library-index/1"),
+                            )
+                        ),
+                    )
+                document = load(path)
+                direct = document
+                for scope, filename, _ in DEFINITIONS:
+                    row = table(sequence(document.require(scope))[0])
+                    direct = direct.with_field(
+                        scope,
+                        (
+                            row.with_field(
+                                "ref",
+                                (root / "library/A" / filename).as_posix()
+                                if form == "absolute"
+                                else "../library/A/" + filename,
+                            ),
+                        ),
+                    )
+                    if form == "absolute":
+                        row = row.with_field("ref", (root / "library" / filename).as_posix())
+                    elif form == "logical" and scope == "footprints":
+                        row = row.with_field("ref", "footprint@PaRtS:part")
+                    document = document.with_field(scope, (row,))
+                write(path, document)
+                direct_path = root / "designs/direct.toml"
+                write(direct_path, direct)
+                original = source.load(path, resolver.source_graph())
+                self.assert_definition_values(original, "A")
+                direct_copy = source.write_source(
+                    source.load(direct_path).value, root / "direct-copy/deeper/board.toml"
+                )
+                first = root / "copies/first/board.toml"
+                staging = source.write_source(
+                    original.value, root / "staging/board.toml", final_manifest=first
+                )
+                first.parent.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(staging.parent, first.parent)
+                first_loaded = source.load(first, resolver.source_graph())
+                second = source.write_source(
+                    first_loaded.value, root / "copies/deeper/second/board.toml"
+                )
+                for manifest in (first, second):
+                    self.assert_definition_values(
+                        source.load(manifest, resolver.source_graph()), "A"
+                    )
+                    for scope, filename, _ in DEFINITIONS:
+                        row = table(sequence(load(manifest).require(scope))[0])
+                        declared = table(sequence(document.require(scope))[0])
+                        self.assertEqual(row.without("ref"), declared.without("ref"))
+                        locator = row.require("ref")
+                        if form == "absolute" or form == "logical" and scope == "footprints":
+                            self.assertEqual(locator, declared.require("ref"))
+                        else:
+                            self.assertFalse(Path(locator).is_absolute())
+                            self.assertEqual(
+                                (manifest.parent / locator).resolve(),
+                                (root / "library" / filename).resolve(),
+                            )
+                for _, filename, _ in DEFINITIONS:
+                    write(root / "library" / filename, Table((("ref", "B/" + filename),)))
+                for manifest in (path, first, second):
+                    selected = source.load(manifest, resolver.source_graph())
+                    self.assert_definition_values(selected, "B")
+                    for _, filename, _ in DEFINITIONS:
+                        forwarder = root / "library" / filename
+                        self.assert_ref_edge(selected, manifest, forwarder)
+                        self.assert_ref_edge(selected, forwarder, root / "library/B" / filename)
+                    footprint = selected.value.footprints[0].footprint
+                    design = next(
+                        section for section in footprint.sections if section.name == "design"
+                    )
+                    self.assertEqual(
+                        design.path, (root / "library/B/footprint.sources/design.toml").resolve()
+                    )
+                self.assert_definition_values(source.load(direct_path), "A")
+                self.assert_definition_values(source.load(direct_copy), "A")
+
+    def test_forwarded_footprint_assertions_still_apply_after_copying(self):
+        for field, wrong, code in (
+            ("id", "other", "REFERENCE_ID_MISMATCH"),
+            ("schema", "plaineda/footprint/99", "SOURCE_DOMAIN_MISMATCH"),
+        ):
+            with self.subTest(field=field), temporary_directory() as root:
+                path = forwarded_definitions(root)
+                copied = source.write_source(source.load(path).value, root / "copy/board.toml")
+                target = root / "library/B/footprint.toml"
+                write(target, load(target).with_field(field, wrong))
+                write(root / "library/footprint.toml", Table((("ref", "B/footprint.toml"),)))
+                for manifest in (path, copied):
+                    self.assert_refusal(manifest, code)
+
+    def test_definition_refs_resolve_at_forwarded_board_declaration(self):
+        with temporary_directory() as root:
+            declaration = forwarded_definitions(root)
+            entry = root / "entry/board.toml"
+            write(entry, Table((("ref", "../designs/board.toml"),)))
+            selected = source.load(entry)
+            copied = source.write_source(selected.value, root / "copies/deep/board.toml")
+            for _, filename, _ in DEFINITIONS:
+                forwarder = root / "library" / filename
+                self.assert_ref_edge(selected, declaration, forwarder)
+                write(forwarder, Table((("ref", "B/" + filename),)))
+            for manifest in (entry, copied):
+                self.assert_definition_values(source.load(manifest), "B")
+
+    def test_explicit_footprint_ref_edit_keeps_new_locator(self):
+        with temporary_directory() as root:
+            path = forwarded_definitions(root)
+            board = source.load(path).value
+            definition = board.footprints[0]
+            relationship = Ref("../library/B/footprint.toml", "part", "plaineda/footprint/1")
+            edited = replace(board, footprints=(replace(definition, relationship=relationship),))
+            copied = source.write_source(edited, root / "edited/board.toml")
+            row = table(sequence(load(copied).require("footprints"))[0])
+            self.assertEqual(row.require("ref"), relationship.locator)
+            self.assertEqual(source.load(copied).value.footprints[0].footprint.name, "B")
+
+    def test_forwarded_shared_edits_are_refused_for_each_definition_kind(self):
+        with temporary_directory() as root:
+            path = forwarded_definitions(root)
+            board = source.load(path).value
+            footprint = board.footprints[0]
+            recipe = board.padstacks[0]
+            edited_sections = tuple(
+                replace(section, document=section.document.with_field("accuracy", 3))
+                if section.name == "design"
+                else section
+                for section in footprint.footprint.sections
+            )
+            changed = (
+                replace(
+                    board,
+                    footprints=(
+                        replace(
+                            footprint,
+                            footprint=replace(footprint.footprint, sections=edited_sections),
+                        ),
+                    ),
+                ),
+                replace(
+                    board,
+                    padstacks=(replace(recipe, drill=replace(recipe.drill, width=Decimal("0.5"))),),
+                ),
+                replace(
+                    board,
+                    module_definitions=(
+                        replace(
+                            board.module_definitions[0], logical=m.BoardLogical((m.Net("EDITED"),))
+                        ),
+                    ),
+                ),
+                replace(
+                    board,
+                    via_structure_definitions=(
+                        replace(
+                            board.via_structure_definitions[0],
+                            logical=m.BoardLogical((m.Net("EDITED"),)),
+                        ),
+                    ),
+                ),
+            )
+            before = contents(root / "library")
+            for (scope, _, _), edited in zip(DEFINITIONS, changed, strict=True):
+                with self.subTest(scope=scope):
+                    with self.assertRaises(PlainEDAError) as caught:
+                        source.write_source(edited, root / scope / "board.toml")
+                    self.assertEqual(
+                        caught.exception.diagnostic.code, "BOARD_SHARED_SOURCE_CHANGED"
+                    )
+            self.assertEqual(contents(root / "library"), before)
 
     def test_historical_and_compact_sources_have_one_relocated_writer_fixed_point(self):
         before = hashes(SPECIMEN)

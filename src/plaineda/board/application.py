@@ -1,5 +1,6 @@
 """Board capabilities behind the same source operations as the other CAD engines."""
 
+import re
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
@@ -28,6 +29,7 @@ from plaineda.core.project import preference_snapshot
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.source_graph import source as relationship
+from plaineda.core.source_text import patch_strings
 from plaineda.footprint.sources import clone_document
 
 
@@ -35,7 +37,7 @@ def create(request: CreateRequest, context: Context) -> Result:
     units = creation_units(request)
 
     def load_created(path: Path, graph: SourceGraph) -> Resolved[Board]:
-        resolved = source.load(path, graph)
+        resolved = _load_source(path, graph)
         if request.template is not None:
             require_template_creation_units(request, resolved.value.units, "board")
         return resolved
@@ -54,7 +56,7 @@ def create(request: CreateRequest, context: Context) -> Result:
 
 
 def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
-    resolved = source.load(path, graph)
+    resolved = _load_source(path, graph)
     document = source.data(resolved.value, semantic_routing=False)
     semantic = source.data(resolved.value)
     return Loaded(
@@ -65,6 +67,103 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
         resolved.origins,
         inspection=lambda: _inspection(resolved.value, document),
     )
+
+
+def _load_source(path: Path, graph: SourceGraph) -> Resolved[Board]:
+    try:
+        return source.load(path, graph)
+    except PlainEDAError as error:
+        diagnostic = error.diagnostic
+        if diagnostic.code != "BOARD_NONCONDUCTOR_LAYER":
+            raise
+        root = path.resolve()
+        if root.is_dir():
+            root /= "board.toml"
+        location = _conductor_source_location(graph, root, diagnostic.location)
+        raise PlainEDAError(
+            diagnostic.code,
+            diagnostic.message,
+            location or diagnostic.location,
+            diagnostic.remedy,
+            diagnostic.report_path,
+        ) from error
+
+
+def _conductor_source_location(graph: SourceGraph, path: Path, location: str) -> str:
+    match = re.fullmatch(
+        r"(?:(module_definitions|via_structure_definitions)\[id=([^]]+)\]\.)?"
+        r"(routing|copper)\.(routes|vias|shapes)\[index=(\d+)\]\.(layer|from_layer|to_layer)",
+        location,
+    )
+    if match is None:
+        return ""
+    definition_collection, definition_id, section_name, collection, row_index, _field = (
+        match.groups()
+    )
+    owner = path
+    document = graph.document(path)
+    if definition_collection and definition_id:
+        rows = sequence(document.get(definition_collection, ()))
+        for raw in rows:
+            row = table(raw)
+            declared = relationship(row)
+            target = graph.resolve_table(declared, owner=graph.owner(row, path))
+            if str(target.get("id", "")) == definition_id:
+                document = target
+                owner = graph.owner(target, path)
+                break
+        else:
+            return ""
+    section = document.get(section_name)
+    if section is None:
+        return ""
+    section_table = table(section)
+    if any(section_table.get(key) is not None for key in ("file", "ref", "compose", "inline")):
+        document = graph.resolve_table(
+            relationship(section_table), owner=graph.owner(section_table, owner)
+        )
+        owner = graph.owner(document, owner)
+    else:
+        document = section_table
+        owner = graph.owner(section_table, owner)
+
+    rows = sequence(document.get(collection, ()))
+    row = table(rows[int(row_index)])
+    owner = graph.field_owner(row, _field, graph.owner(row, owner))
+    authored = graph.document(owner)
+    matches: list[Table] = []
+
+    def find(value: Value) -> None:
+        if isinstance(value, Table):
+            if value == row:
+                matches.append(value)
+            for _, child in value.entries:
+                find(child)
+        elif isinstance(value, tuple):
+            for child in value:
+                find(child)
+
+    find(authored)
+    exact = [candidate for candidate in matches if candidate is row]
+    candidates = exact or matches
+    if len(candidates) != 1:
+        return f"{owner}: {location}"
+    selected = candidates[0]
+    marker = "plaineda_diagnostic_" + uuid4().hex
+
+    def mark(value: Value) -> Value:
+        if value is selected:
+            return selected.with_field(_field, marker)
+        if isinstance(value, Table):
+            return Table(tuple((key, mark(child)) for key, child in value.entries))
+        if isinstance(value, tuple):
+            return tuple(mark(child) for child in value)
+        return value
+
+    source_text = graph.read_bytes(owner).decode("utf-8")
+    marked = patch_strings(source_text, authored, table(mark(authored)))
+    line = marked.count("\n", 0, marked.index(marker)) + 1
+    return f"{owner}:{line}: {location}"
 
 
 def _inspection(board: Board, document: Table) -> Table:

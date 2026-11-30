@@ -3,6 +3,8 @@
 from dataclasses import replace
 
 from plaineda.board import constraints as board_constraints
+from plaineda.board import source as board_source
+from plaineda.board._codec import encode
 from plaineda.board.model import (
     Board,
     BoardTechnology,
@@ -10,11 +12,10 @@ from plaineda.board.model import (
     Layer,
     LayerFunction,
 )
-from plaineda.board.source import data
 from plaineda.board.unit_conversion import convert_footprint
 from plaineda.core.comparison import Change
 from plaineda.core.comparison import compare as differences
-from plaineda.core.document import Table, freeze, table
+from plaineda.core.document import Table, freeze, sequence, table
 from plaineda.core.source_graph import Inline
 from plaineda.core.values import Units
 from plaineda.footprint.contacts import Padstack
@@ -192,7 +193,7 @@ def state(board: Board, technology_defaults: BoardTechnology | None = None) -> T
     from plaineda.native.allegro.board.constraints import signature as cset_signature_for
 
     cset_signature = freeze(cset_signature_for(board))
-    value = data(board).without("id", "name")
+    value = board_source.data(board).without("id", "name")
     constraints = value.get("constraints")
     if isinstance(constraints, Table):
         remaining = constraints.without("csets", "assignments")
@@ -224,3 +225,38 @@ def compare(
     expected: Board, actual: Board, *, technology_defaults: BoardTechnology | None = None
 ) -> tuple[Change, ...]:
     return differences(state(expected, technology_defaults), state(actual, technology_defaults))
+
+
+def compare_source(expected: Board, actual: Board) -> tuple[Change, ...]:
+    """Compare resolved Board source semantics, retaining authored route widths."""
+
+    def projection(board: Board) -> Table:
+        value = board_source.data(board, semantic_routing=False)
+        routing = value.get("routing")
+        routes = tuple(encode(route) for route in board.routing.routes)
+        if isinstance(routing, Table) and routes:
+            value = value.with_field("routing", routing.with_field("routes", routes))
+        value = table(board_source.canonical_value(value))
+        definitions = tuple(table(row) for row in sequence(value.get("footprints", ())))
+        if not definitions:
+            return value
+        normalized: list[Table] = []
+        for definition in definitions:
+            state = table(definition.require("state"))
+            # Typed Footprint projections can restore blank metadata on empty sections.
+            for section in ("constraints", "electrical"):
+                selected = state.get(section)
+                if isinstance(selected, Table) and selected.get("source") == "":
+                    selected = selected.without("source")
+                    state = (
+                        state.with_field(section, selected)
+                        if selected.entries
+                        else state.without(section)
+                    )
+            normalized.append(definition.with_field("state", state))
+        return value.with_field("footprints", tuple(normalized))
+
+    return differences(
+        projection(expected),
+        projection(actual),
+    )

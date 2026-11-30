@@ -39,6 +39,180 @@ loss_tangent = 0.030
 """
 
 
+class DielectricEvaluationSourceTests(unittest.TestCase):
+    def setUp(self):
+        self.root = self.enterContext(temporary_directory()) / "board"
+        shutil.copytree(FIXTURE.parent / "board", self.root)
+        self.study = self.root / "studies/channel.toml"
+        self.forward = self.study.with_name("laminate.toml")
+        self.curve = self.study.with_name("curve.toml")
+        self.original = self.forward.read_text(encoding="utf-8")
+        self.api = registry()
+
+    def load(self):
+        return self.api.load(self.study, Context(Resolver(())), portable=True)
+
+    def command(self, *args):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = main(["--json", *map(str, args)])
+        return code, json.loads(output.getvalue(), parse_float=D)
+
+    def binding(self, loaded):
+        return table(table(loaded.display.require("materials")).require("COUPON_LAM"))
+
+    def assert_evaluations(self, loaded, provider, prefix="", values=None):
+        binding = self.binding(loaded)
+        self.assertEqual(binding.require("ref"), "laminate.toml")
+        self.assertEqual(binding.require("source"), str(provider))
+        rows = tuple(table(row) for row in sequence(binding.require("evaluations")))
+        self.assertEqual(
+            [row.require("relative_permittivity") for row in rows],
+            values or [D("4.2"), D("3.9"), D("3.6")],
+        )
+        for row, bracket in zip(rows, ("0", "0:1", "1"), strict=True):
+            self.assertEqual(row.require("source"), str(provider))
+            self.assertEqual(row.require("basis"), f"{provider}:{prefix}points[{bracket}]")
+
+    def assert_row_origins(self, loaded, provider, prefix=""):
+        for index, points in ((0, (0,)), (1, (0, 1)), (2, (1,))):
+            for field in ("basis", "relative_permittivity", "loss_tangent"):
+                selector = f"materials.COUPON_LAM.evaluations[index={index}].{field}"
+                reading = self.api.read(loaded, tuple(selector.split(".")))
+                rows = {
+                    event.field[-2]
+                    for event in reading.origins
+                    if event.source == str(provider)
+                    and len(event.field) >= 2
+                    and event.field[-2].startswith("points[")
+                }
+                self.assertEqual(rows, {f"points[index={point}]" for point in points})
+                self.assertTrue(all(event.source for event in reading.origins))
+                self.assertTrue(
+                    all(
+                        ".".join(event.field).startswith(prefix)
+                        for event in reading.origins
+                        if event.source == str(provider)
+                    )
+                )
+                if field == "basis" and index == 1:
+                    row = sequence(self.binding(loaded).require("evaluations"))[index]
+                    selected = self.api.read(
+                        loaded,
+                        (
+                            "materials", "COUPON_LAM",
+                            "evaluations[facts=" + canonical_json(row) + "]", field,
+                        ),
+                    )
+                    self.assertEqual(selected.value, reading.value)
+                    self.assertEqual(selected.origins, reading.origins)
+                if index == 1 and field != "loss_tangent":
+                    code, why = self.command("why", self.study, selector)
+                    self.assertEqual(code, 0, why)
+                    self.assertEqual(why["value"], reading.value)
+                    self.assertEqual(
+                        [(event["source"], event["field"]) for event in why["origins"]],
+                        [(event.source, ".".join(event.field)) for event in reading.origins],
+                    )
+
+    def test_direct_and_multiple_forwarding_refs_cite_supplier_and_compare_equal(self):
+        baseline = self.root.with_name("direct")
+        shutil.copytree(self.root, baseline)
+        direct = self.load()
+        self.assert_evaluations(direct, self.forward)
+        self.assert_row_origins(direct, self.forward)
+        self.curve.write_text(self.original, encoding="utf-8")
+        middle = self.study.with_name("middle.toml")
+        middle.write_text('ref = "curve.toml"\n', encoding="utf-8")
+        self.forward.write_text('ref = "middle.toml"\n', encoding="utf-8")
+        forwarded = self.load()
+        self.assert_evaluations(forwarded, self.curve)
+        self.assert_row_origins(forwarded, self.curve)
+        self.assertEqual(direct.semantic, forwarded.semantic)
+        self.assertEqual(
+            self.api.diff(baseline / "studies/channel.toml", self.study, Context(Resolver(())))[2],
+            (),
+        )
+        inputs = {item.path for item in forwarded.snapshot.inputs}
+        self.assertTrue({self.forward, middle, self.curve} <= inputs)
+        code, inspected = self.command("inspect", self.study)
+        self.assertEqual(code, 0, inspected)
+        self.assertEqual(inspected["materials"]["COUPON_LAM"]["source"], str(self.curve))
+        self.assertEqual(inspected["materials"]["COUPON_LAM"]["ref"], "laminate.toml")
+        self.assertEqual(
+            [row["basis"] for row in inspected["materials"]["COUPON_LAM"]["evaluations"]],
+            [f"{self.curve}:points[{bracket}]" for bracket in ("0", "0:1", "1")],
+        )
+
+    def catalog(self):
+        catalog = self.study.with_name("catalog.toml")
+        catalog.write_text(
+            "[curves.laminate]\n"
+            + self.original.replace("[[points]]", "[[curves.laminate.points]]")
+            + "\n[curves.other]\n"
+            + self.original.replace("[[points]]", "[[curves.other.points]]"),
+            encoding="utf-8",
+        )
+        self.forward.write_text(
+            'ref = "catalog.toml"\nsection = "curves.laminate"\n', encoding="utf-8"
+        )
+        return catalog
+
+    def test_catalog_section_rows_snapshot_and_nearby_unselected_curve(self):
+        direct = self.load()
+        catalog = self.catalog()
+        selected = self.load()
+        self.assert_evaluations(selected, catalog, "curves.laminate.")
+        self.assert_row_origins(selected, catalog, "curves.laminate.")
+        self.assertEqual(direct.semantic, selected.semantic)
+        code, graph = self.command("graph", self.study)
+        self.assertEqual(code, 0, graph)
+        for source in (catalog, self.forward):
+            self.assertIn(str(source), {row["path"] for row in graph["inputs"]})
+        original = catalog.read_text(encoding="utf-8")
+        selected_text, other = original.split("[curves.other]", 1)
+        catalog.write_text(
+            selected_text + "[curves.other]" + other.replace("4.2", "4.6"), encoding="utf-8"
+        )
+        self.assert_evaluations(self.load(), catalog, "curves.laminate.")
+        with self.assertRaises(PlainEDAError) as caught:
+            self.api.read(selected, ("materials", "COUPON_LAM", "evaluations[index=1]", "basis"))
+        self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+        self.assertEqual(caught.exception.diagnostic.location, str(catalog))
+        catalog.write_text(original.replace("4.2", "4.6", 1), encoding="utf-8")
+        self.assert_evaluations(
+            self.load(), catalog, "curves.laminate.", [D("4.6"), D("4.1"), D("3.6")]
+        )
+
+    def test_parse_error_keeps_catalog_line_and_nonportable_ref_keeps_study_field(self):
+        catalog = self.catalog()
+        valid = catalog.read_text(encoding="utf-8")
+        catalog.write_text(valid.replace("[curves.laminate]", "[curves.laminate"), encoding="utf-8")
+        code, invalid = self.command("validate", self.study, "--portable")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(invalid["error"], "INVALID_TOML")
+        self.assertEqual(invalid["location"], str(catalog))
+        self.assertIn("line 1", invalid["message"])
+        catalog.write_text(valid, encoding="utf-8")
+        self.assert_evaluations(self.load(), catalog, "curves.laminate.")
+        self.study.write_text(
+            self.study.read_text(encoding="utf-8").replace(
+                'ref = "laminate.toml"', f"ref = {json.dumps(str(self.forward))}"
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            self.load()
+        self.assertEqual(caught.exception.diagnostic.code, "NONPORTABLE_REFERENCE")
+        self.assertEqual(
+            caught.exception.diagnostic.location, f"{self.study}:materials.COUPON_LAM.ref"
+        )
+        code, invalid = self.command("validate", self.study, "--portable")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(invalid["error"], "NONPORTABLE_REFERENCE")
+        self.assertEqual(invalid["location"], f"{self.study}:materials.COUPON_LAM.ref")
+
+
 class DielectricProvenanceTests(unittest.TestCase):
     def setUp(self):
         self.root = self.enterContext(temporary_directory()) / "relocated"
@@ -117,6 +291,7 @@ class DielectricProvenanceTests(unittest.TestCase):
         loaded = self.load()
         row = self.rows(loaded)[1]
         self.assertEqual(table(row.require("frequency")).require("value"), D("5e9"))
+        self.assertEqual(row.require("basis"), f"{self.curve}:points[1:2]")
         for field, value in (("relative_permittivity", D("3.8")), ("loss_tangent", D(".018"))):
             for selector in ("index=1", "facts=" + canonical_json(row)):
                 with self.subTest(field=field, selector=selector):
@@ -139,6 +314,7 @@ class DielectricProvenanceTests(unittest.TestCase):
         loaded = self.load()
         row = self.rows(loaded)[1]
         self.assertEqual(row.require("evaluation"), "exact")
+        self.assertEqual(row.require("basis"), f"{self.curve}:points[1]")
         self.assertEqual(table(row.require("frequency")).require("value"), D("4e9"))
         for field, value in (("relative_permittivity", D(4)), ("loss_tangent", D(".014"))):
             reading = self.reading(loaded, field=field)
@@ -151,6 +327,7 @@ class DielectricProvenanceTests(unittest.TestCase):
         self.assertEqual(len(self.rows(loaded)), 2)
         row = self.rows(loaded)[0]
         self.assertEqual(table(row.require("frequency")).require("value"), D("4.5e9"))
+        self.assertEqual(row.require("basis"), f"{self.curve}:points[1:2]")
         reading = self.reading(loaded, "index=0")
         self.assertEqual(reading.value, D("3.9"))
         self.assertEqual(

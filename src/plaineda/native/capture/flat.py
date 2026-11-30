@@ -128,34 +128,23 @@ def verify(value: Schematic, actual: Observation) -> None:
         (pin.occurrence, pin.pin): pin
         for pin in (*expected.no_connect, *(p for net in expected.nets for p in net.pins))
     }
+    terminals = {
+        (terminal.occurrence, terminal.position, terminal.member_name): terminal.pin
+        for terminal in expected.terminals
+    }
 
     def key(pin: Pin) -> tuple[tuple[str, ...], str]:
         path = paths.get(pin.owner)
         instance = authored.get(path) if path is not None else None
         if path is None or instance is None or not primitive_for(instance, value):
             raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native leaf owner differs.")
-        symbol = symbol_for(instance, value.definitions)
-        view = next(
-            v
-            for u in symbol.units
-            if u.id == instance.unit
-            for v in u.views
-            if v.name == instance.view
-        )
-        definition = next(
-            (p for p in view.pins if p.position == pin.position),
-            None,
-        )
-        if definition is None:
-            raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native leaf terminal differs.")
-        identity = definition.id
-        if definition.bus:
-            from plaineda.schematic.model import Bus
-
-            members = Bus.parse(definition.name).members
-            if pin.member not in members:
-                raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native bus leaf member differs.")
-            identity += f"/member-{members.index(pin.member)}"
+        identity = terminals.get((path, pin.position, pin.member))
+        if identity is None:
+            raise PlainEDAError(
+                "NATIVE_FLAT_MISMATCH",
+                f"Unexpected native leaf member {pin.member!r} at position {pin.position}.",
+                f"{path!r}.pins[{pin.position}]",
+            )
         return path, identity
 
     inventory: dict[tuple[tuple[str, ...], str], Pin] = {}
@@ -172,14 +161,9 @@ def verify(value: Schematic, actual: Observation) -> None:
         raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native leaf inventory differs.")
     for selected, pin in target_pins.items():
         observed = inventory[selected]
-        is_bus_pin = "/member-" in selected[1] and bool(observed.member)
-        name_ok = observed.name == pin.name or (
-            is_bus_pin and pin.name == observed.member
-        )
-        if (
-            (not is_bus_pin and observed.member)
-            or not name_ok
-            or (observed.number, observed.no_connect) != (pin.number, pin.no_connect)
+        if observed.name != pin.name or (observed.number, observed.no_connect) != (
+            pin.number,
+            pin.no_connect,
         ):
             raise PlainEDAError("NATIVE_FLAT_MISMATCH", "Native leaf name, number or NC differs.")
     joins: dict[tuple[tuple[str, ...], str], str] = {}

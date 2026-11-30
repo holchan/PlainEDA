@@ -7,6 +7,7 @@ No runtime value or replacement source identity is retained here.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import MISSING, fields, is_dataclass
 from decimal import Decimal
 from enum import Enum
@@ -25,6 +26,29 @@ def node(kind: str, **attributes: object) -> Table:
 
 def reference(name: str) -> Table:
     return Table((("ref", name),))
+
+
+def project_field(member: Field) -> Table:
+    """Return one field descriptor with its structural authored type."""
+    structure = member.structure
+    if structure is None:
+        item = (
+            (
+                node(member.items)
+                if member.items in {"string", "integer", "boolean", "decimal", "point"}
+                else reference(member.items)
+            )
+            if member.items
+            else None
+        )
+        structure = (
+            node("array", items=item)
+            if member.kind == "array"
+            else reference(member.items)
+            if member.kind == "table" and member.items
+            else node(member.kind)
+        )
+    return member.document().with_field("type", structure)
 
 
 def encoded(value: object) -> Value:
@@ -142,32 +166,52 @@ class TypeGraph:
                 {
                     "kind": "record",
                     "name": name,
-                    "fields": tuple(self.field(member) for member in members),
+                    "fields": tuple(project_field(member) for member in members),
                     **metadata,
                 }
             )
         )
 
     def field(self, member: Field) -> Table:
-        structure = member.structure
-        if structure is None:
-            item = (
-                (
-                    node(member.items)
-                    if member.items in {"string", "integer", "boolean", "decimal", "point"}
-                    else reference(member.items)
+        return project_field(member)
+
+    def reachable(self, roots: Iterable[str]) -> dict[str, Table]:
+        """Return the definitions reachable from the named graph roots."""
+        found: set[str] = set()
+
+        def walk(value: Value) -> None:
+            if isinstance(value, Table):
+                target = (
+                    value.get("ref")
+                    if {key for key, _ in value.entries} <= {"ref", "relationships"}
+                    else None
                 )
-                if member.items
-                else None
-            )
-            structure = (
-                node("array", items=item)
-                if member.kind == "array"
-                else reference(member.items)
-                if member.kind == "table" and member.items
-                else node(member.kind)
-            )
-        return member.document().with_field("type", structure)
+                if target is not None:
+                    name = text(target)
+                    if name in found:
+                        return
+                    if name not in self.records:
+                        raise PlainEDAError(
+                            "REFERENCE_TYPE_MISSING", "Unregistered authored type.", name
+                        )
+                    found.add(name)
+                    walk(self.records[name])
+                    return
+                for _, child in value.entries:
+                    walk(child)
+            elif isinstance(value, tuple):
+                for child in sequence(value):
+                    walk(child)
+
+        for root in roots:
+            if root not in self.records:
+                raise PlainEDAError(
+                    "REFERENCE_TYPE_MISSING", "Unregistered authored type.", root
+                )
+            if root not in found:
+                found.add(root)
+                walk(self.records[root])
+        return {name: self.records[name] for name in sorted(found)}
 
     def export(self, root: Contract) -> Table:
         for contract in self.contracts:
@@ -200,6 +244,6 @@ class TypeGraph:
                     walk(child)
 
         for value in self.records.values():
-            if value.get("kind") != "record":
+            if value.get("kind") not in {"record", "union"}:
                 raise PlainEDAError("REFERENCE_TYPE_INCOMPLETE", "An authored type is incomplete.")
             walk(value)
