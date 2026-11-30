@@ -1,5 +1,6 @@
 """Public extraction keeps diagnostic publications and transaction journals disjoint."""
 
+import hashlib
 import json
 import os
 import sys
@@ -22,7 +23,14 @@ from plaineda.footprint.contacts import Drill, Padstack, Via
 from plaineda.footprint.package import Footprint
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.sources import Sources
-from plaineda.native.allegro.extraction import extract
+from plaineda.native.allegro.attachment_reader import Attachment
+from plaineda.native.allegro.build import BuildResult
+from plaineda.native.allegro.extraction import (
+    QuickViewJsonProof,
+    _quickview_candidate,
+    _reconstruct_quickview_json,
+    extract,
+)
 from plaineda.native.allegro.observation import Observation
 from plaineda.native.allegro.source_reader import Decoded
 from tests.fixtures.pad_masters import sources
@@ -30,6 +38,121 @@ from tests.support import directory_junction, temporary_directory
 
 
 class NativeExtractionTests(unittest.TestCase):
+    def test_quickview_candidate_requires_complete_preview_bytes(self):
+        with temporary_directory() as root:
+            expected = (
+                b'{"design":{"comps":[{"x":100,"color":"blue"},{}]},'
+                b'"text":{"comps":[{"name":"input"}]}}'
+            )
+            input_path = root / "input.json"
+            input_path.write_bytes(expected)
+            input_digest = hashlib.sha256(expected).hexdigest()
+            input_attachment = Attachment(
+                "_QuickViewJson", 2, True, len(expected), len(expected), input_digest, input_path
+            )
+            decoded = Decoded(sources(), (), ())
+            observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+            changed_payloads = {
+                "pre-edit position": expected.replace(b'"x":100', b'"x":0'),
+                "color": expected.replace(b'blue', b'red'),
+                "saved label": expected.replace(b'input', b'other'),
+                "duplicate row": expected.replace(b'{}', b'{},{}'),
+            }
+
+            for name, candidate_payload in (("match", expected), *changed_payloads.items()):
+                with self.subTest(candidate=name):
+                    candidate_path = root / f"{name.replace(' ', '-')}.json"
+                    candidate_path.write_bytes(candidate_payload)
+                    digest = hashlib.sha256(candidate_payload).hexdigest()
+                    attachment = Attachment(
+                        "_QuickViewJson",
+                        2,
+                        True,
+                        len(candidate_payload),
+                        len(candidate_payload),
+                        digest,
+                        candidate_path,
+                    )
+                    with (
+                        patch("plaineda.native.allegro.extraction.observe", return_value=observed),
+                        patch(
+                            "plaineda.native.allegro.extraction._decode", return_value=decoded
+                        ),
+                        patch("plaineda.native.allegro.extraction.verify", return_value=()),
+                        patch(
+                            "plaineda.native.allegro.extraction.capture",
+                            return_value=(attachment,),
+                        ),
+                    ):
+                        matched, reason, checked, _ = _quickview_candidate(
+                            root / "candidate.dra",
+                            observed,
+                            decoded,
+                            input_attachment,
+                            root / f"evidence-{name.replace(' ', '-')}",
+                            Mock(),
+                            EntityId("footprint:candidate"),
+                            "candidate",
+                        )
+                    self.assertIs(checked, attachment)
+                    self.assertEqual(matched, name == "match")
+                    self.assertEqual("bytes differ" in reason, name != "match")
+
+    def test_quickview_reconstruction_uses_ordinary_save_after_fresh_build_label_mismatch(self):
+        with temporary_directory() as root:
+            source = root / "input.dra"
+            source.write_bytes(b"native input")
+            payload = b"exact preview bytes including row order"
+            input_path = root / "input-preview.bin"
+            input_path.write_bytes(payload)
+            candidate_path = root / "saved-preview.bin"
+            candidate_path.write_bytes(payload)
+            digest = content_digest(input_path)
+            input_attachment = Attachment(
+                "_QuickViewJson", 4, True, len(payload), len(payload), digest, input_path
+            )
+            candidate_attachment = Attachment(
+                "_QuickViewJson", 4, True, len(payload), len(payload), digest, candidate_path
+            )
+            decoded = Decoded(sources(), (), ())
+            observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+            built_path = root / "built.dra"
+            built_path.write_bytes(b"built")
+            saved_run = root / "ordinary-save-run"
+            saved_run.mkdir()
+            (saved_run / "result.dra").write_bytes(b"saved")
+            runtime = Mock()
+            runtime.run.return_value = SimpleNamespace(directory=saved_run)
+            built = BuildResult(built_path, root / "build-diagnostics", "semantic")
+            with (
+                patch("plaineda.native.allegro.extraction.build", return_value=built),
+                patch(
+                    "plaineda.native.allegro.extraction._quickview_candidate",
+                    side_effect=(
+                        (False, "UNPROVEN: label differs", None, None),
+                        (True, "VERIFIED: ordinary save", candidate_attachment, payload.hex()),
+                    ),
+                ),
+                patch("plaineda.native.allegro.extraction.dataclass_replace", return_value=runtime),
+            ):
+                proof, reused, reason = _reconstruct_quickview_json(
+                    source,
+                    decoded.sources,
+                    observed,
+                    decoded,
+                    (input_attachment,),
+                    root / "evidence",
+                    runtime,
+                    EntityId("footprint:input"),
+                    "input",
+                )
+            self.assertIsInstance(proof, QuickViewJsonProof)
+            self.assertEqual(proof.save, "ordinary-save")
+            self.assertIs(reused, built)
+            self.assertEqual(reason, "VERIFIED: ordinary save")
+            runtime.run.assert_called_once()
+            self.assertEqual(runtime.run.call_args.kwargs["source"], built_path)
+
     def test_explicit_grid_ignores_later_project_edit(self):
         with temporary_directory() as root:
             original = root / "original.dra"

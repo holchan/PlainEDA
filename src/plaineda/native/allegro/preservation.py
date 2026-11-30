@@ -121,6 +121,8 @@ def audit(
     step_verification: step.Verified | None = None,
     via_verification: vias.Verified | None = None,
     quickview_graph_regenerated: bool = False,
+    quickview_json_reconstruction: object | None = None,
+    source_digest: str | None = None,
 ) -> Audit:
     """Only a fresh same-profile baseline can establish an unmodeled DEFAULT.
 
@@ -398,6 +400,25 @@ def audit(
                 Classification.DERIVED,
                 "Generated preview content agrees with typed artwork, pin ownership, text "
                 "values/layers, units and family; text glyph points are regenerated render cache.",
+            )
+        elif name == "_QuickViewJson" and quickview_json_reconstruction is not None:
+            applies = getattr(quickview_json_reconstruction, "applies", None)
+            if callable(applies) and applies(source_digest, original, decoded, attachment):
+                classification, reason = (
+                    Classification.DERIVED,
+                    "A source-only reconstruction and independent reopen reproduced the complete "
+                    "QuickViewJson bytes, label, row order, rendered fields, revision and "
+                    "protected flag for this input source.",
+                )
+            else:
+                reason = (
+                    "A QuickViewJson reconstruction proof is not bound to this input attachment, "
+                    "source snapshot or reopened candidate."
+                )
+        elif name == "_QuickViewJson":
+            reason = (
+                "The direct QuickViewJson matcher did not establish complete payload equality and "
+                "no bound source-only reconstruction proof is available."
             )
         elif name == "_QuickViewGraph" and quickview_graph_regenerated:
             classification, reason = (

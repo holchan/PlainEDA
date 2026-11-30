@@ -25,6 +25,7 @@ from plaineda.footprint.artwork import (
 )
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.unit_conversion import convert_sources_units
+from plaineda.native.allegro.attachment_reader import read as read_attachments
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.extraction import extract
 from plaineda.native.allegro.observation import observe
@@ -287,16 +288,32 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
             ),
         )
         edited = root / "causal-edit/edited.dra"
-        moved_observation = observe(edited, root / "moved-independent", runtime)
-        recovered_sources = read_native_sources(
-            moved_observation, EntityId("footprint:edited"), "edited"
-        ).sources
-        with self.assertRaises(PlainEDAError) as refused:
-            extract(edited, root / "extracted", root / "state", runtime, mode="debug")
-        self.assertEqual(refused.exception.diagnostic.code, "NATIVE_PRESERVATION_UNAVAILABLE")
-        self.assertEqual(refused.exception.diagnostic.location, "attachment._QuickViewJson")
-        self.assertFalse((root / "extracted").exists())
-        recovered = recovered_sources.write(root / "native-readback", root / "state")
+        extracted = extract(
+            edited,
+            root / "extracted",
+            root / "extraction-state",
+            runtime,
+            mode="normal",
+            artifact_tier="diagnostics",
+        )
+        recovered = extracted
+        report = load(next((root / "extraction-state/extraction-reports").glob("*.toml")))
+        self.assertEqual(report.require("operation_status"), "SUCCEEDED")
+        self.assertEqual(report.require("quickview_json_reconstruction_candidate"), "ordinary-save")
+        extraction_run = Path(report.require("diagnostics_path"))
+        input_preview = next(
+            item
+            for item in read_attachments(extraction_run / "original-attachments")
+            if item.name == "_QuickViewJson"
+        )
+        saved_preview = next(
+            item
+            for item in read_attachments(
+                extraction_run / "quickview-reconstruction/saved-candidate/attachments"
+            )
+            if item.name == "_QuickViewJson"
+        )
+        self.assertEqual(input_preview.file.read_bytes(), saved_preview.file.read_bytes())
         moved = next(
             entity
             for _, art in recovered.artworks
@@ -337,7 +354,14 @@ class NativeArtworkLayerKeyTests(unittest.TestCase):
         canonical = Sources.resolved(recovered)
         exported = canonical.write(root / "exported", root / "state")
         # Retire only this test's owned first-generation inputs.
-        for name in ("authored", "native-readback", "causal-edit", "state", "first.dra"):
+        for name in (
+            "authored",
+            "extraction-state",
+            "extracted",
+            "causal-edit",
+            "state",
+            "first.dra",
+        ):
             before, after = root / name, root / ("retired-" + name)
             self.assertTrue(before.resolve().is_relative_to(root.resolve()))
             self.assertTrue(after.resolve().is_relative_to(root.resolve()))
