@@ -869,3 +869,25 @@ def test_unproven_transport_failure_blocks_even_when_prose_claims_rejection(
     assert host._document_record()["pending_save"] == str(source if operation == "save" else copy)
     with pytest.raises(RuntimeError, match="Reopen the committed source"):
         host.save_artwork()
+
+
+def test_stale_circle_scene_refuses_before_occurrence_validation(tmp_path, connected_host):
+    host = connected_host
+    source, session = tmp_path / "circle.toml", tmp_path / "session.json"
+    circle_source(source)
+    node = open_host(host, source, session)[0]
+    stale_scene = deepcopy(host._scene_catalog())
+    stale_geometry = deepcopy(node.geometry)
+    stale_metadata = deepcopy(vars(node.PlainEDAArtwork))
+    node.geometry = dict(node.geometry, radius=2.25)
+    host.save_artwork()
+    committed = source.read_bytes(), session.read_bytes()
+    host._store_catalog(stale_scene)
+    node.geometry = stale_geometry
+    vars(node.PlainEDAArtwork).clear()
+    vars(node.PlainEDAArtwork).update(stale_metadata)
+    with pytest.raises(RuntimeError, match="SOURCE_CHANGED_DURING_EDIT"):
+        host.save_artwork()
+    assert (source.read_bytes(), session.read_bytes()) == committed
+    assert node.geometry == stale_geometry
+    assert host._scene_catalog() == stale_scene

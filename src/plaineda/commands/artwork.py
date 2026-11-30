@@ -242,10 +242,10 @@ def _run(
             print(canonical_json(refreshed.envelope(args.file)))
         else:
             witness = table(read_json(args.witness.read_text(encoding="utf-8")))
-            candidate = reconcile(witness)
-            candidate = session.validate(candidate, witness)
             if args.baseline and args.baseline != digest(artwork_data(session.baseline)):
                 raise PlainEDAError("SOURCE_CHANGED_DURING_EDIT", "Reload this older projection.")
+            candidate = reconcile(witness)
+            candidate = session.validate(candidate, witness)
             if action == "save":
                 context.writable(session.source)
                 bindings = saved_bindings(
