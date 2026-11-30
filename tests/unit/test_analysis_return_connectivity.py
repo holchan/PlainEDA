@@ -101,6 +101,8 @@ class ReturnConnectivityTests(unittest.TestCase):
                 result["terminals"][i],
                 {
                     "contact": f"J{i + 1}.2",
+                    "layer": "TOP",
+                    "vias": [f"routing.vias[index={i}]"],
                     "top_vias": [f"routing.vias[index={i}]"],
                     "landings": [
                         {
@@ -185,6 +187,158 @@ class ReturnConnectivityTests(unittest.TestCase):
         self.assertEqual(reverse["path"], original["path"][::-1])
         self.assertEqual(reverse["terminals"], original["terminals"][::-1])
 
+    def test_bottom_terminals_report_direct_vias_and_opposite_landings(self):
+        expected_path = [
+            "J1.2",
+            "routing.vias[index=0]",
+            "copper.shapes[index=0]",
+            "copper.shapes[index=1]",
+            "copper.shapes[index=2]",
+            "routing.vias[index=1]",
+            "J2.2",
+        ]
+
+        def mirror_board(document):
+            for component in document["placement"]["components"]:
+                component["side"] = "bottom"
+                component["rotation"] = D("270")
+            document["routing"]["routes"][0]["layer"] = "BOTTOM"
+
+        self.edit("board.toml", mirror_board)
+        self.edit(
+            "copper.toml",
+            lambda document: [
+                shape.update(layer="TOP") for shape in document["shapes"] if shape["net"] == "GND"
+            ],
+        )
+        mirrored, loaded = self.inspect()
+        self.assertEqual((mirrored["status"], mirrored["path"]), ("connected", expected_path))
+        self.assertEqual(
+            mirrored["terminals"],
+            [
+                {
+                    "contact": "J1.2",
+                    "layer": "BOTTOM",
+                    "vias": ["routing.vias[index=0]"],
+                    "top_vias": [],
+                    "landings": [
+                        {
+                            "via": "routing.vias[index=0]",
+                            "layer": "TOP",
+                            "shape": "copper.shapes[index=0]",
+                        }
+                    ],
+                },
+                {
+                    "contact": "J2.2",
+                    "layer": "BOTTOM",
+                    "vias": ["routing.vias[index=1]"],
+                    "top_vias": [],
+                    "landings": [
+                        {
+                            "via": "routing.vias[index=1]",
+                            "layer": "TOP",
+                            "shape": "copper.shapes[index=2]",
+                        }
+                    ],
+                },
+            ],
+        )
+        human = dict(summary(loaded))["Return path"]
+        self.assertIn("J1.2 BOTTOM via routing.vias[index=0]", human)
+        self.assertIn("J1.2 TOP copper.shapes[index=0]", human)
+        self.assertIn("J2.2 BOTTOM via routing.vias[index=1]", human)
+        self.assertIn("J2.2 TOP copper.shapes[index=2]", human)
+
+        self.edit("study.toml", lambda document: document["ports"].reverse())
+        reversed_ports, _ = self.inspect()
+        self.assertEqual(reversed_ports["path"], expected_path[::-1])
+        self.assertEqual(reversed_ports["terminals"], mirrored["terminals"][::-1])
+        self.edit("study.toml", lambda document: document["ports"].reverse())
+
+        def use_bottom_recipe(document):
+            for component in document["placement"]["components"]:
+                component.pop("side", None)
+                component["rotation"] = D("90")
+
+        self.edit("board.toml", use_bottom_recipe)
+        recipe_path = (
+            self.root
+            / "coupon"
+            / "board.sources"
+            / "footprints"
+            / "connector-2"
+            / "footprint.sources"
+            / "padstacks"
+            / "SMD_1_0x1_2.toml"
+        )
+        recipe = tomllib.loads(recipe_path.read_text(encoding="utf-8"), parse_float=D)
+        for pad in recipe["pads"]:
+            if pad["category"] == "REGULAR":
+                pad["selector"] = "BOTTOM"
+        recipe_path.write_text(dumps(table(freeze(recipe))), encoding="utf-8")
+        bottom_recipe, _ = self.inspect()
+        self.assertEqual(
+            (bottom_recipe["status"], bottom_recipe["path"]), ("connected", expected_path)
+        )
+        self.assertTrue(all(item["layer"] == "BOTTOM" for item in bottom_recipe["terminals"]))
+
+    def test_bottom_terminal_foreign_contact_matches_top_control_pairs(self):
+        self.edit("copper.toml", lambda document: document["shapes"][2].update(net="SIGNAL"))
+        top_conflict, _ = self.inspect()
+        self.assertEqual(
+            (top_conflict["status"], top_conflict["reason"]),
+            ("conflict", "distinct-net-contact"),
+        )
+
+        def mirror_board(document):
+            for component in document["placement"]["components"]:
+                component["side"] = "bottom"
+                component["rotation"] = D("270")
+            document["routing"]["routes"][0]["layer"] = "BOTTOM"
+
+        def mirror_copper(document):
+            for shape in document["shapes"]:
+                if shape["net"] == "GND":
+                    shape["layer"] = "TOP"
+            document["shapes"][2]["layer"] = "TOP"
+
+        self.edit("board.toml", mirror_board)
+        self.edit("copper.toml", mirror_copper)
+        self.edit("copper.toml", lambda document: document["shapes"][2].update(net="SIGNAL"))
+        mirrored, _ = self.inspect()
+        self.assertEqual(
+            (mirrored["status"], mirrored["reason"]),
+            ("conflict", "distinct-net-contact"),
+        )
+        self.assertEqual(mirrored["pairs"], top_conflict["pairs"])
+
+    def test_bottom_possible_foreign_contact_uses_possible_terminal_pieces(self):
+        def mirror_board(document):
+            for component in document["placement"]["components"]:
+                component["side"] = "bottom"
+                component["rotation"] = D("270")
+            document["routing"]["routes"][0]["layer"] = "BOTTOM"
+
+        self.edit("board.toml", mirror_board)
+        self.edit(
+            "copper.toml",
+            lambda document: document.update(shapes=island_copper(("9", "5.5", "9.5", "6.5"))),
+        )
+        self.edit(
+            "copper.toml",
+            lambda document: [shape.update(layer="TOP") for shape in document["shapes"]],
+        )
+        result, _ = self.inspect()
+        self.assertEqual(
+            (result["status"], result["reason"]),
+            ("unverified", "possible-distinct-net-contact"),
+        )
+        self.assertEqual(
+            result["pairs"],
+            [["copper.shapes[index=0]", "copper.shapes[index=1]"]],
+        )
+
     def test_bridge_gap_boundary_and_positive_sliver(self):
         for end, status, reason in (
             ("21.3999", "separated", "separate-islands"),
@@ -221,7 +375,8 @@ class ReturnConnectivityTests(unittest.TestCase):
         result, _ = self.inspect()
         self.assertEqual((result["status"], result["reason"]), ("separated", "no-pad-via-contact"))
         self.assertEqual(
-            result["terminals"][0], {"contact": "J1.2", "top_vias": [], "landings": []}
+            result["terminals"][0],
+            {"contact": "J1.2", "layer": "TOP", "vias": [], "top_vias": [], "landings": []},
         )
         self.assertEqual(len(result["terminals"][1]["landings"]), 1)
 
