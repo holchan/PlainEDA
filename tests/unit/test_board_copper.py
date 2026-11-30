@@ -1,18 +1,162 @@
 """Route anchors use actual static copper, respecting holes and concavity."""
 
+import json
+import shutil
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
+from decimal import ROUND_DOWN, ROUND_UP, Inexact, Rounded, localcontext
 from decimal import Decimal as D
+from io import StringIO
+from pathlib import Path as FilePath
 
+from plaineda.application import Context, registry
 from plaineda.board import model as m
+from plaineda.board import source
+from plaineda.cli import main
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import dumps
 from plaineda.core.geometry import Arc, Circle, Line, Path, Point
+from plaineda.core.resolution import Resolver
 from plaineda.native.allegro.board import copper
 from plaineda.native.allegro.board.routing import plan
 from tests.fixtures.board_copper import copper_board, polygon
+from tests.support import temporary_directory
 
 
 class BoardCopperTests(unittest.TestCase):
+    @staticmethod
+    def radius_boundary(shifted=False, reverse=False):
+        start, end, origin = (
+            Point(D("1.2345"), D(0)),
+            Point(D(".7407"), D(".9876")),
+            Point(D(0), D(0)),
+        )
+        center = Point(D("2e-28"), D("1e-28")) if shifted else origin
+        boundary = Path((Arc(start, end, center), Line(end, origin), Line(origin, start)), True)
+        if reverse:
+            return Path(
+                tuple(
+                    Arc(s.end, s.start, s.center, not s.clockwise)
+                    if isinstance(s, Arc)
+                    else Line(s.end, s.start)
+                    for s in reversed(boundary.segments)
+                ),
+                True,
+            )
+        return boundary
+
+    @staticmethod
+    def write_copper(root, boundary, hole, grouped=False):
+        if grouped:
+            fixture = FilePath(__file__).resolve().parents[1] / "fixtures/analysis/grouped-load"
+            shutil.copytree(fixture, root, dirs_exist_ok=True)
+        else:
+            root.mkdir(parents=True, exist_ok=True)
+            (root / "board.toml").write_text(
+                dumps(source.blank())
+                + '\n[logical]\nschema = "plaineda/board-logical/1"\n'
+                + 'nets = [{name = "GND"}]\n',
+                encoding="utf-8",
+            )
+        with (root / "board.toml").open("a", encoding="utf-8") as stream:
+            stream.write('\n[copper]\nfile = "copper.toml"\n')
+        (root / "copper.toml").write_text(
+            dumps(
+                source.section_data(
+                    "copper", m.BoardCopper((m.CopperShape("GND", "TOP", boundary, voids=(hole,)),))
+                )
+            ),
+            encoding="utf-8",
+        )
+        return root / "board.toml"
+
+    def assert_portable_void(self, path, valid):
+        if valid:
+            registry().validate(path, Context(Resolver(())), portable=True)
+        else:
+            with self.assertRaises(PlainEDAError) as caught:
+                registry().validate(path, Context(Resolver(())), portable=True)
+            self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_COPPER_VOID")
+            self.assertIn(
+                "copper.shapes[index=0,net=GND].voids[0]", caught.exception.diagnostic.location
+            )
+        output = StringIO()
+        with redirect_stdout(output):
+            status = main(["--json", "validate", "--portable", str(path)])
+        result = json.loads(output.getvalue())
+        self.assertEqual(status, 0 if valid else 1)
+        if valid:
+            self.assertTrue(result["valid"])
+        else:
+            self.assertEqual(result["error"], "BOARD_INVALID_COPPER_VOID")
+            self.assertIn("copper.shapes[index=0,net=GND].voids[0]", result["location"])
+
+    def test_exact_radius_void_clearance_public_precision_and_traps(self):
+        with temporary_directory() as root:
+            for reverse in (False, True):
+                boundary = self.radius_boundary(reverse=reverse)
+                for radius in (".1944", ".1945", ".1946"):
+                    hole = Circle(Point(D(".96"), D(".4")), D(radius))
+                    path = self.write_copper(root / f"{reverse}-{radius}", boundary, hole)
+                    shape = m.CopperShape("GND", "TOP", boundary, voids=(hole,))
+                    for precision in (28, 4):
+                        for rounding in (ROUND_DOWN, ROUND_UP):
+                            for flagged in (False, True):
+                                with (
+                                    self.subTest(
+                                        reverse=reverse,
+                                        radius=radius,
+                                        precision=precision,
+                                        rounding=rounding,
+                                        flagged=flagged,
+                                    ),
+                                    localcontext() as ctx,
+                                ):
+                                    ctx.prec, ctx.rounding = precision, rounding
+                                    ctx.traps[Inexact] = ctx.traps[Rounded] = True
+                                    ctx.clear_flags()
+                                    ctx.flags[Inexact] = ctx.flags[Rounded] = flagged
+                                    before = ctx.copy()
+                                    self.assertTrue(copper.supported(boundary))
+                                    if radius == ".1944":
+                                        copper.validate(shape)
+                                    else:
+                                        with self.assertRaises(PlainEDAError) as caught:
+                                            copper.validate(shape)
+                                        self.assertEqual(
+                                            caught.exception.diagnostic.code,
+                                            "BOARD_INVALID_COPPER_VOID",
+                                        )
+                                    self.assert_portable_void(path, radius == ".1944")
+                                    self.assertEqual(ctx.flags, before.flags)
+                                    self.assertEqual(ctx.traps, before.traps)
+                                    self.assertEqual(ctx.prec, before.prec)
+                                    self.assertEqual(ctx.rounding, before.rounding)
+
+    def test_shifted_arc_grouped_board_and_study_portable_validation(self):
+        with temporary_directory() as root:
+            boundary = self.radius_boundary(shifted=True)
+            for y in (".2", ".05", "-.2"):
+                hole = Circle(Point(D(".6"), D(y)), D(".05"))
+                board = self.write_copper(root / y, boundary, hole, grouped=True)
+                for precision in (28, 60):
+                    for name in ("board.toml", "study.toml"):
+                        with (
+                            self.subTest(y=y, precision=precision, name=name),
+                            localcontext() as ctx,
+                        ):
+                            ctx.prec = precision
+                            ctx.traps[Inexact] = ctx.traps[Rounded] = True
+                            ctx.clear_flags()
+                            ctx.flags[Rounded] = True
+                            before = ctx.copy()
+                            self.assertTrue(copper.supported(boundary))
+                            self.assert_portable_void(board.with_name(name), y == ".2")
+                            self.assertEqual(ctx.flags, before.flags)
+                            self.assertEqual(ctx.traps, before.traps)
+                            self.assertEqual(ctx.prec, before.prec)
+
     @staticmethod
     def rounded_boundary():
         def p(x, y):

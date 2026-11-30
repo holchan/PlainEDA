@@ -100,16 +100,6 @@ def _vector(point: Point, center: Point) -> _Vector:
     )
 
 
-def _arc_radius_squared(arc: Arc) -> Fraction | None:
-    start_x, start_y = _fraction(arc.start.x - arc.center.x), _fraction(arc.start.y - arc.center.y)
-    end_x, end_y = _fraction(arc.end.x - arc.center.x), _fraction(arc.end.y - arc.center.y)
-    start_radius = start_x * start_x + start_y * start_y
-    end_radius = end_x * end_x + end_y * end_y
-    if start_radius != end_radius:
-        return None
-    return start_radius
-
-
 def _arc_vectors(arc: Arc) -> tuple[_Vector, _Vector]:
     start, end = _vector(arc.start, arc.center), _vector(arc.end, arc.center)
     return (end, start) if arc.clockwise else (start, end)
@@ -128,7 +118,7 @@ def supported(boundary: object) -> bool:
         and all(
             isinstance(segment, Line)
             or isinstance(segment, Arc)
-            and _arc_radius_squared(segment) is not None
+            and segment.exact_radius_squared() is not None
             for segment in boundary.segments
         )
     )
@@ -143,7 +133,7 @@ def _point_on_line(point: Point, line: Line) -> bool:
 
 
 def _point_on_arc(point: Point, arc: Arc) -> bool:
-    radius_squared = _arc_radius_squared(arc)
+    radius_squared = arc.exact_radius_squared()
     vector = _vector(point, arc.center)
     return (
         radius_squared is not None
@@ -208,7 +198,7 @@ def contains(point: Point, boundary: Circle | Path) -> bool:
             continue
         if not isinstance(segment, Arc):
             return False
-        radius_squared = _arc_radius_squared(segment)
+        radius_squared = segment.exact_radius_squared()
         if radius_squared is None:
             return False
         dy = py - _fraction(segment.center.y)
@@ -440,7 +430,7 @@ def _intersects(first: Line | Arc | Circle, second: Line | Arc | Circle) -> bool
             )
         )
     if isinstance(first, Line) and isinstance(second, Arc):
-        radius_squared = _arc_radius_squared(second)
+        radius_squared = second.exact_radius_squared()
         if radius_squared is None:
             return False
         return any(
@@ -451,7 +441,7 @@ def _intersects(first: Line | Arc | Circle, second: Line | Arc | Circle) -> bool
     if isinstance(first, Arc) and isinstance(second, Line):
         return _intersects(second, first)
     if isinstance(first, Arc) and isinstance(second, Circle):
-        radius_squared = _arc_radius_squared(first)
+        radius_squared = first.exact_radius_squared()
         if radius_squared is None:
             return False
         candidates = _circle_circle_intersections(
@@ -464,8 +454,8 @@ def _intersects(first: Line | Arc | Circle, second: Line | Arc | Circle) -> bool
             for candidate in candidates
         )
     if isinstance(first, Arc) and isinstance(second, Arc):
-        radius_first = _arc_radius_squared(first)
-        radius_second = _arc_radius_squared(second)
+        radius_first = first.exact_radius_squared()
+        radius_second = second.exact_radius_squared()
         if radius_first is None or radius_second is None:
             return False
         candidates = _circle_circle_intersections(

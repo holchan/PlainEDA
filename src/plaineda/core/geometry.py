@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal, Inexact, Rounded, localcontext
+from fractions import Fraction
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table, text
@@ -46,6 +47,18 @@ class Arc:
     def __post_init__(self) -> None:
         if self.start == self.end or self.start == self.center or self.end == self.center:
             raise PlainEDAError("INVALID_ARC", "Use a circle for a full revolution.")
+
+    def exact_radius_squared(self) -> Fraction | None:
+        """Return the common exact squared radius, or None for unequal radii.
+
+        Convert coordinates before subtraction so caller Decimal settings and
+        flags cannot affect the authored geometry or be changed by this query.
+        """
+        cx, cy = Fraction(self.center.x), Fraction(self.center.y)
+        sx, sy = Fraction(self.start.x) - cx, Fraction(self.start.y) - cy
+        ex, ey = Fraction(self.end.x) - cx, Fraction(self.end.y) - cy
+        radius_squared = sx * sx + sy * sy
+        return radius_squared if radius_squared == ex * ex + ey * ey else None
 
 
 @dataclass(frozen=True)

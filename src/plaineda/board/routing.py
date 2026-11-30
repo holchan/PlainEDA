@@ -98,12 +98,8 @@ def _circular_route_projection(route: m.Route, barriers: frozenset[Point]) -> Ta
             return None
         for point in (geometry.start, geometry.end):
             degree[point] = degree.get(point, 0) + 1
-        start_x = Fraction(geometry.start.x) - Fraction(center.x)
-        start_y = Fraction(geometry.start.y) - Fraction(center.y)
-        end_x = Fraction(geometry.end.x) - Fraction(center.x)
-        end_y = Fraction(geometry.end.y) - Fraction(center.y)
-        current = start_x * start_x + start_y * start_y
-        if current != end_x * end_x + end_y * end_y:
+        current = geometry.exact_radius_squared()
+        if current is None:
             return None
         if radius_squared is None:
             radius_squared = current
@@ -188,14 +184,7 @@ def validate_arcs(routes: tuple[m.Route, ...]) -> None:
             geometry = segment.geometry
             if not isinstance(geometry, Arc):
                 continue
-            cx, cy = Fraction(geometry.center.x), Fraction(geometry.center.y)
-            start_squared = (Fraction(geometry.start.x) - cx) ** 2 + (
-                Fraction(geometry.start.y) - cy
-            ) ** 2
-            end_squared = (Fraction(geometry.end.x) - cx) ** 2 + (
-                Fraction(geometry.end.y) - cy
-            ) ** 2
-            if start_squared != end_squared:
+            if geometry.exact_radius_squared() is None:
                 raise PlainEDAError(
                     "BOARD_INVALID_ROUTE_ARC",
                     "Board route arcs require exactly equal start and end radii; "
@@ -238,7 +227,9 @@ def _split_segment_at_barriers(
     cw = geom.clockwise
     sx = Fraction(start.x) - Fraction(center.x)
     sy = Fraction(start.y) - Fraction(center.y)
-    r_sq = sx * sx + sy * sy
+    r_sq = geom.exact_radius_squared()
+    if r_sq is None:
+        return [segment]
 
     def angle_key(point: Point) -> tuple[int, Fraction]:
         dx = Fraction(point.x) - Fraction(center.x)
