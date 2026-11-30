@@ -37,6 +37,7 @@ from plaineda.footprint.artwork import (
     Artwork,
     Circle,
     Cubic,
+    Entity,
     Geometry,
     Kind,
     Point,
@@ -59,6 +60,57 @@ from plaineda.native.max.projection import project, project_entity
 from plaineda.native.max.topology import validate_edit as validate_topology
 
 SCHEMA = "plaineda/geometry-edit-session/1"
+
+
+def saved_bindings(witness: Table, accepted: Artwork, reopened: Artwork) -> tuple[Table, ...]:
+    """Bind live handles to reopened facts, preserving direct owners and multiplicity.
+
+    Correspondence is prepared before publication. Neither writer order nor optional
+    source IDs identify occurrences; equal siblings consume separate matching rows.
+    """
+    rows = sequence(witness.require("nodes"))
+    if len(rows) != len(accepted.entities) or len(rows) != len(reopened.entities):
+        raise PlainEDAError("MAX_BINDING_MISMATCH", "Saved occurrence counts differ.")
+
+    def signature(artwork: Artwork, entity: Entity) -> str:
+        children = tuple(
+            sorted(signature(artwork, child) for child in artwork.entities if child.owner is entity)
+        )
+        return canonical_json(
+            entity_data(entity).without("id", "parent").with_field("children", children)
+        )
+
+    matches: dict[int, Entity] = {}
+
+    def match(source_owner: Entity | None, target_owner: Entity | None) -> None:
+        available = [entity for entity in reopened.entities if entity.owner is target_owner]
+        for index, entity in enumerate(accepted.entities):
+            if entity.owner is not source_owner:
+                continue
+            key = signature(accepted, entity)
+            selected = next(
+                (i for i, item in enumerate(available) if signature(reopened, item) == key), None
+            )
+            if selected is None:
+                raise PlainEDAError(
+                    "MAX_BINDING_MISMATCH", "Saved facts or direct void ownership differ."
+                )
+            target = available.pop(selected)
+            matches[index] = target
+            match(entity, target)
+        if available:
+            raise PlainEDAError("MAX_BINDING_MISMATCH", "Unmatched saved occurrences remain.")
+
+    match(None, None)
+    return tuple(
+        _document(
+            {
+                "handle": table(row).require("handle"),
+                "entity": entity_data(matches[index]).without("id", "parent"),
+            }
+        )
+        for index, row in enumerate(rows)
+    )
 
 
 def _document(fields: dict[str, Value]) -> Table:

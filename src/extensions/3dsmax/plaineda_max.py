@@ -172,8 +172,18 @@ def _scene_catalog():
         if (
             not {"header", "label"} <= set(document)
             or set(document)
-            - {"header", "label", "context", "session", "source", "baseline", "owner"}
+            - {
+                "header",
+                "label",
+                "context",
+                "session",
+                "source",
+                "baseline",
+                "owner",
+                "pending_save",
+            }
             or not isinstance(document["label"], str)
+            or ("pending_save" in document and not isinstance(document["pending_save"], str))
         ):
             raise RuntimeError("Invalid PlainEDA document metadata.")
         identity = json.loads(document["header"])["id"]
@@ -752,6 +762,12 @@ def reload_artwork(document=None):
 def save_artwork(document=None):
     """Save explicitly to the engine-owned source, then refresh the optimistic baseline."""
     record = _document_record(document)
+    if record.get("pending_save"):
+        raise RuntimeError(
+            f"Save acknowledgement is incomplete for {record['pending_save']}. "
+            f"Previous active source: {record.get('source', '')}. "
+            "Reopen the committed source before another Save."
+        )
     if not record.get("session"):
         raise RuntimeError("Save this new artwork with Save as before using Save.")
     identity = json.loads(record["header"])["id"]
@@ -759,28 +775,38 @@ def save_artwork(document=None):
     with tempfile.TemporaryDirectory(prefix="plaineda-max-") as temporary:
         witness = Path(temporary) / "witness.json"
         witness.write_text(json.dumps(request, allow_nan=False), encoding="utf-8")
-        raw = _core(
-            "artwork",
-            "save",
-            record["session"],
-            "--witness",
-            witness,
-            "--json",
-            "--baseline",
-            record.get("baseline", ""),
-        )
-    _accept_saved(raw, request)
+        try:
+            raw = _core(
+                "artwork",
+                "save",
+                record["session"],
+                "--witness",
+                witness,
+                "--json",
+                "--baseline",
+                record.get("baseline", ""),
+            )
+        except Exception as exc:
+            _pending_save(request, Path(record["source"]))
+            raise RuntimeError(
+                f"Save did not acknowledge {record['source']}. Publication may have completed; "
+                f"reopen this source before another Save. {exc}"
+            ) from exc
+    _acknowledge_saved(raw, request, Path(record["source"]))
     return Path(record["source"])
 
 
 def _accept_saved(raw, request):
     envelope = json.loads(raw, parse_float=Decimal)
-    exact = envelope["source"]
     by_handle = {int(node.handle): node for node in list(rt.objects)}
-    by_id = {entity["id"]: entity for entity in exact["entities"]}
-    bindings = {item["handle"]: item["id"] for item in envelope.get("bindings", [])}
-    for row, fallback in zip(request["nodes"], exact["entities"], strict=True):
-        entity = by_id[bindings[row["handle"]]] if bindings else fallback
+    bindings = {item["handle"]: item["entity"] for item in envelope["bindings"]}
+    handles = {row["handle"] for row in request["nodes"]}
+    if len(bindings) != len(request["nodes"]) or set(bindings) != handles:
+        raise RuntimeError("Saved artwork did not acknowledge every submitted node.")
+    if not handles <= by_handle.keys():
+        raise RuntimeError("A saved artwork node is no longer present in the scene.")
+    for row in request["nodes"]:
+        entity = bindings[row["handle"]]
         node = by_handle[row["handle"]]
         payload = json.loads(_record(node))
         payload["source"] = _metadata_source(entity)
@@ -799,6 +825,34 @@ def _accept_saved(raw, request):
         baseline=refreshed["baseline_digest"],
         owner=refreshed.get("owner_path", ""),
     )
+
+
+def _pending_save(request, path):
+    catalog = _scene_catalog()
+    identity = json.loads(request["header"])["id"]
+    record = next(
+        item for item in catalog["documents"] if json.loads(item["header"])["id"] == identity
+    )
+    record["pending_save"] = str(path)
+    _store_catalog(catalog)
+
+
+def _acknowledge_saved(raw, request, path):
+    # Publication has completed. Keep the live document blocked if scene refresh fails.
+    _pending_save(request, path)
+    try:
+        _accept_saved(raw, request)
+    except Exception as exc:
+        raise RuntimeError(
+            f"Artwork committed to {path}; scene acknowledgement failed. "
+            "Reopen this source before another Save."
+        ) from exc
+    catalog = _scene_catalog()
+    identity = json.loads(request["header"])["id"]
+    for item in catalog["documents"]:
+        if json.loads(item["header"])["id"] == identity:
+            item.pop("pending_save", None)
+    _store_catalog(catalog)
 
 
 def _exact_json(value):
@@ -948,6 +1002,8 @@ def check_artwork(nodes=None, document=None):
 
 def export_artwork(path, nodes=None, replace=False, document=None, bind_source=False):
     """Explicit Save as writes canonical TOML through the core."""
+    if bind_source and nodes is not None:
+        raise RuntimeError("Save as binds the complete document; export a selection separately.")
     request = _witness(nodes, document)
     with tempfile.TemporaryDirectory(prefix="plaineda-max-") as temporary:
         witness = Path(temporary) / "witness.json"
@@ -962,14 +1018,22 @@ def export_artwork(path, nodes=None, replace=False, document=None, bind_source=F
             )
         if replace:
             arguments.append("--replace")
-        _core(*arguments)
+        if bind_source:
+            arguments.extend(["--bind", "--json"])
+        try:
+            raw = _core(*arguments)
+        except Exception as exc:
+            if bind_source:
+                _pending_save(request, Path(path).resolve())
+                raise RuntimeError(
+                    f"Save As did not acknowledge {Path(path).resolve()}. "
+                    "Publication may have completed; "
+                    f"previous active source: {record.get('source', '')}. "
+                    f"Reopen the intended source before another Save. {exc}"
+                ) from exc
+            raise
     if bind_source:
-        if nodes is not None:
-            raise RuntimeError(
-                "Save as binds the complete document; export a selection separately."
-            )
-        raw = _core("artwork", "open", str(Path(path).resolve()), "--json")
-        _accept_saved(raw, request)
+        _acknowledge_saved(raw, request, Path(path).resolve())
     return Path(path).resolve()
 
 

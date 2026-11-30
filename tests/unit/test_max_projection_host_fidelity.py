@@ -1,9 +1,11 @@
 """Exercise real host metadata import/export with a minimal runtime double."""
 
 import importlib.util
+import io
 import json
 import sys
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from copy import deepcopy
 from decimal import Decimal as D
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -38,6 +40,7 @@ def host_runtime(monkeypatch):
 
     runtime = SimpleNamespace(
         selection=[],
+        objects=[],
         name=str,
         isProperty=lambda obj, key: hasattr(obj, key),
         custAttributes=SimpleNamespace(add=add, get=lambda node, *args, **kw: owners[id(node)]),
@@ -47,10 +50,17 @@ def host_runtime(monkeypatch):
     )
     monkeypatch.setattr(host, "rt", runtime)
     monkeypatch.setattr(host, "_initialize", lambda: object())
-    monkeypatch.setattr(host, "_scene_catalog", lambda: {"documents": []})
+    catalog = {"schema": "plaineda/max-scene/2", "documents": [], "active": None}
+    host._validated_scene_catalog = host._scene_catalog
+    monkeypatch.setattr(host, "_scene_catalog", lambda: deepcopy(catalog))
+
+    def store(value):
+        catalog.clear()
+        catalog.update(deepcopy(value))
+
+    monkeypatch.setattr(host, "_store_catalog", store)
     monkeypatch.setattr(host, "_catalog_rollback", lambda: lambda: None)
     monkeypatch.setattr(host, "_scene_edit", lambda *args: nullcontext())
-    monkeypatch.setattr(host, "_scene_header", lambda *args, **kw: None)
     monkeypatch.setattr(host, "_create_helpers", lambda *args: None)
     checked = []
     monkeypatch.setattr(host, "check_artwork", lambda nodes: checked.append(host._witness(nodes)))
@@ -64,12 +74,31 @@ def host_runtime(monkeypatch):
             geometry=proxy["geometry"],
         )
         created.append(node)
+        runtime.objects.append(node)
         return node
 
     monkeypatch.setattr(host, "_create_shape", create)
     monkeypatch.setattr(host, "_geometry", lambda node, unit: node.geometry)
 
     return host, checked
+
+
+@pytest.fixture
+def connected_host(host_runtime, monkeypatch):
+    from plaineda.cli import main
+
+    host, _ = host_runtime
+
+    def core(*args):
+        output, errors = io.StringIO(), io.StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            status = main(list(map(str, args)))
+        if status:
+            raise RuntimeError(errors.getvalue() + output.getvalue())
+        return output.getvalue()
+
+    monkeypatch.setattr(host, "_core", core)
+    return host
 
 
 @pytest.mark.parametrize("edit", ["noop", "member", "common", "fallback"])
@@ -199,3 +228,252 @@ def test_generated_visible_names_do_not_collide_with_legacy_names(tmp_path, host
         envelope[key]["entities"].append(legacy)
     nodes = host._open_projection(json.dumps(envelope), source)
     assert [node.name for node in nodes] == ["line-1-copy", "line-1"]
+
+
+def mixed_artwork():
+    layer = "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+    a, b, c, d = (Point(D(x), D(y)) for x, y in ((-3, -5), (-2, -5), (-1, -4), (0, -4)))
+    mixed = Entity(
+        None,
+        Kind.LINE,
+        layer,
+        GeometryPath((Line(a, b), Arc(b, c, Point(D(-2), D(-4))), Line(c, d))),
+        D("0.1"),
+        segment_widths=(D("0.1"), D("0.2"), D("0.3")),
+    )
+    separate = Entity(
+        None,
+        Kind.LINE,
+        layer,
+        GeometryPath((Line(Point(D(0), D(0)), Point(D(1), D(0))),)),
+        D("0.15"),
+    )
+    return Artwork(layer, Units("mm", 4), (mixed, separate), layer)
+
+
+def open_host(host, source, transport):
+    session = open_session(source)
+    write_session(transport, session)
+    return host._open_projection(canonical_json(session.envelope(transport)), source)
+
+
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("bind", [False, True])
+def test_save_as_uses_accepted_arcs_and_rebinds_followup_edits(
+    tmp_path, connected_host, replace, bind
+):
+    from plaineda.footprint.artwork import semantic_data
+
+    host = connected_host
+    source, copy = tmp_path / "original.toml", tmp_path / "copy.toml"
+    artwork_io.write(source, mixed_artwork())
+    original_bytes = source.read_bytes()
+    nodes = open_host(host, source, tmp_path / "session.json")
+    # Enumeration is independent of canonical writer order.
+    host.rt.objects.reverse()
+    from plaineda.core.document import read_json
+    from plaineda.footprint.artwork import artwork_from_data
+
+    witness = write_witness(tmp_path, host._witness())
+    for arguments in (
+        ("validate", tmp_path / "session.json", "--witness", witness),
+        ("reconcile", witness, "--session", tmp_path / "session.json", "--check"),
+    ):
+        accepted = artwork_from_data(table(read_json(host._core("artwork", *arguments, "--json"))))
+        assert semantic_data(accepted) == semantic_data(artwork_io.read(source))
+    if replace:
+        copy.write_text("# confirmed replacement\n", encoding="utf-8")
+    assert host.export_artwork(copy, replace=replace, bind_source=bind) == copy
+    assert semantic_data(artwork_io.read(copy)) == semantic_data(artwork_io.read(source))
+    assert host.source_path() == str(copy if bind else source)
+    separate = next(node for node in nodes if len(node.geometry["segments"]) == 1)
+    separate.PlainEDAArtwork.semanticWidth = 0.25
+    host.save_artwork()
+    first_bytes = (copy if bind else source).read_bytes()
+    host.save_artwork()
+    assert (copy if bind else source).read_bytes() == first_bytes
+    if bind:
+        assert source.read_bytes() == original_bytes
+    else:
+        assert source.read_bytes() != original_bytes
+    actual = artwork_io.read(copy if bind else source)
+    assert sorted(entity.width for entity in actual.entities) == [D("0.1"), D("0.25")]
+    curve = next(entity for entity in actual.entities if len(entity.geometry.segments) == 3)
+    assert isinstance(curve.geometry.segments[1], Arc)
+    assert curve.segment_widths == (D("0.1"), D("0.2"), D("0.3"))
+    assert b"session:" not in copy.read_bytes() and b"handle" not in copy.read_bytes()
+    (copy if bind else source).write_bytes(first_bytes + b"\n# external edit\n")
+    with pytest.raises(RuntimeError, match="SOURCE_CHANGED_DURING_EDIT"):
+        host.save_artwork()
+
+
+def test_save_and_bound_copy_acknowledge_all_nested_voids(tmp_path, connected_host):
+    host = connected_host
+    layer = "ETCH/TOP"
+    center = Point(D(0), D(0))
+    owner = Entity(None, Kind.SHAPE, layer, Circle(center, D(4)), filled=True)
+    voids = tuple(
+        Entity(None, Kind.VOID, layer, Circle(center, D(radius)), owner=owner) for radius in (1, 2)
+    )
+    source, copy = tmp_path / "nested.toml", tmp_path / "copy.toml"
+    artwork_io.write(source, Artwork(layer, Units("mm", 4), (owner, *voids), layer))
+    nodes = open_host(host, source, tmp_path / "session.json")
+    nodes[0].PlainEDAArtwork.semanticWidth = 0.25
+    host.rt.objects.reverse()
+    host.check_artwork = lambda: host._core(
+        "artwork",
+        "validate",
+        host._document_record()["session"],
+        "--witness",
+        write_witness(tmp_path, host._witness()),
+        "--json",
+    )
+    host.check_artwork()
+    host.save_artwork()
+    before = source.read_bytes()
+    host.save_artwork()
+    assert source.read_bytes() == before
+    host.export_artwork(copy, bind_source=True)
+    host.save_artwork()
+    assert source.read_bytes() == before
+    actual = artwork_io.read(copy)
+    assert len(actual.entities) == 3
+    assert actual.entities[0].width == D("0.25")
+    assert all(child.owner is actual.entities[0] for child in actual.entities[1:])
+    assert {child.geometry.radius for child in actual.entities[1:]} == {D(1), D(2)}
+
+
+def write_witness(root, witness):
+    path = root / "witness.json"
+    path.write_text(json.dumps(witness), encoding="utf-8")
+    return path
+
+
+def test_inherited_save_as_retains_offgrid_circle_and_authored_arc(tmp_path, connected_host):
+    from plaineda.core.source_graph import SourceGraph
+    from plaineda.footprint.artwork import artwork_from_data, semantic_data
+
+    host = connected_host
+    shared = tmp_path / "supplier.toml"
+    shared.write_bytes((Path(__file__).parents[1] / "fixtures/max/artwork.toml").read_bytes())
+    ref, copy = tmp_path / "ref.toml", tmp_path / "copy.toml"
+    ref.write_text('ref = "supplier.toml"\n', encoding="utf-8")
+    before = shared.read_bytes(), ref.read_bytes()
+    nodes = open_host(host, ref, tmp_path / "session.json")
+    expected = SourceGraph().resolve(ref, artwork_from_data).value
+    host.export_artwork(copy, bind_source=True)
+    observed = artwork_io.read(copy)
+    assert semantic_data(observed) == semantic_data(expected)
+    circle = next(entity for entity in observed.entities if isinstance(entity.geometry, Circle))
+    assert circle.geometry.center.x == D("1.234567890123456789")
+    shape = next(entity for entity in observed.entities if entity.kind is Kind.SHAPE)
+    assert any(isinstance(segment, Arc) for segment in shape.geometry.segments)
+    circle_node = next(node for node in nodes if node.geometry["type"] == "circle")
+    circle_node.PlainEDAArtwork.semanticWidth = 0.25
+    host.save_artwork()
+    assert (shared.read_bytes(), ref.read_bytes()) == before
+    assert copy.read_bytes() != shared.read_bytes()
+
+
+def test_failed_scene_acknowledgement_blocks_saving_original(tmp_path, connected_host, monkeypatch):
+    host = connected_host
+    source, copy = tmp_path / "original.toml", tmp_path / "committed.toml"
+    artwork_io.write(source, mixed_artwork())
+    before = source.read_bytes()
+    open_host(host, source, tmp_path / "session.json")
+
+    def fail(*args):
+        raise RuntimeError("lost scene acknowledgement")
+
+    monkeypatch.setattr(host, "_accept_saved", fail)
+    with pytest.raises(RuntimeError, match="Artwork committed to"):
+        host.export_artwork(copy, bind_source=True)
+    assert copy.exists()
+    with pytest.raises(RuntimeError, match="Reopen the committed source"):
+        host.save_artwork()
+    assert source.read_bytes() == before
+
+
+def test_selection_cannot_publish_then_fail_to_bind(tmp_path, connected_host):
+    host = connected_host
+    source, copy = tmp_path / "original.toml", tmp_path / "copy.toml"
+    artwork_io.write(source, mixed_artwork())
+    nodes = open_host(host, source, tmp_path / "session.json")
+    with pytest.raises(RuntimeError, match="complete document"):
+        host.export_artwork(copy, nodes=nodes, bind_source=True)
+    assert not copy.exists()
+
+
+@pytest.mark.parametrize("corruption", ["width", "count"])
+def test_staged_binding_failure_preserves_destination_and_session(
+    tmp_path, connected_host, monkeypatch, corruption
+):
+    from dataclasses import replace
+
+    host = connected_host
+    source, copy = tmp_path / "original.toml", tmp_path / "copy.toml"
+    artwork_io.write(source, mixed_artwork())
+    previous = mixed_artwork()
+    artwork_io.write(copy, replace(previous, entities=previous.entities[1:]))
+    assert len(artwork_io.read(copy).entities) == 1
+    transport = tmp_path / "session.json"
+    open_host(host, source, transport)
+    before = source.read_bytes(), copy.read_bytes(), transport.read_bytes()
+    original_write = artwork_io.write
+
+    def corrupt(path, artwork, **kwargs):
+        entities = artwork.entities
+        if corruption == "width":
+            artwork = artwork.with_entities(
+                (replace(entities[0], width=D(7), segment_widths=()), *entities[1:])
+            )
+        else:
+            artwork = replace(artwork, entities=entities[:-1])
+        original_write(path, artwork, **kwargs)
+
+    monkeypatch.setattr(artwork_io, "write", corrupt)
+    with pytest.raises(RuntimeError, match="MAX_BINDING_MISMATCH"):
+        host.export_artwork(copy, replace=True, bind_source=True)
+    assert (source.read_bytes(), copy.read_bytes(), transport.read_bytes()) == before
+    assert host.source_path() == str(source)
+
+
+def test_lost_command_acknowledgement_identifies_path_and_blocks_save(
+    tmp_path, connected_host, monkeypatch
+):
+    host = connected_host
+    source, copy = tmp_path / "original.toml", tmp_path / "copy.toml"
+    artwork_io.write(source, mixed_artwork())
+    open_host(host, source, tmp_path / "session.json")
+    core = host._core
+
+    def lose_acknowledgement(*args):
+        core(*args)
+        raise RuntimeError("connection interrupted after publication")
+
+    monkeypatch.setattr(host, "_core", lose_acknowledgement)
+    with pytest.raises(RuntimeError, match="Publication may have completed") as error:
+        host.export_artwork(copy, bind_source=True)
+    assert str(copy) in str(error.value) and str(source) in str(error.value)
+    assert copy.is_file()
+    with pytest.raises(RuntimeError, match="Reopen the committed source"):
+        host.save_artwork()
+
+
+def test_pending_save_survives_real_catalog_validation(tmp_path, connected_host, monkeypatch):
+    host = connected_host
+    source = tmp_path / "original.toml"
+    artwork_io.write(source, mixed_artwork())
+    open_host(host, source, tmp_path / "session.json")
+    host._pending_save(host._witness(), tmp_path / "committed.toml")
+    catalog = host._scene_catalog()
+    host.rt.rootNode = object()
+    monkeypatch.setattr(
+        host.rt.custAttributes, "get", lambda *a, **kw: SimpleNamespace(header=json.dumps(catalog))
+    )
+    assert host._validated_scene_catalog()["documents"][0]["pending_save"].endswith(
+        "committed.toml"
+    )
+    catalog["documents"][0]["pending_save"] = True
+    with pytest.raises(RuntimeError, match="Invalid PlainEDA document metadata"):
+        host._validated_scene_catalog()

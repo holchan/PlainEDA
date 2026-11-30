@@ -7,6 +7,8 @@ from decimal import Decimal as D
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -36,6 +38,40 @@ from plaineda.footprint.package import blank
 from plaineda.native.max.edit_session import open_session, read_session, save, write_session
 from tests.fixtures.pad_masters import sources as master_sources
 from tests.support import temporary_directory
+
+
+def test_saved_binding_preserves_equal_occurrences_and_direct_owner_multiplicity():
+    from plaineda.native.max.edit_session import saved_bindings
+
+    layer = "ETCH/TOP"
+    first = Entity(None, Kind.SHAPE, layer, Circle(Point(D(0), D(0)), D(4)), filled=True)
+    second = replace(first)
+    first_hole = Entity(None, Kind.VOID, layer, Circle(Point(D(0), D(0)), D(1)), owner=first)
+    second_hole = replace(first_hole, owner=second)
+    line = Entity(
+        None, Kind.LINE, layer, GeometryPath((Line(Point(D(8), D(0)), Point(D(9), D(0))),))
+    )
+    accepted = Artwork(
+        layer, Units("mm", 4), (second_hole, line, first, second, first_hole, line), layer
+    )
+    witness = table(freeze({"nodes": [{"handle": n} for n in (14, 15, 11, 12, 13, 16)]}))
+    reopened = artwork_from_data(artwork_io.source_data(accepted))
+    bindings = saved_bindings(witness, accepted, reopened)
+    assert len(bindings) == 6
+    assert {binding.require("handle") for binding in bindings} == {11, 12, 13, 14, 15, 16}
+    for binding, entity in zip(bindings, accepted.entities, strict=True):
+        assert table(binding.require("entity")).require("kind") == entity.kind.value
+        assert table(binding.require("entity")).get("id") is None
+    # Same occurrence facts and counts, but both holes now belong to one root.
+    roots = [entity for entity in reopened.entities if entity.kind is Kind.SHAPE]
+    wrong_owner = reopened.with_entities(
+        tuple(
+            replace(entity, owner=roots[0]) if entity.kind is Kind.VOID else entity
+            for entity in reopened.entities
+        )
+    )
+    with pytest.raises(PlainEDAError, match="direct void ownership"):
+        saved_bindings(witness, accepted, wrong_owner)
 
 
 class GeometryEditSessionTests(unittest.TestCase):
