@@ -22,6 +22,7 @@ from plaineda.native.capture.mapping import (
 )
 from plaineda.native.capture.materialize import _instance_fields, _occurrences
 from plaineda.native.capture.port import NativeCapture
+from plaineda.native.capture.schematics import read_design
 from plaineda.native.capture.semantics import schematic_state
 from plaineda.native.capture.symbols import read_symbol
 from plaineda.schematic.connectivity import resolve_pins
@@ -205,6 +206,70 @@ class SchematicDefaultDeviceTests(unittest.TestCase):
             mapping, semantic = resolve_native_device(observed, "-2")
             self.assertEqual((semantic, dict(mapping.numbers)[0]), ("1", "5"))
             self.assertEqual(schematic_state(planned, expected=source), schematic_state(source))
+
+    def test_dual_amplifier_symbol_and_schematic_xml_preserve_both_color_variants(self):
+        original = self.dual_amplifier()
+        for color in (None, 2):
+            with self.subTest(normal_color=color), temporary_directory() as root:
+                unit_b = next(unit for unit in original.units if unit.id == "B")
+                if color is not None:
+                    unit_b = replace(
+                        unit_b,
+                        views=(replace(unit_b.views[0], color=color), *unit_b.views[1:]),
+                    )
+                symbol = replace(
+                    original,
+                    units=tuple(unit_b if unit.id == "B" else unit for unit in original.units),
+                    mappings=(
+                        replace(original.mappings[1], designator=""),
+                        replace(original.mappings[0], designator=""),
+                    ),
+                    numbering=0,
+                )
+                emitted = tuple(mapping for cell in cells(symbol) for mapping in cell.mappings)
+                b_slot = next(index for index, mapping in enumerate(emitted) if mapping.unit == "B")
+                self.assertEqual(dict(symbol.mappings[0].numbers)[0], "5")
+
+                symbol_path = root / "symbol.xml"
+                NativeCapture(None).plan_symbols(Library((symbol,)), symbol_path)
+                package = ET.parse(symbol_path).getroot().find("Package")
+                observed_symbol = read_symbol(package)
+                designator_pins = {}
+                for index in range(len(observed_symbol.mappings)):
+                    mapping, designator = resolve_native_device(
+                        observed_symbol, str(-(index + 1))
+                    )
+                    designator_pins[designator] = dict(mapping.numbers)[0]
+                self.assertEqual(designator_pins, {"1": "5", "2": "3"})
+                selected, designator = resolve_native_device(
+                    observed_symbol, str(-(b_slot + 1))
+                )
+                self.assertEqual((designator, dict(selected.numbers)[0]), ("1", "5"))
+
+                source = Schematic(
+                    "amplifier",
+                    "Amplifier",
+                    (
+                        Page(
+                            "main",
+                            "main",
+                            instances=(Instance("U1", symbol.id, "B", Point(20, 20)),),
+                        ),
+                    ),
+                    (symbol,),
+                )
+                design_path = root / "design.xml"
+                planned = NativeCapture(None).plan_schematic(source, design_path)
+                design_xml = ET.parse(design_path).getroot()
+                self.assertEqual(
+                    design_xml.find(".//PartInst/Defn").get("deviceDesignator"),
+                    str(-(b_slot + 1)),
+                )
+                reopened = read_design(design_path)
+                instance = reopened.pages[0].instances[0]
+                pins = resolve_pins(reopened.pages[0], instance, reopened.definitions[0])
+                self.assertEqual(tuple(pin.number for pin in pins), ("5", "6", "7"))
+                self.assertEqual(schematic_state(planned, expected=source), schematic_state(source))
 
     def symbol(self, numbering):
         normal = Pin("normal", "P", 0, Point(0, 0), Point(1, 0))
