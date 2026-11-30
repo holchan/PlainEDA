@@ -31,6 +31,7 @@ from plaineda.native.allegro.extraction import (
     _reconstruct_quickview_json,
     extract,
 )
+from plaineda.native.allegro.foreign_attachments import quickview_json_within_limits
 from plaineda.native.allegro.observation import Observation
 from plaineda.native.allegro.source_reader import Decoded
 from tests.fixtures.pad_masters import sources
@@ -38,6 +39,104 @@ from tests.support import directory_junction, temporary_directory
 
 
 class NativeExtractionTests(unittest.TestCase):
+    def test_quickview_preview_limits_keep_boundary_controls(self):
+        self.assertTrue(quickview_json_within_limits(b" " * 8_000_000))
+        self.assertTrue(quickview_json_within_limits(b"[" * 64 + b"0" + b"]" * 64))
+        self.assertTrue(quickview_json_within_limits(b'{"label":"[[[\\"[[["}'))
+
+    def test_quickview_reconstruction_keeps_existing_preview_limits_before_host_work(self):
+        for payload in (b" " * 8_000_001, b"[" * 65 + b"0" + b"]" * 65, b"\xff"):
+            with self.subTest(bytes=len(payload)), temporary_directory() as root:
+                path = root / "preview.bin"
+                path.write_bytes(payload)
+                attachment = Attachment(
+                    "_QuickViewJson",
+                    2,
+                    True,
+                    len(payload),
+                    len(payload),
+                    hashlib.sha256(payload).hexdigest(),
+                    path,
+                )
+                decoded = Decoded(sources(), (), ())
+                observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+                with (
+                    patch("plaineda.native.allegro.extraction.observe") as observe,
+                    patch("plaineda.native.allegro.extraction.build") as build,
+                ):
+                    matched, reason, _, _ = _quickview_candidate(
+                        root / "candidate.dra",
+                        observed,
+                        decoded,
+                        attachment,
+                        root / "evidence",
+                        Mock(),
+                        EntityId("candidate"),
+                        "candidate",
+                    )
+                    proof, reused, reconstruction_reason = _reconstruct_quickview_json(
+                        root / "input.dra",
+                        decoded.sources,
+                        observed,
+                        decoded,
+                        (attachment,),
+                        root / "reconstruction",
+                        Mock(),
+                        EntityId("candidate"),
+                        "candidate",
+                    )
+                self.assertFalse(matched)
+                self.assertIn("preview bounds", reason)
+                self.assertIsNone(proof)
+                self.assertIsNone(reused)
+                self.assertIn("preview bounds", reconstruction_reason)
+                observe.assert_not_called()
+                build.assert_not_called()
+
+    def test_quickview_comparison_rejects_changed_materialized_snapshots(self):
+        for changed in (0, 1):
+            with self.subTest(changed=changed), temporary_directory() as root:
+                payload = b'{"x":1}'
+                paths = (root / "input.bin", root / "candidate.bin")
+                for path in paths:
+                    path.write_bytes(payload)
+                attachments = tuple(
+                    Attachment(
+                        "_QuickViewJson",
+                        2,
+                        True,
+                        len(payload),
+                        len(payload),
+                        hashlib.sha256(payload).hexdigest(),
+                        path,
+                    )
+                    for path in paths
+                )
+                paths[changed].write_bytes(b'{"x":2}')
+                decoded = Decoded(sources(), (), ())
+                observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+                with (
+                    patch("plaineda.native.allegro.extraction.observe", return_value=observed),
+                    patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                    patch("plaineda.native.allegro.extraction.verify", return_value=()),
+                    patch(
+                        "plaineda.native.allegro.extraction.capture", return_value=(attachments[1],)
+                    ),
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    _quickview_candidate(
+                        root / "candidate.dra",
+                        observed,
+                        decoded,
+                        attachments[0],
+                        root / "evidence",
+                        Mock(),
+                        EntityId("candidate"),
+                        "candidate",
+                    )
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+                self.assertEqual(caught.exception.diagnostic.location, str(paths[changed]))
+
     def test_quickview_candidate_requires_complete_preview_bytes(self):
         with temporary_directory() as root:
             expected = (
@@ -54,9 +153,9 @@ class NativeExtractionTests(unittest.TestCase):
             observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
             changed_payloads = {
                 "pre-edit position": expected.replace(b'"x":100', b'"x":0'),
-                "color": expected.replace(b'blue', b'red'),
-                "saved label": expected.replace(b'input', b'other'),
-                "duplicate row": expected.replace(b'{}', b'{},{}'),
+                "color": expected.replace(b"blue", b"red"),
+                "saved label": expected.replace(b"input", b"other"),
+                "duplicate row": expected.replace(b"{}", b"{},{}"),
             }
 
             for name, candidate_payload in (("match", expected), *changed_payloads.items()):
@@ -75,9 +174,7 @@ class NativeExtractionTests(unittest.TestCase):
                     )
                     with (
                         patch("plaineda.native.allegro.extraction.observe", return_value=observed),
-                        patch(
-                            "plaineda.native.allegro.extraction._decode", return_value=decoded
-                        ),
+                        patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
                         patch("plaineda.native.allegro.extraction.verify", return_value=()),
                         patch(
                             "plaineda.native.allegro.extraction.capture",
@@ -107,7 +204,7 @@ class NativeExtractionTests(unittest.TestCase):
             input_path.write_bytes(payload)
             candidate_path = root / "saved-preview.bin"
             candidate_path.write_bytes(payload)
-            digest = content_digest(input_path)
+            digest = hashlib.sha256(payload).hexdigest()
             input_attachment = Attachment(
                 "_QuickViewJson", 4, True, len(payload), len(payload), digest, input_path
             )
@@ -227,9 +324,7 @@ class NativeExtractionTests(unittest.TestCase):
             second_target = root / "project-two"
             first_target.mkdir()
             second_target.mkdir()
-            project_text = (
-                'schema = "plaineda/project/1"\nname = "Grid"\naccuracy = 4\n'
-            )
+            project_text = 'schema = "plaineda/project/1"\nname = "Grid"\naccuracy = 4\n'
             (first_target / "project.toml").write_text(project_text, encoding="utf-8")
             (second_target / "project.toml").write_text(project_text, encoding="utf-8")
             alias = root / "selected-project"

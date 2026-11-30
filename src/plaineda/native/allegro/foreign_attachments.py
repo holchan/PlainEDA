@@ -73,14 +73,22 @@ def _json(payload: bytes) -> Value | None:
         return None
 
 
+def quickview_json_within_limits(payload: bytes) -> bool:
+    """Apply the same byte, UTF-8 and nesting budgets to every preview proof route."""
+    if len(payload) > _MAX_QUICKVIEW_JSON_BYTES:
+        return False
+    try:
+        return _quickview_json_depth_within(payload.decode("utf-8"))
+    except UnicodeError:
+        return False
+
+
 def _quickview_json(payload: bytes) -> Value | None:
     """Parse the generated preview's explicit JSON nulls without broadening its grammar."""
-    if len(payload) > _MAX_QUICKVIEW_JSON_BYTES:
+    if not quickview_json_within_limits(payload):
         return None
     try:
         text = payload.decode("utf-8")
-        if not _quickview_json_depth_within(text):
-            return None
 
         def unique_fields(items: list[tuple[str, object]]) -> dict[str, object]:
             result: dict[str, object] = {}
