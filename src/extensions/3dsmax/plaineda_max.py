@@ -671,6 +671,14 @@ def _open_projection(raw, path):
             payload = json.loads(_record(node))
             payload["parent"] = parent
             payload["parent_witness"] = str(node.PlainEDAArtwork.parentIdentity)
+            precise = source_rows[created.index(node)][0]
+            if precise["geometry"]["type"] == "circle":
+                payload["circle_reading"] = {
+                    "source": _exact_json(precise["geometry"]),
+                    "evaluated": _geometry(node, unit),
+                    "occurrence": created.index(node),
+                }
+                payload["circle_handle"] = int(node.handle)
             rt.custAttributes.get(node, _OWNER_DEFINITION, baseObject=False).record = json.dumps(
                 payload
             )
@@ -824,6 +832,7 @@ def _accept_saved(raw, request):
     envelope = json.loads(raw, parse_float=Decimal)
     by_handle = {int(node.handle): node for node in list(rt.objects)}
     bindings = {item["handle"]: item["entity"] for item in envelope["bindings"]}
+    occurrences = {item["handle"]: item["occurrence"] for item in envelope["bindings"]}
     handles = {row["handle"] for row in request["nodes"]}
     if len(bindings) != len(request["nodes"]) or set(bindings) != handles:
         raise RuntimeError("Saved artwork did not acknowledge every submitted node.")
@@ -834,6 +843,15 @@ def _accept_saved(raw, request):
         node = by_handle[row["handle"]]
         payload = json.loads(_record(node))
         payload["source"] = _metadata_source(entity)
+        if entity["geometry"]["type"] == "circle":
+            payload["circle_reading"] = {
+                "source": _exact_json(entity["geometry"]),
+                "evaluated": row["current"],
+                "occurrence": occurrences[row["handle"]],
+            }
+            payload["circle_handle"] = row["handle"]
+        else:
+            payload.pop("circle_reading", None)
         payload["width_witness"] = float(node.PlainEDAArtwork.semanticWidth)
         payload["parent"] = row["metadata"]["parent"]
         payload["parent_witness"] = str(node.PlainEDAArtwork.parentIdentity)
@@ -976,6 +994,12 @@ def _witness(nodes=None, document=None):
                 },
             }
         )
+        if (
+            payload.get("circle_handle") == int(node.handle)
+            and current_geometry["type"] == "circle"
+            and "circle_reading" in payload
+        ):
+            records[-1]["circle_reading"] = payload["circle_reading"]
     if nodes is not None and not records:
         raise RuntimeError("The selection contains no PlainEDA artwork objects.")
     if not headers:

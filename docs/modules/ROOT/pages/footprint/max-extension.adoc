@@ -60,6 +60,21 @@ Save uses the visible evaluated geometry and the document's declared authoring g
 Validate, Save and Save as use the same accepted geometry.
 An unchanged viewport projection retains its authored curves, exact dimensions and per-segment strokes, including an arc displayed as cubics.
 Edited geometry remains subject to the declared grid and topology checks.
+For a matched analytic circle, the evaluated X, Y and positive radius are compared
+independently with the session's readings before grid rounding.
+Each untouched dimension retains its exact authored value; each changed dimension
+is rounded once to the drawing grid, including deliberate moves within one rounding interval.
+Validate does not advance those readings. Successful Save and bound Save as pair
+the accepted source with the live readings for the next edit.
+
+Circular SHAPE owners and their explicit circular voids use exact accepted dimensions
+to check strict containment. An edited circular void must also keep positive separation
+from circular siblings. A one-grid-step web is sufficient; tangency and crossing fail
+with `MAX_TOPOLOGY_CHANGED`, preserving source and the correctable live edit.
+Ambiguous ownership and unsupported boundary pairs remain refused.
+These rules have offline public-operation coverage. Installed Max acceptance and
+independent Allegro reopen of the saved one-step web remain pending for this change;
+historical host characterization does not establish changed-implementation conformance.
 This scoped editing behavior does not make the Max projection part of the lossless native proof.
 Max renderability and preview thickness do not determine semantic width.
 LINE paths can retain a separate stroke width for each segment.

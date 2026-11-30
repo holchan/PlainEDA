@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 from decimal import Decimal, localcontext
+from fractions import Fraction
 
+from plaineda.core.boundaries import strictly_contains
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import Units, number
 from plaineda.footprint.artwork import (
@@ -202,7 +204,9 @@ def _restore_unedited_projections(baseline: Artwork, candidate: Artwork) -> Artw
         source_index = matches.get(index)
         if source_index is not None:
             original = baseline.entities[source_index]
-            if _same_projected_entity(original, entity, baseline.units):
+            if not isinstance(original.geometry, Circle) and _same_projected_entity(
+                original, entity, baseline.units
+            ):
                 entity = replace(
                     entity,
                     geometry=original.geometry,
@@ -363,6 +367,13 @@ def _inside(point: Point, ring: tuple[Line, ...]) -> bool:
 
 
 def _require_contained_void(entity: Entity, owner: Entity, units: Units) -> None:
+    if isinstance(entity.geometry, Circle) and isinstance(owner.geometry, Circle):
+        if not strictly_contains(owner.geometry, entity.geometry):
+            raise _changed(
+                "A circular void touches or crosses its explicit owner.",
+                f"{_key(owner) or owner.layer} / {_key(entity) or entity.layer}",
+            )
+        return
     void_segments, _ = _validate_ring(entity, units)
     owner_segments, _ = _validate_ring(owner, units)
     for void_edge in void_segments:
@@ -412,6 +423,14 @@ def validate_edit(baseline: Artwork, candidate: Artwork) -> Artwork:
             continue
         geometry_changed = original is None or original.geometry != entity.geometry
         if not geometry_changed:
+            continue
+        if (
+            original is not None
+            and isinstance(original.geometry, Circle)
+            and isinstance(entity.geometry, Circle)
+            and entity.kind in {Kind.CIRCLE, Kind.SHAPE, Kind.VOID}
+        ):
+            (changed_voids if entity.kind is Kind.VOID else changed_owners).add(id(entity))
             continue
         if entity.kind in _OWNER_KINDS:
             if _trivial_circle_addition(baseline, candidate, entity, original):
@@ -473,5 +492,23 @@ def validate_edit(baseline: Artwork, candidate: Artwork) -> Artwork:
                     "A changed void has no explicit owner.", _key(entity) or entity.layer
                 )
             _require_contained_void(entity, owner, candidate.units)
+
+        if id(entity) in changed_voids and isinstance(entity.geometry, Circle):
+            first = entity.geometry
+            for sibling in candidate.entities:
+                if sibling is entity or sibling.kind is not Kind.VOID or sibling.owner is not owner:
+                    continue
+                second = sibling.geometry
+                if not isinstance(second, Circle):
+                    raise _unproven("Circular void edit requires circular siblings.", entity.layer)
+                dx = Fraction(first.center.x) - Fraction(second.center.x)
+                dy = Fraction(first.center.y) - Fraction(second.center.y)
+                radii = Fraction(first.radius) + Fraction(second.radius)
+                if dx * dx + dy * dy <= radii * radii:
+                    raise _changed(
+                        "Circular sibling voids touch or overlap.",
+                        f"{_key(owner) or entity.layer} / "
+                        f"{_key(entity) or entity.layer} / {_key(sibling) or sibling.layer}",
+                    )
 
     return candidate

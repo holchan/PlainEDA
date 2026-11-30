@@ -30,7 +30,7 @@ from plaineda.core.resolution import EMPTY_RESOLVER, Provider, Resolver
 from plaineda.core.source_graph import SourceGraph
 from plaineda.core.source_graph import source as relationship
 from plaineda.core.transactions import Publication, content_digest
-from plaineda.core.values import number
+from plaineda.core.values import EntityId, number
 from plaineda.footprint import artwork_io
 from plaineda.footprint.artwork import (
     Arc,
@@ -45,6 +45,7 @@ from plaineda.footprint.artwork import (
     artwork_data,
     artwork_from_data,
     entity_data,
+    geometry_from_data,
     semantic_data,
 )
 from plaineda.footprint.artwork import (
@@ -106,6 +107,9 @@ def saved_bindings(witness: Table, accepted: Artwork, reopened: Artwork) -> tupl
         _document(
             {
                 "handle": table(row).require("handle"),
+                "occurrence": next(
+                    i for i, entity in enumerate(reopened.entities) if entity is matches[index]
+                ),
                 "entity": entity_data(matches[index]).without("id", "parent"),
             }
         )
@@ -208,7 +212,7 @@ class GeometryEditSession:
                 "SOURCE_CHANGED_DURING_EDIT", "The resolved geometry baseline changed."
             )
 
-    def validate(self, candidate: Artwork) -> Artwork:
+    def validate(self, candidate: Artwork, witness: Table | None = None) -> Artwork:
         if candidate.id != self.baseline.id or candidate.units != self.baseline.units:
             raise PlainEDAError(
                 "MAX_SCOPE_CHANGED", "The edit session cannot change its identity or units."
@@ -217,7 +221,41 @@ class GeometryEditSession:
             entity.layer != self.baseline.layer for entity in candidate.entities
         ):
             raise PlainEDAError("MAX_SCOPE_CHANGED", "Edit one declared artwork layer per session.")
-        candidate = validate_topology(self.baseline, candidate)
+        baseline = self.baseline
+        if witness is not None:
+            # Session-only occurrence correspondence; never serialize these keys to source.
+            members = list(baseline.entities)
+            used: set[int] = set()
+            for row_value in sequence(witness.require("nodes")):
+                row = table(row_value)
+                reading = row.get("circle_reading")
+                if reading is None:
+                    continue
+                geometry = geometry_from_data(
+                    table(read_json(text(table(reading).require("source"))))
+                )
+                metadata = table(row.require("metadata"))
+                occurrence = table(reading).require("occurrence")
+                matches = [
+                    index
+                    for index, entity in enumerate(baseline.entities)
+                    if index not in used
+                    and index == occurrence
+                    and entity.geometry == geometry
+                    and entity.kind.value == metadata.require("kind")
+                    and entity.layer == metadata.require("layer")
+                ]
+                if len(matches) != 1:
+                    raise PlainEDAError(
+                        "MAX_TOPOLOGY_UNPROVEN",
+                        "The circle reading does not identify one saved occurrence.",
+                        text(row.require("key")),
+                    )
+                index = matches[0]
+                used.add(index)
+                members[index] = replace(members[index], id=EntityId(text(row.require("key"))))
+            baseline = baseline.with_entities(tuple(members))
+        candidate = validate_topology(baseline, candidate)
         validate_role(
             candidate,
             text(self.context.require("role")),
@@ -858,6 +896,7 @@ def save(
     resolver: Resolver = EMPTY_RESOLVER,
     expected_baseline: str = "",
     observe_publication: Callable[[Publication], None] | None = None,
+    witness: Table | None = None,
 ) -> GeometryEditSession:
     session = read_session(session_file)
     if expected_baseline and expected_baseline != digest(artwork_data(session.baseline)):
@@ -870,7 +909,7 @@ def save(
     # document-level layer from the Max header, so retain that owner fact from
     # the engine-validated baseline before comparing or publishing the edit.
     candidate = replace(candidate, layer=session.baseline.layer)
-    candidate = session.validate(candidate)
+    candidate = session.validate(candidate, witness)
     # Save uses the context that produced this baseline. A different library
     # selection becomes a new baseline through an explicit Reload.
     resolver = session.resolver if session.resolver.providers else resolver
