@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from plaineda.analysis.application import summary
 from plaineda.application import Context, registry
+from plaineda.board.source import load as load_board
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json, dumps, freeze, table
 from plaineda.core.resolution import Resolver
@@ -176,6 +177,97 @@ class DcContinuityTests(unittest.TestCase):
         self.assertEqual(after, before)
         for key, expected in expected_rails.items():
             self.assertEqual(low_precision["continuity"][key], expected)
+
+    def test_supply_route_partition_uses_inspected_owner(self):
+        variants = (
+            [
+                {
+                    "net": "SIGNAL",
+                    "layer": "TOP",
+                    "width": D(".2"),
+                    "start": [D("2"), D("5")],
+                    "segments": [{"kind": "line", "to": [D("22"), D("5")]}],
+                }
+            ],
+            [
+                {
+                    "net": "SIGNAL",
+                    "layer": "TOP",
+                    "width": D(".2"),
+                    "start": [D("2"), D("5")],
+                    "segments": [
+                        {"kind": "line", "to": [D("12"), D("5")]},
+                        {"kind": "line", "to": [D("22"), D("5")]},
+                    ],
+                }
+            ],
+            [
+                {
+                    "net": "SIGNAL",
+                    "layer": "TOP",
+                    "width": D(".2"),
+                    "start": [D("12"), D("5")],
+                    "segments": [{"kind": "line", "to": [D("22"), D("5")]}],
+                },
+                {
+                    "net": "SIGNAL",
+                    "layer": "TOP",
+                    "width": D(".2"),
+                    "start": [D("2"), D("5")],
+                    "segments": [{"kind": "line", "to": [D("12"), D("5")]}],
+                },
+            ],
+        )
+        expected = ["J1.1", "routing.routes[index=0]", "J2.1"]
+        for routes in (*variants, variants[-1][::-1]):
+            with self.subTest(routes=len(routes)):
+                source = FIXTURE / "board-return-connectivity" / "board.toml"
+                shutil.copyfile(source, self.package / "board.toml")
+
+                def replace_routes(document, routes=routes):
+                    document["routing"]["routes"] = routes
+
+                self.edit("board.toml", replace_routes)
+                self.edit(
+                    "copper.toml",
+                    lambda document: document.update(
+                        shapes=[shape for shape in document["shapes"] if shape["net"] != "SIGNAL"]
+                    ),
+                )
+                doc, _ = self.inspect()
+                inspected = load_board(self.package / "board.toml")
+                self.assertEqual(
+                    len(inspected.document.require("routing").require("routes")), 1
+                )
+                self.assertEqual(doc["continuity"]["supply_path"]["status"], "connected")
+                self.assertEqual(doc["continuity"]["supply_path"]["path"], expected)
+
+        self.edit(
+            "board.toml",
+            lambda document: document["routing"].update(
+                routes=[
+                    {
+                        "net": "SIGNAL",
+                        "layer": "TOP",
+                        "width": D(".2"),
+                        "start": [D("2"), D("5")],
+                        "segments": [{"kind": "line", "to": [D("11.75"), D("5")]}],
+                    },
+                    {
+                        "net": "SIGNAL",
+                        "layer": "TOP",
+                        "width": D(".2"),
+                        "start": [D("12.25"), D("5")],
+                        "segments": [{"kind": "line", "to": [D("22"), D("5")]}],
+                    },
+                ]
+            ),
+        )
+        doc, _ = self.inspect()
+        inspected = load_board(self.package / "board.toml")
+        self.assertEqual(len(inspected.document.require("routing").require("routes")), 2)
+        self.assertEqual(doc["continuity"]["supply_path"]["status"], "separated")
+        self.assertNotIn("path", doc["continuity"]["supply_path"])
 
     def test_each_open_rail_and_boundary_contact(self):
         for index, key, code, low, high in (

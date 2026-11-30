@@ -1,15 +1,22 @@
 """Material curves use temperature and frequency as their independent axes."""
 
 import hashlib
+import io
+import json
+import shutil
+from contextlib import redirect_stdout
 from decimal import Decimal as D
 from decimal import getcontext
+from pathlib import Path
 
 import pytest
 
+from plaineda.cli import main
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import dumps, load, loads
+from plaineda.core.document import dumps, freeze, load, loads, table
 from plaineda.core.source_graph import SourceGraph
 from plaineda.footprint.materials import MODEL_COLUMNS, SWITCHED_MODELS, Library, Material, Model
+from plaineda.footprint.package import read
 from plaineda.native.allegro import materials as codec
 
 
@@ -162,3 +169,119 @@ def test_characterized_factory_profile_remains_exact():
     assert codec.read(codec.write(profile)) == profile
     assert profile.delta(profile) == Library()
     assert not any(getcontext().flags.values())
+
+
+def material_cli(*arguments):
+    output = io.StringIO()
+    with redirect_stdout(output):
+        status = main([*map(str, arguments), "--json"])
+    return status, json.loads(output.getvalue(), parse_float=D)
+
+
+def material_package(root, *, relation="file", reverse=False, mutation=""):
+    shutil.copytree(Path(__file__).resolve().parents[2] / "docs/examples/footprint/blank", root)
+    materials = [
+        Material(
+            "FR4", ("Used",),
+            (
+                Model("metal", ((D(30), D(123)),)),
+                Model("dielectric", ((D(1000000000), D("4.2"), D("0.02")),)),
+            ),
+            D("0.1"), "mm",
+        ),
+        Material(
+            "Foil", (),
+            (Model("metal", ((D(20), D(58000000)), (D(80), D(57000000)))),),
+        ),
+    ]
+    document = Library(tuple(materials), ("Z_removed", "A_removed")).document()
+    # Author a deliberately noncanonical declaration and model order.
+    rows = list(document.require("materials"))
+    rows = [row.with_field("models", tuple(reversed(row.require("models")))) for row in rows]
+    if mutation == "conductivity":
+        foil = rows[0]
+        model = foil.require("models")[0].with_field(
+            "rows", ((D(20), D(58000001)), (D(80), D(57000000)))
+        )
+        rows[0] = foil.with_field("models", (model,))
+    elif mutation == "rows":
+        foil = rows[0]
+        model = foil.require("models")[0]
+        rows[0] = foil.with_field(
+            "models", (model.with_field("rows", tuple(reversed(model.require("rows")))),)
+        )
+    elif mutation == "owner":
+        dielectric = next(
+            model for model in rows[1].require("models")
+            if model.require("type") == "dielectric"
+        )
+        rows[0] = rows[0].with_field("models", (*rows[0].require("models"), dielectric))
+        rows[1] = rows[1].with_field(
+            "models", tuple(model for model in rows[1].require("models") if model is not dielectric)
+        )
+    if reverse:
+        rows.reverse()
+        rows = [row.with_field("models", tuple(reversed(row.require("models")))) for row in rows]
+    document = document.with_field("materials", tuple(rows)).with_field(
+        "removed", ("Z_removed", "A_removed") if reverse else ("A_removed", "Z_removed")
+    )
+    declaring = root / "footprint.sources/materials.toml"
+    declaring.write_text(dumps(document), encoding="utf-8")
+    manifest = root / "footprint.toml"
+    raw = load(manifest)
+    domains = table(raw.require("domains")).with_field(
+        "materials", table(freeze({relation: "footprint.sources/materials.toml"}))
+    )
+    manifest.write_text(dumps(raw.with_field("domains", domains)), encoding="utf-8")
+    return manifest, declaring
+
+
+def test_footprint_material_identity_comparison_and_snapshot(tmp_path):
+    left, declaring = material_package(tmp_path / "left")
+    right, _ = material_package(tmp_path / "right", reverse=True)
+    before, after = read(left), read(right)
+    assert before.semantic_digest == after.semantic_digest
+    assert material_cli("diff", left, right)[0] == 0
+    assert material_cli("footprint", "compare", left, right)[0] == 0
+    library = Library.read(before.section("materials"))
+    assert before.semantic_state.require("materials") == library.document().without("schema")
+    embedded = read(left, manifest=load(left))
+    assert embedded.semantic_state == before.semantic_state
+    declaring.write_text(dumps(Library.read(load(declaring)).document()), encoding="utf-8")
+    with pytest.raises(PlainEDAError) as caught:
+        before.snapshot.verify()
+    assert caught.value.diagnostic.code == "INPUT_CHANGED"
+
+
+@pytest.mark.parametrize("mutation", ["conductivity", "owner", "rows"])
+def test_footprint_material_changes_remain_observable(tmp_path, mutation):
+    left, _ = material_package(tmp_path / "left")
+    right, _ = material_package(tmp_path / "right", mutation=mutation)
+    assert read(left).semantic_digest != read(right).semantic_digest
+    assert material_cli("diff", left, right)[0] == 2
+    assert material_cli("footprint", "compare", left, right)[0] == 2
+
+
+@pytest.mark.parametrize("relation", ["file", "ref"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_footprint_material_why_tracks_named_material_and_model(tmp_path, relation, reverse):
+    manifest, declaring = material_package(tmp_path / "package", relation=relation, reverse=reverse)
+    state = read(manifest).semantic_state
+    library = table(state.require("materials"))
+    for index, raw in enumerate(library.require("materials")):
+        for model_index, model in enumerate(raw.require("models")):
+            query = f"materials.materials[index={index}].models[index={model_index}].rows[index=0]"
+            status, result = material_cli("why", manifest, query)
+            assert status == 0, result
+            assert result["value"] == list(model.require("rows")[0])
+            origin = result["origins"][-1]
+            assert Path(origin["source"]) == declaring
+            assert origin["category"] == ("owned-file" if relation == "file" else "shared-ref")
+            assert f'materials[name="{raw.require("name")}"]' in origin["field"]
+            assert f'models[type="{model.require("type")}"]' in origin["field"]
+    status, result = material_cli("why", manifest, "materials.removed[index=0]")
+    assert status == 0, result
+    assert result["value"] == "A_removed"
+    assert Path(result["origins"][-1]["source"]) == declaring
+    assert result["origins"][-1]["field"].endswith(f"removed[index={1 if reverse else 0}]")
+    assert material_cli("why", manifest, "materials.materials[index=9].name")[0] != 0

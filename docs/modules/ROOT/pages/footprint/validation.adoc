@@ -34,7 +34,7 @@ Reject unsupported non-default hardfields before mutation.
 Validate runtime fingerprint, native size limits, constructor-only fields, type-scoped options, and interaction rules.
 
 Capability data cannot turn an unimplemented serializer into working support.
-The implementation inventory and the runtime behavior profile remain separate.
+The operation support catalog declares execution profiles and limitations; the runtime capability gate checks the resolved design.
 
 == Persistence and comparison
 

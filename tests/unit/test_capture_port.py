@@ -29,6 +29,7 @@ from plaineda.native.capture.port import (
     connect,
 )
 from plaineda.schematic import engine as schematic
+from plaineda.schematic.model import Instance
 from plaineda.symbol import engine as symbol
 from plaineda.symbol.comparison import collection as collection_state
 from plaineda.symbol.images import Bitmap, Image
@@ -162,6 +163,305 @@ class CapturePortTests(unittest.TestCase):
             self.assertEqual(failed, [stage])
             self.assertFalse(report["canonical_source_published"])
             return diagnostic
+
+    def _assert_schematic_write_refused(self, expected, mutate, *, write_number=1, field=""):
+        writer = schematic.write_sources
+        writes = 0
+
+        def write(value, path):
+            nonlocal writes
+            result = writer(value, path)
+            writes += 1
+            if writes == write_number:
+                mutate(result)
+                schematic.load(result)
+            return result
+
+        with temporary_directory() as root:
+            native = root / "source.dsn"
+            native.write_bytes(b"original DSN")
+            destination = root / "sources"
+            schematic.write_sources(expected, destination)
+            before = content_digest(destination)
+            with (
+                patch.object(schematic, "write_sources", side_effect=write),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                schematic.extract(
+                    native,
+                    destination,
+                    root / "state",
+                    FakeCapture(expected),
+                    BINDINGS.schematic_projection,
+                    replace=True,
+                    mode="normal" if write_number == 1 else "debug",
+                )
+            diagnostic = caught.exception.diagnostic
+            self.assertEqual(diagnostic.code, "CANONICAL_ROUNDTRIP_MISMATCH")
+            self.assertIn(field, diagnostic.location)
+            self.assertEqual(writes, write_number)
+            self.assertEqual(native.read_bytes(), b"original DSN")
+            self.assertEqual(content_digest(destination), before)
+            report = tomllib.loads(Path(diagnostic.report_path).read_text(encoding="utf-8"))
+            stage = (
+                "canonical_source_validation"
+                if write_number == 1
+                else f"generation_{write_number - 1}_independent_extract"
+            )
+            self.assertEqual(
+                [row["name"] for row in report["stages"] if row["status"] == "FAIL"], [stage]
+            )
+            self.assertFalse(report["canonical_source_published"])
+
+    def test_each_schematic_write_preserves_its_observed_identity(self):
+        expected = schematic.load(
+            ROOT / "docs/examples/schematic/two-channels/schematic.toml"
+        ).value
+        self.assertEqual((expected.id, expected.name), ("two-channels", "TwoChannels"))
+        for field in ("id", "name"):
+            for write_number in (1, 2, 3):
+                with self.subTest(field=field, write_number=write_number):
+
+                    def mutate(path, field=field):
+                        document = loads(path.read_text(encoding="utf-8"))
+                        path.write_text(
+                            dumps(document.with_field(field, "Changed")), encoding="utf-8"
+                        )
+
+                    self._assert_schematic_write_refused(
+                        expected, mutate, write_number=write_number, field=field
+                    )
+
+    def test_schematic_writer_checks_each_new_native_name_against_its_own_observation(self):
+        expected = schematic.load(ROOT / "docs/examples/schematic/blank/schematic.toml").value
+        port = FakeCapture(expected)
+        observe = port.observe_schematic
+        names = []
+
+        def renamed(native, directory):
+            observed = observe(native, directory)
+            name = f"Native{len(names)}"
+            names.append(name)
+            return replace(observed, value=replace(observed.value, id=name.lower(), name=name))
+
+        port.observe_schematic = renamed
+        with temporary_directory() as root:
+            native = root / "source.dsn"
+            native.write_bytes(b"original DSN")
+            source = schematic.extract(
+                native,
+                root / "sources",
+                root / "state",
+                port,
+                BINDINGS.schematic_projection,
+                mode="debug",
+            )
+            loaded = schematic.load(source).value
+            self.assertEqual((loaded.id, loaded.name), ("native0", "Native0"))
+            self.assertEqual(len(names), 5)
+
+    def test_inferred_scene_cannot_be_serialized_as_an_explicit_page_list(self):
+        expected = schematic.load(ROOT / "docs/examples/schematic/blank/schematic.toml").value
+        self.assertEqual(expected.scenes, ())
+
+        def mutate(path):
+            document = loads(path.read_text(encoding="utf-8"))
+            scenes = tuple(
+                Table((("name", scene.name), ("pages", scene.pages)))
+                for scene in expected.memberships
+            )
+            path.write_text(dumps(document.with_field("scenes", scenes)), encoding="utf-8")
+
+        self._assert_schematic_write_refused(expected, mutate, field="scenes")
+
+    def test_schematic_images_relocate_without_losing_definition_ownership(self):
+        expected = schematic.load(
+            ROOT / "docs/examples/schematic/two-channels/schematic.toml"
+        ).value
+        definition = expected.symbols[0]
+        unit = definition.units[0]
+        image = Image(
+            Point(3, 5), (Point(-2, 1), Point(13, 17)), Bitmap.decode(bitmap(), "native.bmp")
+        )
+        unit = replace(unit, views=(replace(unit.views[0], images=(image,)), *unit.views[1:]))
+        definition = replace(definition, units=(unit, *definition.units[1:]))
+        first = replace(
+            expected.pages[0],
+            symbols=(definition,),
+            images=(image,),
+            instances=(
+                *expected.pages[0].instances,
+                Instance("BITMAP1", unit, unit.id, Point(700, 900)),
+            ),
+        )
+        # Keep other Pages resolvable while making the first Page's definition private.
+        other_pages = tuple(replace(page, symbols=(definition,)) for page in expected.pages[1:])
+        expected = replace(expected, symbols=expected.symbols[1:], pages=(first, *other_pages))
+        with temporary_directory() as root:
+            native = root / "source.dsn"
+            native.write_bytes(b"original DSN")
+            source = schematic.extract(
+                native,
+                root / "sources",
+                root / "state",
+                FakeCapture(expected),
+                BINDINGS.schematic_projection,
+            )
+            moved = root / "relocated"
+            shutil.move(source.parent, moved)
+            loaded = schematic.load(moved / source.name)
+            self.assertNotIn(definition.id, {item.id for item in loaded.value.symbols})
+            page = loaded.value.pages[0]
+            local = page.instances[-1].definition
+            self.assertEqual(local.id, unit.id)
+            for actual in (
+                page.images[0],
+                page.symbols[0].units[0].views[0].images[0],
+                local.views[0].images[0],
+            ):
+                self.assertEqual(
+                    (actual.asset.content, actual.at, actual.bounds),
+                    (image.asset.content, image.at, image.bounds),
+                )
+            self.assertTrue(all(item.path.is_relative_to(moved) for item in loaded.snapshot.inputs))
+
+        def mutate(path):
+            loaded = schematic.load(path).value
+            private = loaded.pages[0].symbols[0]
+            changed = replace(
+                loaded,
+                symbols=(*loaded.symbols, private),
+                pages=tuple(replace(page, symbols=()) for page in loaded.pages),
+            )
+            from plaineda.schematic.source import write_sources
+
+            rewritten = path.parent.parent / "rewritten"
+            write_sources(changed, rewritten)
+            shutil.copytree(rewritten, path.parent, dirs_exist_ok=True)
+
+        self._assert_schematic_write_refused(expected, mutate, field="symbols")
+
+    def test_schematic_image_owners_preserve_content_and_refuse_nearby_changes(self):
+        blank = schematic.load(ROOT / "docs/examples/schematic/blank/schematic.toml").value
+        definition = symbol.load_collection(
+            ROOT / "docs/examples/symbol/blank/symbol.toml"
+        ).value.symbols[0]
+        image = Image(
+            Point(3, 5), (Point(-2, 1), Point(13, 17)), Bitmap.decode(bitmap(), "native.bmp")
+        )
+        unit = definition.units[0]
+        unit = replace(unit, views=(replace(unit.views[0], images=(image,)),))
+        definition = replace(definition, units=(unit,))
+        for owner in ("page", "private", "root", "inline"):
+            page = blank.pages[0]
+            if owner == "page":
+                page = replace(page, images=(image,))
+            elif owner == "private":
+                page = replace(page, symbols=(definition,))
+            elif owner == "inline":
+                page = replace(page, instances=(Instance("U1", unit, unit.id, Point(7, 9)),))
+            expected = replace(
+                blank, pages=(page,), symbols=(definition,) if owner == "root" else ()
+            )
+            with self.subTest(owner=owner), temporary_directory() as root:
+                native = root / "source.dsn"
+                native.write_bytes(b"original DSN")
+                source = schematic.extract(
+                    native,
+                    root / "sources",
+                    root / "state",
+                    FakeCapture(expected),
+                    BINDINGS.schematic_projection,
+                )
+                from plaineda.schematic.comparison import state
+
+                moved = root / "relocated"
+                shutil.move(source.parent, moved)
+                resolved = schematic.load(moved / source.name)
+                resolved.snapshot.verify()
+                self.assertTrue(
+                    all(item.path.is_relative_to(moved) for item in resolved.snapshot.inputs)
+                )
+                loaded = resolved.value
+                self.assertEqual(state(expected, published=True), state(loaded, published=True))
+                self.assertNotEqual(state(expected), state(loaded))
+                if owner == "inline":
+                    local = loaded.pages[0].instances[0].definition
+                    self.assertEqual(local.id, unit.id)
+                    actual = local.views[0].images[0]
+                    self.assertEqual(
+                        (actual.asset.content, actual.at, actual.bounds),
+                        (image.asset.content, image.at, image.bounds),
+                    )
+            for change, field in (
+                ("content", "sha256"),
+                ("anchor", "at"),
+                ("bounds", "bounds"),
+                ("external", "external.bmp"),
+            ):
+                with self.subTest(owner=owner, change=change):
+
+                    def mutate(path, change=change):
+                        source = next(
+                            p
+                            for p in path.parent.rglob("*.toml")
+                            if 'media_type = "image/bmp"' in p.read_text(encoding="utf-8")
+                        )
+                        text = source.read_text(encoding="utf-8")
+                        if change == "content":
+                            asset = next(path.parent.rglob("*.bmp"))
+                            content = bitmap(0, 255)
+                            asset.write_bytes(content)
+                            text = text.replace(
+                                f'sha256 = "{image.asset.digest}"',
+                                f'sha256 = "{Bitmap.decode(content).digest}"',
+                            )
+                        elif change == "anchor":
+                            text = text.replace("at = [3, 5]", "at = [4, 5]")
+                        elif change == "bounds":
+                            text = text.replace("[13, 17]", "[14, 17]")
+                        else:
+                            external = path.parent.parent / "external.bmp"
+                            external.write_bytes(image.asset.content)
+                            import re
+
+                            text = re.sub(
+                                r'ref = "[^"\n]*\.bmp"', f'ref = "{external.as_posix()}"', text
+                            )
+                        source.write_text(text, encoding="utf-8")
+
+                    self._assert_schematic_write_refused(expected, mutate, field=field)
+
+    def test_inline_unit_image_comparison_ignores_only_published_locators(self):
+        from plaineda.schematic.comparison import state
+
+        expected = schematic.load(ROOT / "docs/examples/schematic/blank/schematic.toml").value
+        unit = (
+            symbol.load_collection(ROOT / "docs/examples/symbol/blank/symbol.toml")
+            .value.symbols[0]
+            .units[0]
+        )
+        image = Image(
+            Point(3, 5), (Point(-2, 1), Point(13, 17)), Bitmap.decode(bitmap(), "native.bmp")
+        )
+
+        def design(selected):
+            local = replace(unit, views=(replace(unit.views[0], images=(selected,)),))
+            instance = Instance("U1", local, local.id, Point(7, 9))
+            return replace(expected, pages=(replace(expected.pages[0], instances=(instance,)),))
+
+        before = design(image)
+        moved = design(replace(image, asset=replace(image.asset, locator="assets/moved.bmp")))
+        self.assertEqual(state(before, published=True), state(moved, published=True))
+        self.assertNotEqual(state(before), state(moved))
+        for changed in (
+            replace(image, at=Point(4, 5)),
+            replace(image, bounds=(Point(-2, 1), Point(14, 17))),
+            replace(image, asset=Bitmap.decode(bitmap(0, 255), "native.bmp")),
+        ):
+            self.assertNotEqual(
+                state(before, published=True), state(design(changed), published=True)
+            )
 
     def test_each_symbol_source_write_preserves_the_observed_pin_selector(self):
         expected = symbol.load_collection(

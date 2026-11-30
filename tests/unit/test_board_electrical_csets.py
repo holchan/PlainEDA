@@ -5,7 +5,6 @@ from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
 
-from plaineda.board import constraints as board_constraints
 from plaineda.board import model, source
 from plaineda.board.source import blank, from_data
 from plaineda.core.constraints import ConstraintRule, CSet
@@ -50,9 +49,7 @@ class BoardElectricalCSetTests(unittest.TestCase):
         )
 
         with self.assertRaises(PlainEDAError) as caught:
-            board_constraints.cset_state(
-                SimpleNamespace(constraints=SimpleNamespace(csets=(invalid,)))
-            )
+            constraints.cset_state(SimpleNamespace(constraints=SimpleNamespace(csets=(invalid,))))
 
         self.assertEqual(
             caught.exception.diagnostic.code,
@@ -116,3 +113,45 @@ class BoardElectricalCSetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_count_zero_and_empty_via_list_boundaries():
+    from plaineda.core.document import loads
+    from plaineda.footprint.constraints import Constraints
+
+    def read_rule(family, rule, value):
+        return Constraints.read(
+            loads(
+                'schema = "plaineda/constraints/1"\n'
+                f'[[csets]]\nname = "LIMIT"\nfamily = "{family}"\nlocked = true\n'
+                f"[csets.rules]\n{rule} = {value}\n"
+            )
+        )
+
+    def board(state):
+        return replace(
+            from_data(blank(unit="mm", accuracy=4)),
+            constraints=model.BoardConstraints(csets=state.csets),
+        )
+
+    for count in (0, 2):
+        state = read_rule("electrical", "Maximum_Via_Count", str(count))
+        assert state.csets[0].rules[0].value == count
+        assert f"'Maximum_Via_Count {count})" in "\n".join(constraints.plan(board(state)))
+    for invalid in ("-1", "2.0", "true"):
+        with unittest.TestCase().assertRaises(PlainEDAError) as caught:
+            read_rule("electrical", "Maximum_Via_Count", invalid)
+        assert caught.exception.diagnostic.code == "INVALID_RULE_TYPE"
+    zero = read_rule("physical", "width_max", "0")
+    assert zero.csets[0].rules[0].value == 0
+    with unittest.TestCase().assertRaises(PlainEDAError) as caught:
+        constraints.plan(board(zero))
+    assert caught.exception.diagnostic.code == "BOARD_CSET_ZERO_SEMANTICS_UNVERIFIED"
+    empty = read_rule("physical", "vias", "[]")
+    assert empty.csets[0].rules[0].value == ()
+    with unittest.TestCase().assertRaises(PlainEDAError) as caught:
+        constraints.plan(board(empty))
+    assert caught.exception.diagnostic.code == "BOARD_CSET_RULE_UNVERIFIED"
+    code = "\n".join(constraints.plan(board(empty), allow_physical_via_lists=True))
+    assert '(axlCnsDeleteVia "LIMIT" pedaViaName)' in code
+    assert "CONSTRAINT_VIA_CLEAR_FAILED" in code

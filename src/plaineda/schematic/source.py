@@ -23,7 +23,7 @@ from plaineda.schematic.model import (
 from plaineda.symbol.images import provider as asset_provider
 from plaineda.symbol.images import publish as publish_image
 from plaineda.symbol.model import SCHEMA as SYMBOL_SCHEMA
-from plaineda.symbol.model import UNIT_SCHEMA, Symbol, Unit, unit_data
+from plaineda.symbol.model import UNIT_SCHEMA, Symbol, Unit
 from plaineda.symbol.source import document as symbol_document
 from plaineda.symbol.source import presentation, resolve_document, resolve_unit, unit_document
 from plaineda.symbol.source import write_source as write_symbol_source
@@ -147,6 +147,7 @@ def resolve_page(graph: SourceGraph, relationship: Table, owner: Path) -> Page:
     document = graph.resolve_table(
         source(relationship), owner=graph.owner(relationship, owner), expected_schema=PAGE_SCHEMA
     )
+    page_owner = graph.owner(document, owner)
     definitions: dict[str, Symbol] = {}
     for item in sequence(document.get("symbols", ())):
         symbol = resolve_symbol(graph, table(item), owner)
@@ -157,6 +158,7 @@ def resolve_page(graph: SourceGraph, relationship: Table, owner: Path) -> Page:
                 symbol.id,
             )
         definitions[symbol.id] = symbol
+    local_units: dict[int, Unit] = {}
     for collection in ("instances", "connections"):
         rows: list[Table] = []
         for raw in sequence(document.get(collection, ())):
@@ -168,7 +170,8 @@ def resolve_page(graph: SourceGraph, relationship: Table, owner: Path) -> Page:
                 )
                 if collection == "instances" and selected.get("schema") == UNIT_SCHEMA:
                     local = resolve_unit(definition_source, graph, owner)
-                    rows.append(row.with_field("definition", unit_data(local)))
+                    local_units[len(rows)] = local
+                    rows.append(row.with_field("definition", local.id))
                     continue
                 symbol = resolve_symbol(graph, definition_source, graph.owner(row, owner))
                 previous = definitions.get(symbol.id)
@@ -180,10 +183,17 @@ def resolve_page(graph: SourceGraph, relationship: Table, owner: Path) -> Page:
                 row = row.with_field("definition", symbol.id)
             rows.append(row)
         document = document.with_field(collection, tuple(rows))
-    return page_from_data(
+    page = page_from_data(
         document,
-        asset_provider(graph, owner),
+        asset_provider(graph, page_owner),
         symbols=tuple(definitions.values()),
+    )
+    return replaced(
+        page,
+        instances=tuple(
+            replaced(instance, definition=local_units[index]) if index in local_units else instance
+            for index, instance in enumerate(page.instances)
+        ),
     )
 
 

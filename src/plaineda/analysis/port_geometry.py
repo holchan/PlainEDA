@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, canonical_json, freeze, table
+from plaineda.core.document import Table, Value, canonical_json, format_key, freeze, table
 from plaineda.core.values import decimal_from_fraction
 
 SCHEMA = "plaineda/port-geometry/1"
@@ -40,7 +40,10 @@ def record(value: Value | None, keys: tuple[str, ...], location: str) -> Table:
             fail("MISSING_FIELD", location + ("" if location.endswith(":") else ".") + key)
     for key, _ in value.entries:
         if key not in keys:
-            fail("UNKNOWN_AUTHORED_FIELD", location + ("" if location.endswith(":") else ".") + key)
+            fail(
+                "UNKNOWN_AUTHORED_FIELD",
+                location + ("" if location.endswith(":") else ".") + format_key(key),
+            )
     return value
 
 
@@ -130,11 +133,12 @@ def parse(document: Table, path: Path) -> PortGeometry:
         fail("EXPECTED_TABLE", f"{path}:sheets")
     scale = LENGTH[unit]
     conductors = tuple(
-        (name, bounds(row, scale, 3, f"{path}:conductors.{name}")) for name, row in metals.entries
+        (name, bounds(row, scale, 3, f"{path}:conductors.{format_key(name)}"))
+        for name, row in metals.entries
     )
     faces: list[tuple[str, tuple[Box, ...]]] = []
     for name, value in sheets.entries:
-        location = f"{path}:sheets.{name}"
+        location = f"{path}:sheets.{format_key(name)}"
         row = record(value, ("faces",), location)
         faces.append(
             (

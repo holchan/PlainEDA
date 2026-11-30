@@ -7,7 +7,6 @@ from pathlib import Path
 
 from plaineda.core.constraints import (
     ConstraintRule,
-    ConstraintRuleSpec,
     CSet,
     CSetLayerGroup,
     NormalizedCSet,
@@ -25,8 +24,9 @@ from plaineda.footprint.constraints import (
     Definition,
     Mode,
     Value,
-    cset_catalog,
 )
+from plaineda.native.allegro.constraint_profile import NativeRuleSpec as ConstraintRuleSpec
+from plaineda.native.allegro.constraint_profile import cset_catalog
 from plaineda.native.allegro.contacts import numeric, related
 from plaineda.native.allegro.observation import Foreign, NativeValue, Observation
 from plaineda.native.allegro.skill import literal, string
@@ -198,11 +198,7 @@ def _normalized_csets(
             *(rule for _, rules in selected.layer_rules for rule in rules),
         )
         for rule in selected_rules:
-            if (
-                cset.family == "physical"
-                and rule.name == "vias"
-                and isinstance(rule.value, tuple)
-            ):
+            if cset.family == "physical" and rule.name == "vias" and isinstance(rule.value, tuple):
                 for member_index, member in enumerate(rule.value):
                     if ":" in member:
                         raise PlainEDAError(

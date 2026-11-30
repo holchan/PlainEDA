@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
+import textwrap
 import unittest
 from decimal import Decimal as D
 from pathlib import Path
@@ -37,7 +39,10 @@ from plaineda.native.allegro.constraints import default_values as native_default
 from plaineda.native.allegro.constraints import plan as native_plan
 
 PROFILE = load(ROOT / "src/plaineda/native/allegro/profiles/constraints-25.1-s010.toml")
-CATALOG = catalog_from_data(PROFILE)
+from plaineda.core.constraints import cset_catalog
+from plaineda.native.allegro.constraint_profile import cset_catalog as native_catalog
+
+CATALOG = cset_catalog()
 
 
 def source(body: str):
@@ -176,9 +181,9 @@ locked = "true"
         self.assertTrue(all(row[2] is True for row in signature))
 
     def test_profile_records_typed_owner_routes_and_context_evidence(self):
-        physical = CATALOG.find("physical", "width_min")
-        vias = CATALOG.find("physical", "vias")
-        spacing_line_line = CATALOG.find("spacing", "line_line")
+        physical = native_catalog().find("physical", "width_min")
+        vias = native_catalog().find("physical", "vias")
+        spacing_line_line = native_catalog().find("spacing", "line_line")
         self.assertEqual(physical.owner, ConstraintOwner.PER_LAYER)
         self.assertEqual(physical.native_name, "width_min")
         self.assertEqual(physical.native_family, "physical")
@@ -212,7 +217,7 @@ locked = "true"
         self.assertEqual(vias.special_values, ("empty_ordered_list",))
         self.assertEqual(vias.verified_contexts, ("footprint_dra_25.1_s010",))
         self.assertEqual(vias.unverified_contexts, ("board_brd",))
-        electrical_max_via_count = CATALOG.find("electrical", "Maximum_Via_Count")
+        electrical_max_via_count = native_catalog().find("electrical", "Maximum_Via_Count")
         self.assertEqual(electrical_max_via_count.owner, ConstraintOwner.CSET)
         self.assertEqual(electrical_max_via_count.value_type, RuleType.INTEGER)
         self.assertEqual(electrical_max_via_count.unit, "count")
@@ -225,7 +230,7 @@ locked = "true"
         names = ("dp_neck_gap", "dp_primary_gap", "necklength_max", "width_max")
         for name in names:
             with self.subTest(rule=name):
-                spec = CATALOG.find("physical", name)
+                spec = native_catalog().find("physical", name)
                 self.assertEqual(spec.owner, ConstraintOwner.PER_LAYER)
                 self.assertEqual(spec.value_type.value, "length")
                 self.assertEqual(spec.native_name, name)
@@ -313,7 +318,7 @@ necklength_max = 0
                     self.assertEqual(D(value.rstrip(")")), D("0"))
 
     def test_global_bbvia_gap_scope_is_not_the_top_query_argument(self):
-        rule = CATALOG.find("spacing", "bbvia_gap")
+        rule = native_catalog().find("spacing", "bbvia_gap")
         self.assertEqual(rule.scope, RuleScope.GLOBAL_CSET)
         self.assertEqual(rule.owner, ConstraintOwner.CSET)
         self.assertEqual(rule.query_api, "axlCNSGetSpacing")
@@ -365,7 +370,7 @@ bbvia_gap = 0.2
         self.assertEqual(caught.exception.diagnostic.location, "csets[0].layers[0].bbvia_gap")
 
     def test_spacing_line_line_is_a_per_layer_rule_with_its_profile_default(self):
-        rule = CATALOG.find("spacing", "line_line")
+        rule = native_catalog().find("spacing", "line_line")
         self.assertEqual(rule.owner, ConstraintOwner.PER_LAYER)
         self.assertEqual(rule.scope, RuleScope.PER_LAYER)
         self.assertEqual(rule.value_type.value, "length")
@@ -471,7 +476,7 @@ line_line = 0.2
         )
         (rule,) = catalog_from_data(legacy).rules
         self.assertEqual(rule.owner, ConstraintOwner.PER_LAYER)
-        self.assertEqual(rule.query_api, "")
+        self.assertFalse(hasattr(rule, "query_api"))
 
     def test_native_slice_rejects_off_grid_lengths_and_unmodeled_electrical_family(self):
         off_grid = Constraints(
@@ -1127,3 +1132,122 @@ width_min = 0.20
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_source_operations_without_native_profile_in_fresh_process():
+    script = r"""
+import io
+import json
+from contextlib import redirect_stdout
+from decimal import Decimal as D
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path.cwd() / "src"))
+attempts = []
+original_open = io.open
+def guarded_open(file, *args, **kwargs):
+    if str(file).endswith("constraints-25.1-s010.toml"):
+        attempts.append(str(file))
+        raise FileNotFoundError(str(file))
+    return original_open(file, *args, **kwargs)
+io.open = guarded_open
+from plaineda.board import source, validation
+from plaineda.board.unit_conversion import convert_board_units
+from plaineda.core.constraints import cset_catalog, normalize_csets
+from plaineda.core.document import dumps, load, loads
+from plaineda.core.values import Units
+from plaineda.footprint.constraints import Constraints
+from plaineda.core.diagnostics import PlainEDAError
+board = source.load(Path("docs/examples/board/generic-csets/board.toml")).value
+validation.validate(board)
+net, = board.logical.nets
+assert net.name == "VCORE" and net.csets.physical == "POWER"
+assert net.classes.physical == "POWER_RAILS"
+net_class, = board.constraints.net_classes
+assert net_class.name == "POWER_RAILS" and net_class.cset == "CLASS_POWER"
+def widths(board):
+    return {c.name: c.rules[0].value for c in board.constraints.csets if c.family == "physical"}
+assert widths(board) == {"POWER": D("0.20"), "CLASS_POWER": D("0.30")}
+converted = convert_board_units(board, Units("um", 4), source_only=True).board
+assert widths(converted) == {"POWER": D("200"), "CLASS_POWER": D("300")}
+layers = ("TOP", "INNER1", "INNER2", "BOTTOM")
+path = Path("docs/examples/footprint/sections/csets-v1.toml")
+state = Constraints.read(load(path), layers=layers)
+again = Constraints.read(loads(dumps(state.document())), layers=layers)
+assert state == again
+power, = normalize_csets(again.document(), cset_catalog(), layers=layers)
+assert dict((r.name, r.value) for r in power.global_rules)["vias"] == ("V18R8-BGA", "V20R10-BGA")
+assert dict((r.name, r.value) for r in power.values_for("TOP"))["width_min"] == D("0.25")
+assert dict((r.name, r.value) for r in power.values_for("INNER1"))["width_min"] == D("0.20")
+try:
+    cset_catalog().find("spacing", "width_min")
+except PlainEDAError as exc:
+    assert exc.diagnostic.code == "INVALID_RULE_FAMILY"
+    assert exc.diagnostic.location == "csets.spacing.rules.width_min"
+else:
+    raise AssertionError("wrong family accepted")
+assert attempts == [], attempts
+from plaineda.cli import main
+output = io.StringIO()
+with redirect_stdout(output):
+    result = main(["--json", "inspect", "docs/examples/board/generic-csets/board.toml"])
+assert result == 0, output.getvalue()
+result = json.loads(output.getvalue())
+assert "NATIVE_CONSTRAINT_PROFILE_UNAVAILABLE" in output.getvalue(), result
+assert '"width_min"' in output.getvalue()
+assert attempts, "inspection did not check native planning"
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", textwrap.dedent(script)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_adapter_mapping_keys_and_family_specific_board_routes():
+    from unittest.mock import patch
+
+    from plaineda.board.source import load as load_board
+    from plaineda.native.allegro import constraint_profile
+    from plaineda.native.allegro.board.constraints import plan
+    from plaineda.native.allegro.board.port import preflight
+
+    board = load_board(ROOT / "docs/examples/board/generic-csets/board.toml").value
+    preflight(board)
+    code = "\n".join(plan(board))
+    for layer in ("TOP", "BOTTOM"):
+        assert f'axlCNSSetPhysical "POWER" "{layer}" \'width_min 0.2' in code
+        assert f'axlCNSSetPhysical "CLASS_POWER" "{layer}" \'width_min 0.3' in code
+        assert f'axlCNSSetSameNet "LOCAL" "{layer}" \'shape_shape 0.2' in code
+        assert f'axlCNSSetSpacing "CLEARANCE" "{layer}" \'shape_shape 0.3' in code
+    rows = sequence(PROFILE.require("rules"))
+    for bad_rows in (
+        (rows[0], rows[0]),
+        (table(rows[0]).with_field("name", "unknown"),),
+        (table(rows[0]).with_field("setter_typo", "axlCNSSetPhysical"),),
+    ):
+        with unittest.TestCase().assertRaises(PlainEDAError) as caught:
+            constraint_profile.catalog_from_data(PROFILE.with_field("rules", bad_rows))
+        assert caught.exception.diagnostic.code == "INVALID_CONSTRAINT_PROFILE"
+    missing = constraint_profile.catalog_from_data(
+        PROFILE.with_field(
+            "rules",
+            tuple(
+                row
+                for row in rows
+                if not (
+                    table(row).get("family") == "same_net"
+                    and table(row).get("name") == "shape_shape"
+                )
+            ),
+        )
+    )
+    with (
+        patch("plaineda.native.allegro.board.constraints.cset_catalog", return_value=missing),
+        unittest.TestCase().assertRaises(PlainEDAError) as caught,
+    ):
+        plan(board)
+    assert caught.exception.diagnostic.code == "NATIVE_CONSTRAINT_RULE_UNMAPPED"

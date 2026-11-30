@@ -24,6 +24,7 @@ from plaineda.board.model import Board, Route
 from plaineda.core.composition import field_part, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
+from plaineda.core.project import preference_snapshot
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import Resolved, SourceGraph
 from plaineda.core.source_graph import source as relationship
@@ -56,11 +57,43 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     resolved = source.load(path, graph)
     document = source.data(resolved.value, semantic_routing=False)
     semantic = source.data(resolved.value)
-    from plaineda.native.allegro.board.port import PROFILE, preflight
+    return Loaded(
+        "board",
+        document,
+        semantic,
+        resolved.snapshot,
+        resolved.origins,
+        inspection=lambda: _inspection(resolved.value, document),
+    )
+
+
+def _inspection(board: Board, document: Table) -> Table:
+    required = source.required_features(board)
+    try:
+        from plaineda.native.allegro.board.port import PROFILE, preflight
+    except ModuleNotFoundError as error:
+        missing = error.name or str(error)
+        if missing != "plaineda.native" and not missing.startswith("plaineda.native."):
+            raise
+        return document.with_field(
+            "native_capabilities",
+            table(
+                freeze(
+                    {
+                        "required": tuple({"feature": str(feature)} for feature in required),
+                        "preflight": {
+                            "status": "unavailable",
+                            "code": "BOARD_NATIVE_PROFILE_UNAVAILABLE",
+                            "reason": f"Native profile adapter module is unavailable: {missing}",
+                        },
+                    }
+                )
+            ),
+        )
 
     planning = {"status": "supported"}
     try:
-        preflight(resolved.value)
+        preflight(board)
     except PlainEDAError as error:
         diagnostic = error.diagnostic
         planning = {
@@ -69,33 +102,24 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
             "reason": diagnostic.message,
             "location": diagnostic.location,
         }
-
-    capabilities = tuple(
-        table(
-            freeze(
-                {
-                    "feature": str(feature),
-                    "status": str(PROFILE.gate(feature).status),
-                    "reason": PROFILE.gate(feature).reason,
-                }
-            )
-        )
-        for feature in source.required_features(resolved.value)
-    )
-    inspection = document.with_field(
+    return document.with_field(
         "native_capabilities",
         table(
             freeze(
                 {
                     "profile": PROFILE.name,
-                    "required": capabilities,
+                    "required": tuple(
+                        {
+                            "feature": str(feature),
+                            "status": str(PROFILE.gate(feature).status),
+                            "reason": PROFILE.gate(feature).reason,
+                        }
+                        for feature in required
+                    ),
                     "preflight": planning,
                 }
             )
         ),
-    )
-    return Loaded(
-        "board", document, semantic, resolved.snapshot, resolved.origins, inspection=inspection
     )
 
 
@@ -222,7 +246,12 @@ def _ordered_physical_route(route: Route) -> Route:
 
 
 def read(value: Loaded, path: tuple[str, ...]) -> FieldReading | None:
-    """Resolve constant segment widths and their unique ordered authored counterpart."""
+    """Read derived native capabilities or effective segment widths."""
+    if path and path[0] == "native_capabilities":
+        selected = lookup(value.display, path)
+        if selected is None:
+            return None
+        return FieldReading(selected, (Provenance("default/derived", field=path),))
     if (
         len(path) != 4
         or field_part(path[0]) != ("routing", "")
@@ -297,6 +326,9 @@ def extract(request: ExtractRequest, context: Context) -> Result:
     destination = request.destination
     project_unit = context.project.units if context.project is not None else None
     project_accuracy = context.project.accuracy if context.project is not None else None
+    project_snapshot = preference_snapshot(
+        context.project, unit=request.unit, accuracy=request.accuracy
+    )
     report_output = (
         context.state(destination) / "extraction-reports" / f"{uuid4()}.toml"
         if request.unit is not None
@@ -317,6 +349,7 @@ def extract(request: ExtractRequest, context: Context) -> Result:
         accuracy=request.accuracy,
         project_unit=project_unit,
         project_accuracy=project_accuracy,
+        project_snapshot=project_snapshot,
         report_output=report_output,
         mode=request.mode,
         operation_report_output=operation_report,
@@ -344,10 +377,17 @@ def inspect_summary(value: Loaded) -> tuple[tuple[str, str], ...]:
 
     capability = table(value.display.get("native_capabilities", Table()))
     unsupported = sum(
-        table(row).get("status") != "supported" for row in sequence(capability.get("required", ()))
+        table(row).get("status") not in {None, "supported"}
+        for row in sequence(capability.get("required", ()))
     )
     if table(capability.get("preflight", Table())).get("status") == "unsupported":
         unsupported = max(unsupported, 1)
+    planning = table(capability.get("preflight", Table()))
+    availability = (
+        (("Native preflight", str(planning.get("reason"))),)
+        if planning.get("status") == "unavailable"
+        else ()
+    )
     return (
         ("Source key", str(document.get("id"))),
         ("Name", str(document.get("name"))),
@@ -365,6 +405,7 @@ def inspect_summary(value: Loaded) -> tuple[tuple[str, str], ...]:
         ("Vias", str(count("routing", "vias"))),
         ("Copper shapes", str(count("copper", "shapes"))),
         ("Native capability gates", str(unsupported)),
+        *availability,
         ("Native target", "Allegro BRD; capabilities depend on the active profile"),
     )
 

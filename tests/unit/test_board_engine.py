@@ -1,11 +1,15 @@
 """Native success cannot bypass independent Board semantics or publication guards."""
 
+import os
+import subprocess
 import unittest
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
+from plaineda.application import Context, ExtractRequest
+from plaineda.board import application as board_application
 from plaineda.board import engine, source
 from plaineda.board import model as m
 from plaineda.board.capabilities import Feature, Gate, Profile, Status
@@ -15,8 +19,11 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, sequence, table
 from plaineda.core.document import load as load_document
 from plaineda.core.geometry import Circle, Line, Point
+from plaineda.core.project import load_project, resolve_project
+from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
+from plaineda.core.workspace import initialize_workspace
 from plaineda.native.allegro.board.port import PROFILE as BOARD_PROFILE
 from plaineda.native.allegro.board.port import preflight
 from tests.fixtures.board_components_regions import (
@@ -1303,6 +1310,237 @@ class BoardEngineTests(unittest.TestCase):
             self.assertEqual(report_row.require("emitted"), Decimal("0.0283"))
             self.assertEqual(report_row.require("emitted_unit"), "mm")
             self.assertEqual(report_row.require("difference_mm"), Decimal("0.000021"))
+
+    def test_public_extraction_guards_project_preferences_and_retries_edited_grid(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            project_path = workspace.root / workspace.paths.project / "controller.toml"
+            project_path.parent.mkdir(parents=True, exist_ok=True)
+
+            def write_project(accuracy: int) -> None:
+                project_path.write_text(
+                    'schema = "plaineda/project/1"\n'
+                    'name = "Controller"\n'
+                    f"accuracy = {accuracy}\n",
+                    encoding="utf-8",
+                )
+
+            write_project(3)
+            original = replace(
+                source.from_data(source.blank()),
+                units=Units("mil", 3),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("1.115")),)
+                ),
+            )
+            expected_mm3 = replace(
+                original,
+                units=Units("mm", 3),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("0.028")),)
+                ),
+            )
+            expected_mm4 = replace(
+                original,
+                units=Units("mm", 4),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("0.0283")),)
+                ),
+            )
+            native = root / "input.brd"
+            native.write_bytes(b"native-input")
+            native_digest = content_digest(native)
+            destination = root / "recovered"
+            port = FakePort(original)
+            port.reopened_board = expected_mm3
+            port.mutate = lambda: write_project(4)
+            request = ExtractRequest(native, destination, unit="mm")
+            context = Context(EMPTY_RESOLVER, workspace, resolve_project(None, workspace))
+
+            with (
+                patch("plaineda.native.allegro.board.port.connect", return_value=port),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                board_application.extract(request, context)
+
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertEqual(caught.exception.diagnostic.location, str(project_path.resolve()))
+            self.assertEqual(content_digest(native), native_digest)
+            self.assertFalse(destination.exists())
+            reports = tuple(
+                (workspace.root / workspace.paths.state / "extraction-reports").glob("*.toml")
+            )
+            operation = next(
+                load_document(path)
+                for path in reports
+                if load_document(path).get("schema") == "plaineda/board-extraction-report/1"
+            )
+            self.assertEqual(operation.require("error_code"), "INPUT_CHANGED")
+            self.assertEqual(operation.require("grid_conversion_status"), "COMPUTED")
+            self.assertEqual(operation.require("grid_conversion_target_units"), "mm")
+            self.assertEqual(operation.require("grid_conversion_target_accuracy"), 3)
+            self.assertFalse(operation.require("canonical_source_published"))
+
+            port.reopened_board = expected_mm4
+            context = Context(EMPTY_RESOLVER, workspace, resolve_project(None, workspace))
+            with patch("plaineda.native.allegro.board.port.connect", return_value=port):
+                result = board_application.extract(request, context)
+            extracted = source.load(result.path).value
+            self.assertEqual(extracted.units, Units("mm", 4))
+            self.assertEqual(extracted.technology.layers[0].width, Decimal("0.0283"))
+            conversion = load_document(Path(result.document.require("unit_conversion_report")))
+            self.assertEqual(conversion.require("target_units"), "mm")
+            self.assertEqual(conversion.require("target_accuracy"), 4)
+
+    def test_publication_guard_detects_byte_identical_project_directory_retarget(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            target_a = root / "project-a"
+            target_b = root / "project-b"
+            target_a.mkdir()
+            target_b.mkdir()
+            project_bytes = (
+                'schema = "plaineda/project/1"\n'
+                'name = "Controller"\n'
+                'accuracy = 3\n'
+            )
+            for target in (target_a, target_b):
+                (target / "preferences.toml").write_text(project_bytes, encoding="utf-8")
+            alias = root / "project-alias"
+
+            def link_directory(target: Path) -> None:
+                if os.name == "nt":
+                    try:
+                        alias.symlink_to(target, target_is_directory=True)
+                    except OSError:
+                        completed = subprocess.run(
+                            ["cmd.exe", "/c", "mklink", "/J", str(alias), str(target)],
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        if completed.returncode != 0:
+                            self.skipTest("Windows directory aliases are unavailable here")
+                else:
+                    alias.symlink_to(target, target_is_directory=True)
+
+            link_directory(target_a)
+            project = load_project(alias / "preferences.toml")
+            original = replace(
+                source.from_data(source.blank()),
+                units=Units("mil", 3),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("1.115")),)
+                ),
+            )
+            expected = replace(
+                original,
+                units=Units("mm", 3),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("0.028")),)
+                ),
+            )
+            port = FakePort(original)
+            port.reopened_board = expected
+            native = root / "input.brd"
+            native.write_bytes(b"native-input")
+            destination = root / "existing"
+            destination.mkdir()
+            (destination / "keep.txt").write_text("previous", encoding="utf-8")
+            previous_digest = content_digest(destination)
+            request = ExtractRequest(native, destination, replace=True, unit="mm")
+            context = Context(EMPTY_RESOLVER, workspace, project)
+            real_replace = os.replace
+
+            def replace_and_retarget(source_path, destination_path):
+                result = real_replace(source_path, destination_path)
+                if Path(destination_path) == destination and Path(source_path).name == "candidate":
+                    if alias.is_junction():
+                        alias.rmdir()
+                    else:
+                        alias.unlink()
+                    link_directory(target_b)
+                return result
+
+            with (
+                patch("plaineda.native.allegro.board.port.connect", return_value=port),
+                patch("plaineda.core.transactions.os.replace", side_effect=replace_and_retarget),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                board_application.extract(request, context)
+
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertEqual(
+                caught.exception.diagnostic.location,
+                str((alias / "preferences.toml").absolute()),
+            )
+            self.assertEqual(content_digest(destination), previous_digest)
+            self.assertEqual((destination / "keep.txt").read_text(encoding="utf-8"), "previous")
+            reports = tuple(
+                (workspace.root / workspace.paths.state / "extraction-reports").glob("*.toml")
+            )
+            operation = next(
+                load_document(path)
+                for path in reports
+                if load_document(path).get("schema") == "plaineda/board-extraction-report/1"
+            )
+            self.assertFalse(operation.require("canonical_source_published"))
+
+    def test_explicit_grid_ignores_project_edits_and_missing_project_accuracy_uses_native(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            project_path = root / "explicit-project.toml"
+            project_path.write_text(
+                'schema = "plaineda/project/1"\nname = "Explicit"\naccuracy = 3\n',
+                encoding="utf-8",
+            )
+            original = replace(
+                source.from_data(source.blank()),
+                units=Units("mil", 3),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("1.115")),)
+                ),
+            )
+            expected_mm4 = replace(
+                original,
+                units=Units("mm", 4),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("0.0283")),)
+                ),
+            )
+            native = root / "explicit.brd"
+            native.write_bytes(b"native-input")
+            destination = root / "explicit-output"
+            port = FakePort(original)
+            port.reopened_board = expected_mm4
+            port.mutate = lambda: project_path.write_text(
+                'schema = "plaineda/project/1"\nname = "Edited"\naccuracy = 4\n',
+                encoding="utf-8",
+            )
+            request = ExtractRequest(native, destination, unit="mm", accuracy=4)
+            context = Context(EMPTY_RESOLVER, workspace, load_project(project_path))
+            with patch("plaineda.native.allegro.board.port.connect", return_value=port):
+                board_application.extract(request, context)
+            explicit = source.load(destination / "board.toml").value
+            self.assertEqual(explicit.units, Units("mm", 4))
+
+            no_project_port = FakePort(original)
+            no_project_port.reopened_board = replace(
+                original,
+                units=Units("mm", 3),
+                technology=m.BoardTechnology(
+                    layers=(m.Layer("TOP", width=Decimal("0.028")),)
+                ),
+            )
+            no_project = engine.extract(
+                native,
+                root / "no-project-output",
+                root / "no-project-state",
+                no_project_port,
+                unit="mm",
+            )
+            retained = source.load(no_project).value
+            self.assertEqual(retained.units, Units("mm", 3))
 
     def test_unknown_attachment_refuses_extraction_without_replacing_source(self):
         with temporary_directory() as root:

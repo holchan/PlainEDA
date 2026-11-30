@@ -612,6 +612,71 @@ class ProjectCrossDomainValidationTests(unittest.TestCase):
                 application.validate_project(project_path, application.Context(Resolver(())))
             self.assertEqual(caught.exception.diagnostic.code, "PROJECT_FOOTPRINT_MISMATCH")
 
+    def test_multi_unit_component_collects_nonblank_footprint_selections(self):
+        from plaineda.core.document import Table
+
+        original = _matched_schematic(footprint="")
+        base_symbol = original.symbols[0]
+        symbol = replace(
+            base_symbol,
+            units=(Unit("A", base_symbol.units[0].views), Unit("B", base_symbol.units[0].views)),
+            mappings=(
+                PhysicalMapping("A", ((0, "1"), (1, "2")), designator="A"),
+                PhysicalMapping("B", ((0, "1"), (1, "2")), designator="B"),
+            ),
+        )
+
+        def schematic(order: tuple[str, str], selections: dict[str, str]) -> Schematic:
+            instances = tuple(
+                Instance(
+                    "R1",
+                    "resistor",
+                    unit,
+                    Point(D(0), D(0)),
+                    device=unit,
+                    properties=(
+                        Table((("footprint", selections[unit]),))
+                        if selections.get(unit)
+                        else Table()
+                    ),
+                )
+                for unit in order
+            )
+            return replace(
+                original,
+                pages=(replace(original.pages[0], instances=instances),),
+                symbols=(symbol,),
+            )
+
+        for order in (("A", "B"), ("B", "A")):
+            for selected in ("A", "B"):
+                with self.subTest(order=order, selected=selected), temporary_directory() as root:
+                    project_path = self._write_project(
+                        root,
+                        schematic(order, {selected: "R0402"}),
+                        routed_component_board(root / "board_fixture"),
+                    )
+                    result = application.validate_project(
+                        project_path, application.Context(Resolver(()))
+                    )
+                    self.assertTrue(result.require("valid"))
+
+        for selections, expected in (
+            ({}, "PROJECT_FOOTPRINT_REQUIRED"),
+            ({"A": "R0402", "B": "R0603"}, "PROJECT_FOOTPRINT_MISMATCH"),
+        ):
+            with self.subTest(selections=selections), temporary_directory() as root:
+                project_path = self._write_project(
+                    root,
+                    schematic(("A", "B"), selections),
+                    routed_component_board(root / "board_fixture"),
+                )
+                with self.assertRaises(PlainEDAError) as caught:
+                    application.validate_project(
+                        project_path, application.Context(Resolver(()))
+                    )
+                self.assertEqual(caught.exception.diagnostic.code, expected)
+
     def test_project_inventory_uses_bus_member_occurrence_number_overrides(self):
         from plaineda.schematic.model import OccurrenceOverride, TerminalOccurrenceOverride
 

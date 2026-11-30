@@ -7,7 +7,7 @@ A native number, drawing name, ordinal or presentation value is a separate fact;
 No lookup uses a hidden historical identity to repair a stale reference.
 
 This audit classifies the current public source models and their identity-bearing relationships.
-The implementation inventory records outstanding migrations separately from this classification.
+The operation support catalog records execution scope and limitations separately from this classification.
 Generic composition selectors are never sufficient evidence that an additional ID is necessary.
 
 == Categories and evidence
@@ -232,7 +232,7 @@ Library `artifacts[].id` is an explicit logical name (`domain:path`); it is inde
 Provider qualification selects an index and must survive alias rename. Library membership does not establish ownership of the target.
 Composition source expected IDs and selected paths are textual references; a generic string replacement is not a safe refactor route.
 
-The following candidates from the implementation inventory are not additional authored identities:
+The following implementation values are not additional authored identities:
 
 * Footprint `Sources.id/name`, package `Section.name/path`, `Asset.id/path`, and `artwork_context.Context.name` are resolved projections/helpers. Asset.id repeats the STEP resource key; it does not introduce another source field.
 * Footprint Pin/Via/Text.position are coordinates, not indices. Their source x/y fields are geometry.

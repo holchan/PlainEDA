@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from plaineda.application import Context, registry
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, freeze, table
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.transactions import content_digest
@@ -124,6 +125,30 @@ class AuthoringComparisonTests(unittest.TestCase):
                 self.assertEqual({i.path: i.digest for i in loaded.snapshot.inputs}, hashes)
                 self.assertEqual({p: content_digest(p) for p in hashes}, hashes)
             return left, right, changes
+
+    def test_inferred_membership_is_distinct_and_includes_future_pages(self):
+        before = {
+            "schema": "plaineda/schematic/1",
+            "id": "s",
+            "name": "S",
+            "pages": [{"schema": "plaineda/schematic-page/1", "id": "p", "name": "P"}],
+        }
+        after = copy.deepcopy(before)
+        after["scenes"] = [{"name": "main", "pages": ["p"]}]
+        changes = self.compare(before, after)[2]
+        self.assertTrue(any(change.path.startswith("scenes") for change in changes))
+        second = {"schema": "plaineda/schematic-page/1", "id": "q", "name": "Q"}
+        before["pages"].append(second)
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "schematic.toml"
+            source.write_text(dumps(table(freeze(before))), encoding="utf-8")
+            self.assertEqual(load(source).value.memberships[0].pages, ("p", "q"))
+        after["pages"].append(second)
+        with self.assertRaises(PlainEDAError) as caught:
+            self.compare(after, after)
+        self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+        after["scenes"][0]["pages"].append("q")
+        self.assertEqual(self.compare(after, after)[2], ())
 
     def test_keyed_override_permutations_preserve_raw_order_and_digests(self):
         for split in (False, True):

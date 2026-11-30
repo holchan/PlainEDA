@@ -1,4 +1,4 @@
-"""Shared immutable CSet source semantics and profile-driven validation."""
+"""Shared immutable CSet source semantics and portable rule validation."""
 
 from __future__ import annotations
 
@@ -6,12 +6,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
+from functools import lru_cache
+from pathlib import Path
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import (
     Scalar,
     Table,
     freeze,
+    load,
     sequence,
     table,
     text,
@@ -59,21 +62,6 @@ class ConstraintRuleSpec:
     evidence: str
     eligible_layers: str = "none"
     choices: tuple[str, ...] = ()
-    native_name: str = ""
-    native_family: str = ""
-    query_api: str = ""
-    setter_api: str = ""
-    api_layer: str = ""
-    verified_contexts: tuple[str, ...] = ()
-    unverified_contexts: tuple[str, ...] = ()
-    nullability: str = "uncharacterized"
-    special_values: tuple[str, ...] = ()
-    special_values_status: str = "uncharacterized"
-    side_effects_status: str = "uncharacterized"
-    profile_default: str = ""
-    empty_list_strategy: str = ""
-    member_list_api: str = ""
-    member_delete_api: str = ""
 
     @property
     def owner(self) -> ConstraintOwner:
@@ -95,67 +83,11 @@ class RuleCatalog:
         keys = tuple((rule.family, rule.name) for rule in self.rules)
         if len(keys) != len(set(keys)):
             raise PlainEDAError("INVALID_CONSTRAINT_PROFILE", "Constraint rule keys are repeated.")
-        has_native_metadata = any(
-            any(
-                (
-                    rule.native_name,
-                    rule.native_family,
-                    rule.query_api,
-                    rule.setter_api,
-                    rule.api_layer,
-                    rule.verified_contexts,
-                    rule.unverified_contexts,
-                    rule.profile_default,
-                )
-            )
-            for rule in self.rules
-        )
         for rule in self.rules:
             if not rule.family or not rule.name or not rule.unit or not rule.evidence:
                 raise PlainEDAError(
                     "INVALID_CONSTRAINT_PROFILE",
                     "Rule family, name, unit and evidence are required.",
-                )
-            if has_native_metadata and (
-                not rule.native_name
-                or not rule.native_family
-                or not (
-                    rule.query_api.startswith("axlCNSGet")
-                    and rule.setter_api.startswith("axlCNSSet")
-                    or rule.family == "electrical"
-                    and rule.native_family == "Electrical"
-                    and rule.query_api == "axlCNSEcsetValueGet"
-                    and rule.setter_api == "axlCNSEcsetValueSet"
-                    and rule.scope is RuleScope.GLOBAL_CSET
-                    and rule.api_layer == "cset"
-                )
-                or not rule.api_layer
-                or not rule.verified_contexts
-                or set(rule.verified_contexts) & set(rule.unverified_contexts)
-                or not rule.profile_default
-            ):
-                raise PlainEDAError(
-                    "INVALID_CONSTRAINT_PROFILE",
-                    "Each rule needs a native name/family, query/set route, API layer, "
-                    "default reference, and disjoint verification contexts.",
-                )
-            if rule.nullability not in {"nullable", "non_nullable", "uncharacterized"}:
-                raise PlainEDAError(
-                    "INVALID_CONSTRAINT_PROFILE", "Unknown constraint nullability status."
-                )
-            if rule.special_values_status not in {"characterized", "uncharacterized"}:
-                raise PlainEDAError("INVALID_CONSTRAINT_PROFILE", "Unknown special-value status.")
-            if rule.side_effects_status not in {"characterized", "uncharacterized"}:
-                raise PlainEDAError("INVALID_CONSTRAINT_PROFILE", "Unknown side-effect status.")
-            if rule.empty_list_strategy not in {"", "delete_members_then_verify"}:
-                raise PlainEDAError("INVALID_CONSTRAINT_PROFILE", "Unknown empty-list strategy.")
-            if rule.empty_list_strategy and (
-                not rule.member_list_api.startswith("axlCnsGet")
-                or not rule.member_delete_api.startswith("axlCnsDelete")
-            ):
-                raise PlainEDAError(
-                    "INVALID_CONSTRAINT_PROFILE",
-                    "An empty-list strategy needs its characterized list and delete APIs.",
                 )
             if rule.eligible_layers not in {"none", "conductor"}:
                 raise PlainEDAError("INVALID_CONSTRAINT_PROFILE", "Unknown rule layer eligibility.")
@@ -295,20 +227,9 @@ class NormalizedCSet:
 
 
 def catalog_from_data(document: Table) -> RuleCatalog:
-    if document.get("schema") not in {
-        "plaineda/constraint-rule-catalog/1",
-        "plaineda/allegro-constraint-defaults/1",
-    }:
+    if document.get("schema") != "plaineda/constraint-rule-catalog/1":
         raise PlainEDAError("PROFILE_UNAVAILABLE", "Unknown constraint rule catalog schema.")
     rules: list[ConstraintRuleSpec] = []
-
-    def optional_text(row: Table, key: str) -> str:
-        value = row.get(key)
-        return "" if value is None else text(value)
-
-    def optional_sequence(row: Table, key: str) -> tuple[str, ...]:
-        value = row.get(key)
-        return () if value is None else tuple(text(item) for item in sequence(value))
 
     for index, raw in enumerate(sequence(document.require("rules"))):
         row = table(raw)
@@ -329,21 +250,6 @@ def catalog_from_data(document: Table) -> RuleCatalog:
                 text(row.require("evidence")),
                 text(row.get("eligible_layers", "none")),
                 tuple(text(item) for item in sequence(row.get("choices", ()))),
-                optional_text(row, "native_name"),
-                optional_text(row, "native_family"),
-                optional_text(row, "query_api"),
-                optional_text(row, "setter_api"),
-                optional_text(row, "api_layer"),
-                optional_sequence(row, "verified_contexts"),
-                optional_sequence(row, "unverified_contexts"),
-                optional_text(row, "nullability") or "uncharacterized",
-                optional_sequence(row, "special_values"),
-                optional_text(row, "special_values_status") or "uncharacterized",
-                optional_text(row, "side_effects_status") or "uncharacterized",
-                optional_text(row, "profile_default"),
-                optional_text(row, "empty_list_strategy"),
-                optional_text(row, "member_list_api"),
-                optional_text(row, "member_delete_api"),
             )
         )
     return RuleCatalog(text(document.require("profile")), tuple(rules))
@@ -729,3 +635,9 @@ def _validate_value(
             )
         return
     raise PlainEDAError("INVALID_CONSTRAINT_PROFILE", "Rule value type is unclassified.", location)
+
+
+@lru_cache(maxsize=1)
+def cset_catalog() -> RuleCatalog:
+    """Load portable source rules independently of any native adapter."""
+    return catalog_from_data(load(Path(__file__).with_name("cset-rules.toml")))

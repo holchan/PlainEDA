@@ -7,35 +7,12 @@ from decimal import Decimal
 from fractions import Fraction
 
 from plaineda.board import model as m
-from plaineda.core.constraints import RuleCatalog, RuleScope
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Geometry, Line, Path, Point
-from plaineda.footprint.constraints import (
-    CONSTRAINTS_SCHEMA,
-    Constraints,
-    cset_catalog,
-)
 
 _UNVERIFIED_PHYSICAL_ZERO_RULES = frozenset(
     {"width_max", "dp_neck_gap", "dp_primary_gap", "necklength_max"}
 )
-_NATIVE_CONTEXT = "board_brd_25.1_s010"
-
-
-def _require_board_cset_rule(
-    catalog: RuleCatalog, family: str, rule_name: str, location: str
-) -> None:
-    """Require owner-specific native evidence before emitting a Board CSet rule."""
-    spec = catalog.find(family, rule_name)
-    if _NATIVE_CONTEXT not in spec.verified_contexts:
-        raise PlainEDAError(
-            "BOARD_CSET_RULE_UNVERIFIED",
-            f"Constraint rule {rule_name!r} has no verified Board route for the current "
-            "native profile.",
-            location,
-            "Keep the source unchanged; this rule remains gated until its Board owner is "
-            "characterized.",
-        )
 
 
 def topology(board: m.Board) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -80,77 +57,6 @@ def validate_zero_special_values(board: m.Board) -> None:
                         "The source remains valid and unchanged; omitting the value preserves "
                         "Board defaults or inheritance and is not an equivalent conversion.",
                     )
-
-
-def cset_state(board: m.Board, *, allow_physical_via_lists: bool = False) -> Constraints:
-    unsupported = tuple(
-        item.family
-        for item in board.constraints.csets
-        if item.family not in {"physical", "spacing", "same_net", "electrical"}
-    )
-    if unsupported:
-        raise PlainEDAError(
-            "BOARD_CSET_FAMILY_UNSUPPORTED",
-            "This Board CSet family has no native transport.",
-            unsupported[0],
-        )
-    validate_zero_special_values(board)
-    catalog = cset_catalog()
-    for index, cset in enumerate(board.constraints.csets):
-        authored_groups = [("rules", cset.rules)]
-        authored_groups.extend(
-            (f"layers[{group_index}]", group.rules) for group_index, group in enumerate(cset.layers)
-        )
-        for group_name, rules in authored_groups:
-            for rule in rules:
-                if allow_physical_via_lists and cset.family == "physical" and rule.name == "vias":
-                    if isinstance(rule.value, tuple) and any(":" in name for name in rule.value):
-                        raise PlainEDAError(
-                            "BOARD_CSET_VIA_NAME_UNREPRESENTABLE",
-                            "A Via List name cannot contain the native ':' separator.",
-                            f"constraints.csets[{index}].{group_name}.{rule.name}",
-                        )
-                    continue
-                if cset.family == "electrical":
-                    continue
-                _require_board_cset_rule(
-                    catalog,
-                    cset.family,
-                    rule.name,
-                    f"constraints.csets[{index}].{group_name}.{rule.name}",
-                )
-        if cset.family == "electrical":
-            if cset.layers:
-                raise PlainEDAError(
-                    "BOARD_ELECTRICAL_CSET_LAYERS_UNSUPPORTED",
-                    "Electrical CSet layer scopes are not characterized.",
-                    f"constraints.csets[{index}].layers",
-                )
-            if not cset.locked:
-                raise PlainEDAError(
-                    "BOARD_CSET_FAMILY_UNSUPPORTED",
-                    "Electrical CSet definitions in this Board profile must be locked.",
-                    f"constraints.csets[{index}].locked",
-                )
-            for rule in cset.rules:
-                try:
-                    spec = catalog.find("electrical", rule.name)
-                except PlainEDAError as exc:
-                    raise PlainEDAError(
-                        "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
-                        f"Electrical CSet rule {rule.name!r} is not in the RuleCatalog.",
-                        f"constraints.csets[{index}].rules.{rule.name}",
-                    ) from exc
-                if (
-                    spec.scope is not RuleScope.GLOBAL_CSET
-                    or _NATIVE_CONTEXT not in spec.verified_contexts
-                ):
-                    raise PlainEDAError(
-                        "BOARD_ELECTRICAL_CSET_VALUES_UNSUPPORTED",
-                        f"Electrical CSet rule {rule.name!r} is not verified for Board.",
-                        f"constraints.csets[{index}].rules.{rule.name}",
-                    )
-    return Constraints(csets=board.constraints.csets, source_schema=CONSTRAINTS_SCHEMA)
 
 
 def require_supported_relations(board: m.Board) -> None:
@@ -506,9 +412,9 @@ def _polygon_area_twice(points: tuple[Point, ...]) -> Fraction:
 
 
 def _orientation(first: Point, second: Point, third: Point) -> int:
-    cross = (Fraction(second.x) - Fraction(first.x)) * (
-        Fraction(third.y) - Fraction(first.y)
-    ) - (Fraction(second.y) - Fraction(first.y)) * (Fraction(third.x) - Fraction(first.x))
+    cross = (Fraction(second.x) - Fraction(first.x)) * (Fraction(third.y) - Fraction(first.y)) - (
+        Fraction(second.y) - Fraction(first.y)
+    ) * (Fraction(third.x) - Fraction(first.x))
     return (cross > 0) - (cross < 0)
 
 

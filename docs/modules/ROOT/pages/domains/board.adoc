@@ -391,6 +391,7 @@ Build resolves the complete source closure, checks required native capabilities 
 It closes and independently reopens that candidate, compares the requested authored semantics and publishes only a verified result.
 A failed operation preserves the previous destination.
 When Board extraction requests a unit conversion, its conversion report keeps measured field changes separate from the canonical source.
+A selected Project supplies only omitted grid dimensions. If either dimension is omitted, extraction fingerprints the selected Project inputs and checks their path bindings through publication; a changed Project refuses with `INPUT_CHANGED`, preserving the previous package. The operation report records the computed grid separately from whether canonical source was published. Supplying both dimensions explicitly leaves Project edits outside that extraction's inputs, while omitted dimensions without a Project retain the independently observed native values.
 The source-only connectivity guard accepts literal SQUARE regular lands as exact square contacts: one undrilled SMD regular square pad on TOP or BOTTOM, including exact local and component quarter-turn poses, and regular via lands on layers the via spans.
 SMD offsets rotate with exact local quarter turns; via conversion retains the declared recipe usage, drill and layer span.
 Plain round-stroke Arc/Line contacts also have an exact proof when a finite rational rotation maps the line to an axis.
@@ -425,7 +426,13 @@ Checked source packages under `docs/examples/board/` include `blank`, `two-compo
 `native-through-vias` and `native-static-copper` demonstrate the bounded through-via and explicit-void native routes.
 `native-local-component` and `native-repeated-component` demonstrate one embedded definition with one or two occurrences. `native-component-nets` and `native-component-routing` add explicit terminal membership and the connected pin/route/via/copper route. `native-transformed-component` places an asymmetric two-pin Footprint on BOTTOM at 270 degrees and routes from its transformed first pin. `native-multiple-definitions` combines two definitions and four placed components.
 `native-rigid-flex` uses the bounded named-stackup/zone profile with explicitly authored routed copper.
-`inspect` reports required capability families and an exact-state native preflight before build.
+`inspect` reports required capability families and requests an offline exact-state native preflight.
+Reading `native_capabilities` through `why` requests the same projection.
+Validation, graph, refs, semantic diff and authored-field queries do not load the native adapter.
+When the adapter is absent, inspection retains the authored Board and required feature IDs;
+`native_capabilities.preflight.status` is `unavailable` with code `BOARD_NATIVE_PROFILE_UNAVAILABLE`
+and a reason naming the missing module. The unknown profile name and feature verdicts are omitted.
+Native build checks the selected port's own preflight before materialization.
 The preflight can refuse fields inside a supported family; its JSON includes the diagnostic and affected location.
 
 Native examples demonstrate source contracts; they do not certify a build route. For the current Allegro profile, fixture coverage, and explicit gates, see xref:developer/board-native-evidence.adoc[Board native evidence].

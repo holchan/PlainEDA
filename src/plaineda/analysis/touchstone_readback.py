@@ -7,8 +7,11 @@ import re
 from bisect import bisect_left
 from dataclasses import dataclass
 from decimal import Decimal
+from fractions import Fraction
 
+from plaineda.analysis.quantities import decimal_from_rational
 from plaineda.analysis.readback import CoordinateSeries, ReportError, scaled, stored_coordinate
+from plaineda.core.diagnostics import PlainEDAError
 
 ORDER = ("S11", "S21", "S12", "S22")
 UNITS = {"HZ": 0, "KHZ": 3, "MHZ": 6, "GHZ": 9}
@@ -100,10 +103,75 @@ class Sample:
 
 
 @dataclass(frozen=True)
+class InputImpedance:
+    operand: Sample
+    port: int
+    value: tuple[str, str]
+    rounded: tuple[bool, bool]
+
+    def document(self) -> dict[str, object]:
+        """Retain the diagonal evidence and explicit matched termination assumption."""
+        return {
+            **self.operand.network.inventory(),
+            "quantity": "input_impedance",
+            "sampling": "derived",
+            "unit": "ohm",
+            "encoding": "real-imaginary",
+            "value": self.value,
+            "rounded": self.rounded,
+            "selected_port": self.port,
+            "terminated_port": 3 - self.port,
+            "at_hz": self.operand.at_hz,
+            "frequency_token": self.operand.row.tokens[0],
+            "operand": self.operand.document(),
+        }
+
+
+@dataclass(frozen=True)
 class Network:
     raw: bytes
     basis: Basis
     rows: tuple[Row, ...]
+
+    def input_impedance(self, port: int, hz: Decimal) -> InputImpedance:
+        """Derive impedance with the other port terminated in the common reference."""
+        if type(port) is not int or port not in (1, 2):
+            raise PlainEDAError(
+                "RESULT_QUERY_INVALID",
+                "expected port ordinal 1 or 2",
+                f"line {self.basis.line}",
+                "Select input port 1 or 2.",
+            )
+        operand = self.query(f"S{port}{port}", hz)
+        real, imaginary = (Fraction(Decimal(token)) for token in operand.value)
+        denominator = (1 - real) ** 2 + imaginary**2
+        if not denominator:
+            raise ReportError(
+                operand.row.line,
+                "input impedance is singular for reflection 1 + 0j",
+                "RESULT_QUANTITY_UNAVAILABLE",
+                "Query the stored reflection coefficient instead.",
+            )
+        reference = Fraction(Decimal(self.basis.reference))
+        components = (
+            reference * (1 - real**2 - imaginary**2) / denominator,
+            reference * 2 * imaginary / denominator,
+        )
+        values: list[str] = []
+        flags: list[bool] = []
+        for name, component in zip(("real", "imaginary"), components, strict=True):
+            try:
+                value, rounded = decimal_from_rational(component, round_terminating_over_limit=True)
+            except PlainEDAError as error:
+                raise ReportError(
+                    operand.row.line,
+                    f"input impedance {name} component is outside reportable numerical range",
+                    "RESULT_QUANTITY_UNAVAILABLE",
+                    "Query the stored reflection coefficient instead.",
+                ) from error
+            values.append(str(value))
+            flags.append(rounded)
+        return InputImpedance(operand, port, (values[0], values[1]), (flags[0], flags[1]))
 
     def coordinates(self) -> tuple[CoordinateSeries, ...]:
         """List the exact Hz coordinates shared by the matrix coefficients."""

@@ -64,6 +64,92 @@ def swap_instance_numbers(root, source):
 
 
 class OccurrenceContactTests(unittest.TestCase):
+    def test_project_requires_effective_footprint_for_project_and_analysis(self):
+        with temporary_directory() as root:
+            shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
+            assembly = root / "assembly"
+            schematic = assembly / "schematic.toml"
+            edit(assembly / "resistor.toml", 'footprint = "r0402"\n', "")
+
+            # Standalone Schematic validation remains independent of Project agreement.
+            application.registry().load(
+                schematic, application.Context(Resolver(())), portable=True
+            )
+
+            project = assembly / "project.toml"
+            study = root / "study.toml"
+            for selected in (project, study):
+                with self.subTest(selected=selected), self.assertRaises(PlainEDAError) as caught:
+                    if selected == project:
+                        application.validate_project(
+                            project, application.Context(Resolver(())), portable=True
+                        )
+                    else:
+                        load(study)
+                self.assertEqual(
+                    caught.exception.diagnostic.code, "PROJECT_FOOTPRINT_REQUIRED"
+                )
+                self.assertIn("Board placement uses 'r0402'", caught.exception.diagnostic.message)
+
+            edit(
+                assembly / "resistor.toml",
+                'schema = "plaineda/symbol/1"\n',
+                'schema = "plaineda/symbol/1"\nfootprint = ""\n',
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                application.validate_project(
+                    project, application.Context(Resolver(())), portable=True
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "PROJECT_FOOTPRINT_REQUIRED")
+            edit(assembly / "resistor.toml", 'footprint = ""\n', "")
+
+            edit(
+                schematic,
+                '{ path = ["top", "X1", "channel", "R1"], reference = "R101" }',
+                '{ path = ["top", "X1", "channel", "R1"], reference = "R101", '
+                'properties = { "PCB Footprint" = "r0402" } }',
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                application.validate_project(
+                    project, application.Context(Resolver(())), portable=True
+                )
+            diagnostic = caught.exception.diagnostic
+            self.assertEqual(diagnostic.code, "PROJECT_FOOTPRINT_REQUIRED")
+            self.assertTrue(diagnostic.location.endswith("channel.toml:instances[index=0]"))
+            self.assertIn("Component R201", diagnostic.message)
+            self.assertIn('["top","X2","channel","R1"]', diagnostic.message)
+            self.assertIn("'r0402'", diagnostic.message)
+            with self.assertRaises(PlainEDAError) as caught:
+                load(study)
+            self.assertEqual(caught.exception.diagnostic.code, "PROJECT_FOOTPRINT_REQUIRED")
+            self.assertEqual(caught.exception.diagnostic.location, diagnostic.location)
+
+            edit(
+                assembly / "channel.toml",
+                'instances = [{ reference = "R1", definition = "load", '
+                'unit = "main", at = [0, 0] }]',
+                'instances = [{ reference = "R1", definition = "load", unit = "main", '
+                'at = [0, 0], properties = { "PCB Footprint" = "r0402" } }]',
+            )
+            report = application.validate_project(
+                project, application.Context(Resolver(())), portable=True
+            )
+            self.assertEqual(report.require("components"), 3)
+            self.assertEqual(report.require("nets"), 2)
+            load(study)
+
+            edit(
+                schematic,
+                '{ path = ["top", "X2", "channel", "R1"], reference = "R201" }',
+                '{ path = ["top", "X2", "channel", "R1"], reference = "R201", '
+                'properties = { footprint = "r0603" } }',
+            )
+            with self.assertRaises(PlainEDAError) as caught:
+                application.validate_project(
+                    project, application.Context(Resolver(())), portable=True
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "PROJECT_FOOTPRINT_MISMATCH")
+
     def test_control_characters_are_invalid_occurrence_elements(self):
         for element in ("R1\n", "R1\t", "R1\x00", "R1\x7f"):
             with self.subTest(element=element), temporary_directory() as root:

@@ -19,7 +19,17 @@ from plaineda.board._codec import decode, encode, physical_route, sort_rows
 from plaineda.board.capabilities import Feature
 from plaineda.core.constraints import cset_from_document, csets_document
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, digest, dumps, freeze, sequence, table, text
+from plaineda.core.document import (
+    Table,
+    Value,
+    canonical_json,
+    digest,
+    dumps,
+    freeze,
+    sequence,
+    table,
+    text,
+)
 from plaineda.core.geometry import Circle, Geometry, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.package_layout import PackageLayout
@@ -54,6 +64,23 @@ def section_data(name: str, value: object) -> Table:
     return _section_encoded(value).with_field("schema", section_schema(name))
 
 
+def inspected_routing(value: m.BoardRouting) -> m.BoardRouting:
+    """Physical routing in canonical inspection order, retaining conductor multiplicity."""
+    from plaineda.board.routing import normalize
+
+    routes = normalize(
+        tuple(physical_route(route) for route in value.routes),
+        barriers=frozenset(via.at for via in value.vias),
+    )
+    return replace(
+        value,
+        routes=tuple(sorted(routes, key=lambda row: canonical_json(canonical_value(encode(row))))),
+        vias=tuple(
+            sorted(value.vias, key=lambda row: canonical_json(canonical_value(encode(row))))
+        ),
+    )
+
+
 def _section_encoded(
     value: object, *, authored_routing: bool = False, semantic_routing: bool = False
 ) -> Table:
@@ -72,12 +99,7 @@ def _section_encoded(
             ),
         )
     if isinstance(value, m.BoardRouting) and not authored_routing:
-        from plaineda.board.routing import normalize
-
-        routes = tuple(physical_route(route) for route in value.routes)
-        value = replace(
-            value, routes=normalize(routes, barriers=frozenset(via.at for via in value.vias))
-        )
+        value = inspected_routing(value)
     document = table(encode(value))
     if (
         isinstance(value, m.BoardRouting)
@@ -613,9 +635,7 @@ def data(board: m.Board, *, semantic_routing: bool = True) -> Table:
         ("accuracy", board.units.accuracy),
     ]
     for name in m.SECTIONS:
-        encoded = _section_encoded(
-            getattr(board, name), semantic_routing=semantic_routing
-        )
+        encoded = _section_encoded(getattr(board, name), semantic_routing=semantic_routing)
         if encoded.entries:
             fields_.append((name, encoded.with_field("schema", section_schema(name))))
     if board.footprints:

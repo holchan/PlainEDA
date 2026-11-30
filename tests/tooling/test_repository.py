@@ -4,6 +4,7 @@ import contextlib
 import io
 import shlex
 import sys
+import tomllib
 import unittest
 from copy import deepcopy
 from decimal import Decimal
@@ -13,11 +14,12 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
+import generate_reference
 import repo
 from check_site import Page
 from generate_reference import generate, rendered_outputs
 from jsonschema import Draft202012Validator
-from repo import safe_path, source_files
+from repo import source_files
 from validate_examples import load, schemas, semantic_errors, validate
 
 from plaineda.cli import command_interface
@@ -27,23 +29,24 @@ from plaineda.symbol.engine import load_collection
 from tests.support import temporary_directory
 
 
-def catalog_document(areas: str) -> str:
+def catalog_document(support: str = "") -> str:
     return (
-        'schema = "plaineda/implementation-support/2"\n\n'
+        'schema = "plaineda/implementation-support/3"\n\n'
         "[execution.allegro]\n"
+        'implementation = "partial"\n'
         'build_artwork_kinds = []\n'
         'build_domains = []\n'
         'canonical_extraction = false\n'
-        'limitations = []\n'
+        'limitations = ["Host required"]\n'
         'max_host_verified = false\n'
         'native_regression_units = []\n'
         'profile = "test"\n\n'
-        f"{areas}"
         "[[support]]\n"
         'operation = "example"\n'
         'scope = "scope"\n'
         'profile = "profile"\n'
         'limitation = "limitation"\n'
+        f"{support}"
     )
 
 
@@ -64,95 +67,121 @@ class RepositoryTests(unittest.TestCase):
                     [f"Power map has no checked study owner: {target.relative_to(root)}"],
                 )
 
-    def test_catalog_requires_real_locations_for_available_and_partial_code(self):
+    def test_catalog_accepts_only_the_migrated_catalog_in_a_fresh_directory(self):
         with temporary_directory() as root:
             catalog = root / "tools/catalog/implementation.toml"
             catalog.parent.mkdir(parents=True)
-            catalog.write_text(
-                catalog_document(
-                    '[[areas]]\nid="available"\nstatus="available"\npath="src/missing.py"\n'
-                    '[[areas]]\nid="partial"\nstatus="partial"\npath="src/absent/"\n'
-                ),
-                encoding="utf-8",
-            )
-            self.assertEqual(len(repo.check_catalog(root)), 2)
-            (root / "src/absent").mkdir(parents=True)
-            (root / "src/missing.py").write_text("", encoding="utf-8")
-            self.assertEqual(repo.check_catalog(root), [])
-
-    def test_catalog_rejects_unknown_top_level_fields(self):
-        with temporary_directory() as root:
-            catalog = root / "tools/catalog/implementation.toml"
-            catalog.parent.mkdir(parents=True)
-            catalog.write_text(
-                'unexpected = true\n'
-                + catalog_document(
-                    '[[areas]]\nid="available"\nstatus="available"\n'
-                    'path="tools/catalog"\n'
-                ),
-                encoding="utf-8",
-            )
-            self.assertEqual(
-                repo.check_catalog(root),
-                ["Implementation catalog has unknown or missing top-level fields"],
-            )
-
-    def test_catalog_rejects_escaping_locations_and_duplicate_areas(self):
-        with temporary_directory() as root:
-            catalog = root / "tools/catalog/implementation.toml"
-            catalog.parent.mkdir(parents=True)
-            catalog.write_text(
-                catalog_document(
-                    '[[areas]]\nid="a"\nstatus="partial"\npath="../outside"\n'
-                    '[[areas]]\nid="a"\nstatus="partial"\npath="tools/catalog/implementation.toml"\n'
-                ),
-                encoding="utf-8",
-            )
-            errors = repo.check_catalog(root)
-            self.assertEqual(len(errors), 2)
-            self.assertTrue(any("Invalid implementation location" in error for error in errors))
-            self.assertTrue(any("Duplicate implementation area" in error for error in errors))
-
-    def test_catalog_support_can_reference_an_execution_limitation_profile(self):
-        with temporary_directory() as root:
-            catalog = root / "tools/catalog/implementation.toml"
-            catalog.parent.mkdir(parents=True)
-            contents = catalog_document(
-                '[[areas]]\nid="repository-tooling"\nstatus="available"\n'
-                'path="tools/catalog"\n'
-            ).replace('limitation = "limitation"', 'execution = "allegro"')
-            contents = contents.replace('limitations = []', 'limitations = ["Host required"]')
+            contents = (ROOT / "tools/catalog/implementation.toml").read_text(encoding="utf-8")
             catalog.write_text(contents, encoding="utf-8")
             self.assertEqual(repo.check_catalog(root), [])
-            catalog.write_text(
-                contents.replace('limitations = ["Host required"]', 'limitations = []'),
-                encoding="utf-8",
-            )
-            self.assertEqual(
-                repo.check_catalog(root),
-                ["Support record 'example' references no execution limitations"],
-            )
+            for replacement in ("", 'implementation = "invalid"\n'):
+                with self.subTest(replacement=replacement):
+                    catalog.write_text(
+                        contents.replace('implementation = "partial"\n', replacement),
+                        encoding="utf-8",
+                    )
+                    self.assertTrue(any(
+                        "execution.allegro.implementation" in error
+                        for error in repo.check_catalog(root)
+                    ))
 
-    def test_catalog_support_can_reference_a_feature_gate(self):
+    def test_catalog_support_rows_and_nearby_refusals(self):
+        feature = (
+            '[[support]]\noperation = "board-class-class-spacing-owner"\n'
+            'feature = "board.class-class-spacing"\n'
+        )
+        execution = (
+            '[[support]]\noperation = "footprint-dra-build"\n'
+            'scope = "Footprint"\nprofile = "Allegro"\nexecution = "allegro"\n'
+        )
+        contents = catalog_document(feature + execution)
+        cases = (
+            (contents, ()),
+            ("unexpected = true\n" + contents, ("top-level",)),
+            (contents.replace("board.class-class-spacing", "board.class-class-spacin"),
+             ("board-class-class-spacing-owner", "board.class-class-spacin")),
+            (contents.replace('execution = "allegro"', 'execution = "allegor"'),
+             ("footprint-dra-build", "allegor")),
+            (contents + feature, ("duplicate", "board-class-class-spacing-owner")),
+            (contents.replace('feature = "board.class-class-spacing"',
+                              'feature = "board.class-class-spacing"\nscope = "mixed"'),
+             ("board-class-class-spacing-owner", "must declare")),
+            (contents.replace('limitations = ["Host required"]', 'limitations = []'),
+             ("footprint-dra-build", "limitations")),
+        )
         with temporary_directory() as root:
             catalog = root / "tools/catalog/implementation.toml"
             catalog.parent.mkdir(parents=True)
-            contents = catalog_document(
-                '[[areas]]\nid="repository-tooling"\nstatus="available"\n'
-                'path="tools/catalog"\n'
-            ).replace(
-                'scope = "scope"\nprofile = "profile"\nlimitation = "limitation"',
-                'feature = "board.class-class-spacing"',
-            )
-            catalog.write_text(contents, encoding="utf-8")
-            self.assertEqual(repo.check_catalog(root), [])
-            catalog.write_text(
-                contents.replace('feature = "board.class-class-spacing"', 'feature = ""'),
-                encoding="utf-8",
-            )
+            for document, expected in cases:
+                with self.subTest(expected=expected):
+                    catalog.write_text(document, encoding="utf-8")
+                    errors = repo.check_catalog(root)
+                    if not expected:
+                        self.assertEqual(errors, [])
+                    else:
+                        self.assertTrue(errors)
+                        for fragment in expected:
+                            self.assertIn(fragment, "\n".join(errors))
+
+    def test_catalog_fixture_generation_resolves_all_three_support_rows(self):
+        from plaineda.board.capabilities import Feature
+        from plaineda.native.allegro.board.port import PROFILE
+
+        document = catalog_document(
+            '[[support]]\noperation = "footprint-dra-build"\n'
+            'scope = "Footprint scope"\nprofile = "Fixture runtime"\nexecution = "allegro"\n'
+            '[[support]]\noperation = "board-class-class-spacing-owner"\n'
+            'feature = "board.class-class-spacing"\n'
+        )
+        catalog = tomllib.loads(document)
+        read = generate_reference.read
+        with patch.object(generate_reference, "read", side_effect=lambda name: (
+            catalog if name == "tools/catalog/implementation.toml" else read(name)
+        )):
+            outputs = rendered_outputs()
+        page = outputs["../developer/implementation-status.adoc"]
+        self.assertIn("|`example`\n|scope\n|profile\n|limitation", page)
+        self.assertIn(
+            "|`footprint-dra-build`\n|Footprint scope\n|Fixture runtime\n|Host required", page
+        )
+        self.assertIn(
+            "|[[board-class-class-spacing-owner]]`board-class-class-spacing-owner`\n"
+            f"|{generate_reference.cell(PROFILE.gate(Feature.CLASS_CLASS_SPACING).reason)}\n"
+            f"|{generate_reference.cell(PROFILE.name)}\n|", page,
+        )
+        positions = [page.index(value) for value in (
+            "|`example`", "|`footprint-dra-build`", "|[[board-class-class-spacing-owner]]",
+        )]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_operation_catalog_preserves_generated_support_and_feature_anchor(self):
+        from plaineda.board.capabilities import Feature
+        from plaineda.native.allegro.board.port import PROFILE
+
+        outputs = rendered_outputs()
+        support_key = "../../../../../src/plaineda/native/allegro/support.toml"
+        page_key = "../developer/implementation-status.adoc"
+        for key in (support_key, page_key):
             self.assertEqual(
-                repo.check_catalog(root), ["Support record 'example' has no feature"]
+                outputs[key], (generate_reference.PAGES / key).read_text(encoding="utf-8")
             )
+        page = outputs[page_key]
+        self.assertIn(
+            "|[[board-class-class-spacing-owner]]`board-class-class-spacing-owner`\n"
+            f"|{generate_reference.cell(PROFILE.gate(Feature.CLASS_CLASS_SPACING).reason)}\n"
+            f"|{generate_reference.cell(PROFILE.name)}\n|", page,
+        )
+        read = generate_reference.read
+        catalog = read("tools/catalog/implementation.toml")
+        catalog["execution"]["allegro"]["implementation"] = "available"
+        with patch.object(generate_reference, "read", side_effect=lambda name: (
+            catalog if name == "tools/catalog/implementation.toml" else read(name)
+        )):
+            changed = rendered_outputs()
+        expected = tomllib.loads(outputs[support_key])
+        expected["implementation"] = "available"
+        self.assertEqual(tomllib.loads(changed[support_key]), expected)
+        self.assertEqual(changed[page_key], page)
 
     def test_result_help_is_retained_and_generated_verbatim(self):
         interface = command_interface()
@@ -236,16 +265,6 @@ class RepositoryTests(unittest.TestCase):
 
     def test_reference_generation_is_deterministic(self):
         self.assertEqual(rendered_outputs(), rendered_outputs())
-
-    def test_path_traversal_and_host_paths_are_rejected(self):
-        for value in ["../outside", "/outside", "C:/outside", "a\\b", "a/../b", "a//b", ""]:
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                safe_path(ROOT, value)
-
-    def test_valid_resource_is_root_relative(self):
-        self.assertEqual(
-            safe_path(ROOT, "docs/examples/README.adoc"), ROOT / "docs/examples/README.adoc"
-        )
 
     def test_engine_build_sources_are_not_generated_output(self):
         with temporary_directory() as root:

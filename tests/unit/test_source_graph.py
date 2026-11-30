@@ -1,13 +1,18 @@
 """Resolution must preserve declared membership, identity, and immutable input closure."""
 
+import io
+import json
+import shutil
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from plaineda.application import Context, Registry, registry
+from plaineda.cli import main
 from plaineda.core.composition import Composition, Edit, EditKind, field_path, lookup, resolve
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, dumps, freeze, load, table
+from plaineda.core.document import Table, digest, dumps, freeze, load, table
 from plaineda.core.library import Entry, Index
 from plaineda.core.resolution import Provider, Reference, Resolver
 from plaineda.core.source_documents import resolve_document
@@ -16,6 +21,246 @@ from plaineda.core.values import EntityId
 from plaineda.footprint.package import blank
 from plaineda.footprint.step import Model, Step
 from tests.support import directory_junction, temporary_directory
+
+
+@contextmanager
+def between_operands(action):
+    original = Registry._manifest
+    calls = 0
+
+    def select(self, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            action()
+        return original(self, *args, **kwargs)
+
+    with patch.object(Registry, "_manifest", select):
+        yield
+
+
+class ComparisonInputTests(unittest.TestCase):
+    def package(self, root, name="left"):
+        return Path(
+            shutil.copytree(
+                Path(__file__).resolve().parents[2] / "docs/examples/footprint/blank", root / name
+            )
+        )
+
+    def invoke(self, command, left, right, *options):
+        with redirect_stdout(io.StringIO()) as output:
+            status = main([*command, str(left), str(right), *options, "--json"])
+        return status, json.loads(output.getvalue())
+
+    def change(self, path):
+        path.write_text(path.read_text().replace("max_x = 10", "max_x = 11"), encoding="utf-8")
+
+    def test_shared_input_edit_is_refused_by_registry_and_both_commands(self):
+        for distinct in (False, True):
+            for command in (None, ["diff"], ["footprint", "compare"]):
+                with (
+                    self.subTest(distinct=distinct, command=command),
+                    temporary_directory() as root,
+                ):
+                    package = self.package(root)
+                    left = package / "footprint.toml"
+                    right = package / "other.toml" if distinct else left
+                    if distinct:
+                        shutil.copyfile(left, right)
+                    design = package / "footprint.sources/design.toml"
+                    with between_operands(lambda design=design: self.change(design)):
+                        if command is None:
+                            with self.assertRaises(PlainEDAError) as caught:
+                                registry().diff(left, right, Context(Resolver(())))
+                            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+                            self.assertEqual(caught.exception.diagnostic.location, str(design))
+                        else:
+                            status, result = self.invoke(command, left, right)
+                            self.assertEqual(status, 1)
+                            self.assertEqual(result["error"], "INPUT_CHANGED")
+                            self.assertEqual(result["location"], str(design))
+                            self.assertNotIn("changes", result)
+
+    def test_stable_independent_inputs_changes_digests_and_snapshot_isolation(self):
+        with temporary_directory() as root:
+            left, right = self.package(root), self.package(root, "right")
+            context = Context(Resolver(()))
+            for command in (["diff"], ["footprint", "compare"]):
+                status, result = self.invoke(command, left, right)
+                self.assertEqual(status, 0)
+                self.assertEqual(result["changes"], [])
+            design = right / "footprint.sources/design.toml"
+            self.change(design)
+            results = []
+            for command in (["diff"], ["footprint", "compare"]):
+                status, result = self.invoke(command, left, right)
+                self.assertEqual(status, 2)
+                results.append(result)
+            self.assertEqual(results[0]["changes"], results[1]["changes"])
+            self.assertEqual(results[0]["changes"][0]["path"], "design.extents.max_x")
+            self.assertEqual(results[0]["changes"][0]["before"], 10)
+            self.assertEqual(results[0]["changes"][0]["after"], 11)
+            self.assertEqual(
+                results[1]["left_digest"], digest(registry().load(left, context).semantic)
+            )
+            self.assertEqual(
+                results[1]["right_digest"], digest(registry().load(right, context).semantic)
+            )
+            before, after, _ = registry().diff(left, right, context)
+            self.assertTrue(all(item.path.is_relative_to(left) for item in before.snapshot.inputs))
+            self.assertTrue(all(item.path.is_relative_to(right) for item in after.snapshot.inputs))
+            self.assertEqual(before.origins, registry().load(left, context).origins)
+            self.assertEqual(after.origins, registry().load(right, context).origins)
+            design.write_text(design.read_text() + "\n# changed\n", encoding="utf-8")
+            before.snapshot.verify()
+            with self.assertRaises(PlainEDAError):
+                after.snapshot.verify()
+
+    def test_alias_retarget_to_identical_package_is_refused(self):
+        for command in (["diff"], ["footprint", "compare"]):
+            with self.subTest(command=command), temporary_directory() as root:
+                left, right = self.package(root), self.package(root, "right")
+                alias = root / "selected"
+                try:
+                    directory_junction(alias, left)
+                except OSError as exc:
+                    self.skipTest(f"Creating a directory junction is unavailable: {exc}")
+
+                def retarget(alias=alias, right=right):
+                    alias.rmdir()
+                    directory_junction(alias, right)
+
+                try:
+                    with between_operands(retarget):
+                        status, result = self.invoke(command, alias, alias)
+                    self.assertEqual(status, 1)
+                    self.assertEqual(result["error"], "INPUT_CHANGED")
+                    self.assertEqual(result["location"], str(alias))
+                    self.assertNotIn("changes", result)
+                finally:
+                    if alias.is_junction():
+                        alias.rmdir()
+
+    def test_logical_operand_keeps_index_and_domain_directory_selection(self):
+        with temporary_directory() as root:
+            package = self.package(root)
+            index = root / "plaineda-library.toml"
+            index.write_text(
+                dumps(Index((Entry("footprint:blank", "left/footprint.toml"),)).document()),
+                encoding="utf-8",
+            )
+            context = Context(Resolver((Provider("local", root),)))
+            before, after, changes = registry().diff(
+                Path("footprint@LOCAL:blank"), package / "footprint.toml", context
+            )
+            self.assertFalse(changes)
+            self.assertIn(index, {item.path for item in before.snapshot.inputs})
+            self.assertNotIn(index, {item.path for item in after.snapshot.inputs})
+            for command in (["diff"], ["footprint", "compare"]):
+                status, result = self.invoke(
+                    command,
+                    "footprint@LOCAL:blank",
+                    package / "footprint.toml",
+                    "--library",
+                    f"local={root}",
+                )
+                self.assertEqual(status, 0, result)
+            (package / "symbol.toml").write_text('schema="plaineda/symbol/1"\n', encoding="utf-8")
+            status, result = self.invoke(["diff"], package, package)
+            self.assertEqual(status, 1)
+            self.assertEqual(result["error"], "SOURCE_MANIFEST_REQUIRED")
+            status, result = self.invoke(["footprint", "compare"], package, package)
+            self.assertEqual(status, 0, result)
+            status, result = self.invoke(["footprint", "compare"], package / "symbol.toml", package)
+            self.assertEqual(status, 1)
+            self.assertEqual(result["error"], "SOURCE_DOMAIN_MISMATCH")
+
+    def test_observed_absence_and_semantically_equal_byte_edits_are_guarded(self):
+        for selection, edit in (
+            ("directory", "absence"),
+            ("manifest", "comment"),
+            ("logical", "index"),
+        ):
+            with self.subTest(edit=edit), temporary_directory() as root:
+                package = self.package(root)
+                index = root / "plaineda-library.toml"
+                index.write_text(
+                    dumps(Index((Entry("footprint:blank", "left/footprint.toml"),)).document()),
+                    encoding="utf-8",
+                )
+                selected = (
+                    package
+                    if selection == "directory"
+                    else Path("footprint@local:blank")
+                    if selection == "logical"
+                    else package / "footprint.toml"
+                )
+                changed = (
+                    package / "symbol.toml"
+                    if edit == "absence"
+                    else index
+                    if edit == "index"
+                    else package / "footprint.sources/design.toml"
+                )
+                with (
+                    between_operands(
+                        lambda changed=changed: changed.write_text(
+                            changed.read_text() + "\n# edited\n"
+                            if changed.exists()
+                            else "# discovered\n",
+                            encoding="utf-8",
+                        )
+                    ),
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    registry().diff(
+                        selected,
+                        package / "footprint.toml",
+                        Context(Resolver((Provider("local", root),))),
+                    )
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+                self.assertEqual(caught.exception.diagnostic.location, str(changed))
+
+    def test_conflicting_captured_bytes_are_refused_even_after_restoration(self):
+        from plaineda.core.comparison import compare
+
+        with temporary_directory() as root:
+            package = self.package(root)
+            design = package / "footprint.sources/design.toml"
+            original = design.read_bytes()
+
+            def restore(left, right):
+                design.write_bytes(original)
+                return compare(left, right)
+
+            with (
+                between_operands(lambda: self.change(design)),
+                patch("plaineda.application.compare", restore),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                registry().diff(package, package, Context(Resolver(())))
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertEqual(caught.exception.diagnostic.location, str(design))
+
+    def test_each_operand_is_verified_after_semantic_comparison(self):
+        from plaineda.core.comparison import compare
+
+        for side in ("left", "right"):
+            with self.subTest(side=side), temporary_directory() as root:
+                left, right = self.package(root), self.package(root, "right")
+                design = root / side / "footprint.sources/design.toml"
+
+                def edit(before, after, design=design):
+                    self.change(design)
+                    return compare(before, after)
+
+                with (
+                    patch("plaineda.application.compare", edit),
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    registry().diff(left, right, Context(Resolver(())))
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+                self.assertEqual(caught.exception.diagnostic.location, str(design))
 
 
 class SourceGraphTests(unittest.TestCase):

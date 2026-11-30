@@ -6,12 +6,12 @@ import argparse
 from pathlib import Path
 from uuid import uuid4
 
-from plaineda.application import BuildControls, BuildRequest, Context, ExtractRequest
+from plaineda.application import BuildControls, BuildRequest, Context, ExtractRequest, registry
 from plaineda.application import state_directory as state_directory
 from plaineda.commands.artifacts import validation_options
 from plaineda.commands.parsing import CommandGroup as CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, canonical_json, freeze, table
+from plaineda.core.document import Table, canonical_json, digest, freeze, table
 from plaineda.core.project import Project
 from plaineda.core.resolution import Resolver
 from plaineda.core.values import number
@@ -19,7 +19,6 @@ from plaineda.core.workspace import Workspace
 from plaineda.footprint.application import summary as summary
 from plaineda.footprint.operations import (
     apply_replacement,
-    compare,
     replace_padstack,
 )
 from plaineda.footprint.package import Footprint, read
@@ -213,7 +212,7 @@ def run(
             domain="footprint",
         )
     if action == "new":
-        from plaineda.application import CreateRequest, registry
+        from plaineda.application import CreateRequest
 
         result = registry().create(
             "footprint",
@@ -234,14 +233,15 @@ def run(
         )
         return 0
     if action == "compare":
-        left, right = artifact(args.left, resolver), artifact(args.right, resolver)
-        changes = compare(left.semantic_state, right.semantic_state)
+        left, right, changes = registry().diff(
+            Path(args.left), Path(args.right), Context(resolver, workspace), domain="footprint"
+        )
         output = table(
             freeze(
                 {
                     "equivalent": not changes,
-                    "left_digest": left.semantic_digest,
-                    "right_digest": right.semantic_digest,
+                    "left_digest": digest(left.semantic),
+                    "right_digest": digest(right.semantic),
                 }
             )
         ).with_field("changes", tuple(change.document() for change in changes))

@@ -288,7 +288,14 @@ class Footprint:
     @property
     def semantic_state(self) -> Table:
         fields: list[tuple[str, Value]] = [
-            (section.name, section.document.without("schema", "source"))
+            (
+                section.name,
+                (
+                    Library.read(section.document).document()
+                    if section.name == "materials"
+                    else section.document
+                ).without("schema", "source"),
+            )
             for section in self.sections
             if section.name not in {"artwork", "text"}
         ]

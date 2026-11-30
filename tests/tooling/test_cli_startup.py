@@ -65,6 +65,75 @@ class CliStartupTests(unittest.TestCase):
         self.assertIn("--directory", maximum.stdout)
         self.assertEqual(maximum.stderr.strip(), "__adapter_attempts__=[]")
 
+    def test_board_portable_operations_never_import_native(self) -> None:
+        path = str(ROOT / "docs/examples/board/blank/board.toml")
+        for prefix in ((), ("board",)):
+            for operation in (
+                ("validate", path, "--portable"),
+                ("graph", path),
+                ("refs", path),
+                ("diff", path, path),
+                ("why", path, "units"),
+                ("why", path, "unitz"),
+            ):
+                with self.subTest(prefix=prefix, operation=operation):
+                    arguments = ("--json", *prefix, *operation)
+                    blocked = run_cli(*arguments, block_native=True)
+                    available = run_cli(*arguments, block_native=False)
+                    self.assertEqual(blocked.returncode, available.returncode, blocked.stderr)
+                    self.assertEqual(blocked.stdout, available.stdout)
+                    self.assertEqual(blocked.stderr.strip(), "__adapter_attempts__=[]")
+                    result = json.loads(blocked.stdout)
+                    if operation[0] == "why":
+                        if operation[-1] == "units":
+                            self.assertEqual(result["value"], "mm")
+                        else:
+                            self.assertEqual(result["error"], "FIELD_NOT_FOUND")
+                    elif operation[0] == "diff":
+                        self.assertEqual(result["changes"], [])
+                    else:
+                        self.assertEqual(blocked.returncode, 0, blocked.stdout)
+
+    def test_board_inspection_with_optional_native_profile(self) -> None:
+        for example, status in (("blank", "supported"), ("rigid-flex", "unsupported")):
+            path = str(ROOT / "docs/examples/board" / example / "board.toml")
+            for prefix in ((), ("board",)):
+                with self.subTest(example=example, prefix=prefix):
+                    available = run_cli("--json", *prefix, "inspect", path, block_native=False)
+                    self.assertEqual(available.returncode, 0, available.stderr)
+                    preflight = json.loads(available.stdout)["native_capabilities"]["preflight"]
+                    self.assertEqual(preflight["status"], status)
+                    if example == "rigid-flex":
+                        self.assertEqual(preflight["code"], "BOARD_NATIVE_STACKUP_UNCLASSIFIED")
+                        self.assertEqual(preflight["location"], "technology.stackups")
+                    blocked = run_cli("--json", *prefix, "inspect", path, block_native=True)
+                    self.assertEqual(blocked.returncode, 0, blocked.stderr)
+                    capability = json.loads(blocked.stdout)["native_capabilities"]
+                    self.assertNotIn("profile", capability)
+                    self.assertTrue(all(set(row) == {"feature"} for row in capability["required"]))
+                    if example == "blank":
+                        self.assertIn({"feature": "board.blank-bootstrap"}, capability["required"])
+                    self.assertEqual(capability["preflight"]["status"], "unavailable")
+                    self.assertEqual(
+                        capability["preflight"]["code"], "BOARD_NATIVE_PROFILE_UNAVAILABLE"
+                    )
+                    self.assertIn("plaineda.native", capability["preflight"]["reason"])
+            why = run_cli(
+                "--json",
+                "board",
+                "why",
+                path,
+                "native_capabilities.preflight.status",
+                block_native=True,
+            )
+            self.assertEqual(why.returncode, 0, why.stderr)
+            reading = json.loads(why.stdout)
+            self.assertEqual(reading["value"], "unavailable")
+            self.assertEqual(reading["origins"][0]["category"], "default/derived")
+        human = run_cli("board", "inspect", path, block_native=True)
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("plaineda.native", human.stdout)
+
     def test_stored_reads_match_with_or_without_adapters(self) -> None:
         report = ROOT / "tests/fixtures/analysis/pspice-ac-print/sweep.out"
         report_arguments = ("--json", "result", str(report), "VP(OUT)", "--at", "1 kHz")

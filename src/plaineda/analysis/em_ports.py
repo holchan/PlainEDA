@@ -1,6 +1,5 @@
 """Offline rectangular lumped-port selection, signed lines and authored provenance."""
 
-import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,7 +22,7 @@ from plaineda.analysis.port_geometry import (
 )
 from plaineda.core.composition import field_part, field_path, lookup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, freeze, table
+from plaineda.core.document import Table, Value, format_key, format_string, freeze, table
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import Ref, SourceGraph
 from plaineda.core.values import decimal_from_fraction
@@ -144,7 +143,7 @@ def resolve(
             fail(
                 "PORT_SURFACE_AMBIGUOUS",
                 loc + ".surface.at",
-                *(f"{geometry_path}:sheets.{sheet}.faces[{j}]" for j, _ in hits),
+                *(f"{geometry_path}:sheets.{format_key(sheet)}.faces[{j}]" for j, _ in hits),
             )
         face_index, face = hits[0]
         if any(point[j] in (face.low[j], face.high[j]) for j in face.axes):
@@ -158,10 +157,16 @@ def resolve(
         if positive == reference:
             fail("PORT_CONDUCTORS_COINCIDENT", loc + ".reference")
         pos_axis, end = _terminal(
-            face, metals[positive], loc + ".positive", f"{geometry_path}:conductors.{positive}"
+            face,
+            metals[positive],
+            loc + ".positive",
+            f"{geometry_path}:conductors.{format_key(positive)}",
         )
         ref_axis, start = _terminal(
-            face, metals[reference], loc + ".reference", f"{geometry_path}:conductors.{reference}"
+            face,
+            metals[reference],
+            loc + ".reference",
+            f"{geometry_path}:conductors.{format_key(reference)}",
         )
         if pos_axis != ref_axis or start == end:
             fail("PORT_EDGES_NOT_OPPOSITE", loc + ".reference")
@@ -170,7 +175,7 @@ def resolve(
                 fail(
                     "PORT_FOREIGN_METAL",
                     loc + ".surface",
-                    f"{geometry_path}:conductors.{conductor}",
+                    f"{geometry_path}:conductors.{format_key(conductor)}",
                 )
         for previous in ports:
             if face.intersection(previous.face) is not None:
@@ -263,7 +268,10 @@ def provenance(
     """Trace a resolved port line to the currently selected authored face and contacts."""
     if not path:
         return explain(graph, study.document, path, study.path)
-    if len(path) < 2 or (path[1] != "line" and path[1] != "surface"):
+    if len(path) < 2:
+        return explain(graph, study.document, path, study.path)
+    field, field_selector = field_part(path[1])
+    if field not in ("line", "surface") or field_selector:
         return explain(graph, study.document, path, study.path)
     name, selector = field_part(path[0])
     if name != "ports" or not selector:
@@ -288,7 +296,7 @@ def provenance(
     geometry_fields = [
         "length_unit",
         *(
-            f"sheets.{json.dumps(port.sheet)}.faces[index={port.face_index}].{k}"
+            f"sheets.{format_string(port.sheet)}.faces[index={port.face_index}].{k}"
             for k in ("min", "max")
         ),
     ]
@@ -296,20 +304,20 @@ def provenance(
         Provenance("shared-ref", str(study.geometry.path), field_path(field))
         for field in geometry_fields
     )
-    if path[1] == "line":
-        endpoint = path[2] if len(path) > 2 else ""
+    if field == "line":
+        endpoint, endpoint_selector = field_part(path[2]) if len(path) > 2 else ("", "")
         for field, role, conductor in (
             ("from_mm", "reference", port.reference),
             ("to_mm", "positive", port.positive),
         ):
-            if endpoint and endpoint != field:
+            if endpoint_selector or (endpoint and endpoint != field):
                 continue
             result.extend(explain(graph, study.document, (prefix, role), study.path))
             result.extend(
                 Provenance(
                     "shared-ref",
                     str(study.geometry.path),
-                    field_path(f"conductors.{json.dumps(conductor)}.{k}"),
+                    field_path(f"conductors.{format_string(conductor)}.{k}"),
                 )
                 for k in ("min", "max")
             )

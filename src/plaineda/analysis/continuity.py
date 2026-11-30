@@ -17,7 +17,7 @@ from typing import cast
 from plaineda.analysis.model import BoardContact
 from plaineda.board import model as board_model
 from plaineda.board.placement import component_pin_position
-from plaineda.board.source_selectors import copper_positions
+from plaineda.board.source_selectors import copper_positions, inspected_routing
 from plaineda.core.document import Table, freeze, table
 from plaineda.core.geometry import Circle, Geometry, Line
 from plaineda.footprint.contacts import Pad, Padstack
@@ -368,6 +368,7 @@ def _contact_path_document(
             if values:
                 raise _ReturnContinuityUnavailable("unsupported-conductors", (field,))
         canonical_indexes = copper_indexes(board)
+        inspected_routes, inspected_vias = inspected_routing(board)
 
         def shape_field(index: int) -> str:
             return f"copper.shapes[index={canonical_indexes[index]}]"
@@ -384,8 +385,7 @@ def _contact_path_document(
         stackups = board.technology.effective_stackups
         if len(stackups) != 1 or board.technology.zones or set(stack_layers) != {"TOP", "BOTTOM"}:
             raise _ReturnContinuityUnavailable("unsupported-stackup", ("technology.stackups",))
-        for index, via in enumerate(board.routing.vias):
-            field = f"routing.vias[index={index}]"
+        for via, field in inspected_vias:
             if not via.from_layer or not via.to_layer:
                 raise _ReturnContinuityUnavailable("unresolved-span", (field,))
             if via.from_layer not in stack_layers or via.to_layer not in stack_layers:
@@ -396,8 +396,7 @@ def _contact_path_document(
         via_owners: set[str] = set()
         plated_vias: set[str] = set()
         via_nets: dict[str, str] = {}
-        for index, via in enumerate(board.routing.vias):
-            owner = f"routing.vias[index={index}]"
+        for via, owner in inspected_vias:
             via_nets[owner] = via.net
             recipe = next((item for item in board.padstacks if item.name == via.padstack), None)
             if not isinstance(recipe, Padstack):
@@ -463,8 +462,7 @@ def _contact_path_document(
                     )
                 holes.append(hole)
             metals.append(_ReturnMetal(field, shape.layer, shape.net, box, tuple(holes)))
-        for index, route in enumerate(board.routing.routes):
-            owner = f"routing.routes[index={index}]"
+        for route, owner in inspected_routes:
             for segment in route.segments:
                 if (
                     not isinstance(segment.geometry, Line)

@@ -74,7 +74,13 @@ Running from another directory does not change the selected sources because rela
 Cross-domain validation checks the current source-model subset:
 
 * primitive component references present in both the Schematic and Board match exactly;
-* each schematic component selects the Board component's Footprint;
+* each assembled schematic component has a nonblank Footprint selection and every selected
+  `PCB Footprint` or `footprint` agrees with the Board placement. An occurrence property takes
+  precedence over the instance property, which takes precedence over the Symbol's `footprint`
+  default. One selected unit can supply the selection for a multi-unit component; conflicting
+  unit selections fail validation. A missing selection reports the declaring Schematic instance
+  and its full occurrence path. Standalone Schematic validation still allows an unassigned
+  Footprint;
 * the Board numbered terminal inventory matches the Schematic physical terminal numbers after selected mapping, instance or occurrence number overrides and exclusions;
 * a Board numbered terminal must have its corresponding Schematic physical number;
 * explicit empty physical numbers remain unnumbered terminals and are not treated as package pin numbers;

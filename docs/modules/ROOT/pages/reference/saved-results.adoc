@@ -209,6 +209,51 @@ through 300, and normalized nonzero decimal orders within -99 through 99.
 Conversion and lookup do not depend on caller Decimal precision, rounding or traps.
 Native execution and physical or numerical solver qualification remain separate.
 
+=== Read input impedance with a matched termination
+
+Save this complete export as `network.s2p`:
+
+[source,text]
+----
+# GHz S RI R +5.0e1
+1 0 +0.5 0.25 -0.50 0 0.125 -0.5 0
+----
+
+[source,shell]
+----
+plaineda result network.s2p --input-impedance 1 --at '1 GHz'
+plaineda --json result network.s2p --input-impedance 2 --at '1 GHz'
+----
+
+Port 1 gives `30 + (40)j ohm`, assuming port 2 is terminated in the file's
+common real reference `+5.0e1` ohm. Port 2 gives approximately
+`16.666666666666666666666666666666666666666666666667 + (0)j ohm`,
+assuming that reference termination on port 1.
+The Python API is `network.input_impedance(port, hz)`, where `network` is
+returned by `plaineda.analysis.touchstone_readback.read(raw)` and `hz` is
+an exact stored frequency supplied as a `Decimal`.
+
+The reader selects S11 for port 1 or S22 for port 2 and computes
+`Zin = R0 * (1 + Gamma) / (1 - Gamma)` using exact rational RI operands.
+Each final component retains a representable exact decimal or rounds once
+to 50 significant digits, half-even. JSON reports `sampling = "derived"`,
+`unit = "ohm"`, real/imaginary decimal strings in `value`, and the corresponding
+two booleans in `rounded`. It retains `selected_port`, `terminated_port`,
+the original `reference_ohm` and `option_line`, normalized `at_hz`, byte
+`sha256`, and the complete stored diagonal sample in `operand`, including
+its name, original RI tokens, data line and columns.
+The phasor time convention remains unspecified.
+
+Exactly `Gamma = 1 + 0j` is singular and returns a data-line-located
+`RESULT_QUANTITY_UNAVAILABLE`. A finite component outside the reportable
+numerical range returns the same code with a component-specific range reason.
+The stored reflection remains queryable. Missing frequencies retain the
+stored-coordinate neighbor diagnostic; no interpolation is performed.
+Select one query operation and one frequency. Combining a stored quantity
+with `--input-impedance`, or using it on AC Print or CSDF, returns
+`RESULT_QUERY_INVALID`. Inventory and coordinate listings continue to describe
+stored samples, rather than derived impedance values.
+
 [[_stored_transient_csdf_waveform_api]]
 == Stored transient CSDF waveform API
 
