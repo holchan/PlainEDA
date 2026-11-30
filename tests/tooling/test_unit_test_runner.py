@@ -14,6 +14,7 @@ from run_unit_tests import (
     ProcessResult,
     _collections_match,
     _mode_record,
+    _partial_summary,
     run_process,
 )
 from unit_test_worker import UnitTestReportPlugin
@@ -43,9 +44,9 @@ class UnitTestRunnerTests(unittest.TestCase):
         with temporary_directory() as root:
             path = root / "report.json"
             plugin = UnitTestReportPlugin(root, partial_output=path)
-            plugin.last_started_node_id = "tests/unit/test_new.py::test_new"
+            plugin.collection_complete = True
             previous = path.read_bytes()
-            expected = plugin._partial_record()
+            expected = plugin._inventory_record()
             replacement = os.replace
             attempts = []
             if error is None:
@@ -66,10 +67,10 @@ class UnitTestRunnerTests(unittest.TestCase):
                 patch("unit_test_worker.time.sleep") as sleep,
             ):
                 if succeeds:
-                    plugin._write_partial()
+                    plugin._write_inventory()
                 else:
                     with self.assertRaises(type(error)) as caught:
-                        plugin._write_partial()
+                        plugin._write_inventory()
                     self.assertIs(caught.exception, error)
                 self.assertEqual(len(attempts), failures + int(succeeds))
                 self.assertEqual(sleep.call_count, min(failures, 4) if code in (5, 32, 33) else 0)
@@ -81,6 +82,46 @@ class UnitTestRunnerTests(unittest.TestCase):
                 self.assertEqual(json.loads(path.read_text(encoding="utf-8")), expected)
             else:
                 self.assertEqual(path.read_bytes(), previous)
+
+    def test_recovery_ignores_only_an_unfinished_append_and_reads_older_snapshots(self):
+        with temporary_directory() as root:
+            path = root / "partial.jsonl"
+            first = "tests/unit/test_example.py::test_first"
+            second = "tests/unit/test_example.py::test_second"
+            plugin = UnitTestReportPlugin(root, partial_output=path)
+            items = [
+                Mock(nodeid=node, get_closest_marker=lambda name: None) for node in (first, second)
+            ]
+            plugin.pytest_collection_finish(Mock(items=items))
+            plugin.pytest_runtest_logstart(first, None)
+            for when in ("setup", "call", "teardown"):
+                plugin.pytest_runtest_logreport(
+                    Mock(nodeid=first, when=when, outcome="passed", context=None)
+                )
+            plugin.pytest_runtest_logstart(second, None)
+            complete = path.read_bytes()
+            self.assertEqual(complete.count(b'"inventory_node_ids"'), 1)
+            path.write_bytes(complete + b'{"item":{"node_id":"torn')
+
+            def recovered():
+                return _partial_summary(path, status="ERRORED", returncode=23, error=None)
+
+            summary = recovered()
+            self.assertEqual(summary["completed_node_ids"], [first])
+            self.assertEqual(summary["interrupted_node_id"], second)
+            path.write_bytes(path.read_bytes() + b"\n")
+            self.assertIsNone(recovered())
+
+            legacy = {
+                **plugin._inventory_record(),
+                "schema": "plaineda/unit-run-partial/1",
+                "items": summary["items"],
+                "last_started_node_id": second,
+                "subtests": summary["subtests"],
+            }
+            for indent in (None, 2):
+                path.write_text(json.dumps(legacy, indent=indent), encoding="utf-8")
+                self.assertEqual(recovered(), summary)
 
     def invoke(self, root: Path, source: str, *, timeout: float = 5) -> object:
         script = root / "worker.py"
