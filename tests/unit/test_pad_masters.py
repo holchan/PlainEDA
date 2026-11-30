@@ -7,6 +7,7 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -22,13 +23,41 @@ from plaineda.footprint.contacts import NamedFigure, Padstack
 from plaineda.footprint.masters import translate
 from plaineda.footprint.package import read
 from plaineda.footprint.sources import Sources
+from plaineda.native.allegro import master_compiler
 from plaineda.native.allegro.master_compiler import plan as master_plan
+from plaineda.native.allegro.runtime import RunResult, Runtime
 from plaineda.native.allegro.source_comparator import masters
 from tests.fixtures.pad_masters import sources
 from tests.support import temporary_directory
 
 
 class PadMasterTests(unittest.TestCase):
+    def test_diagnostics_runtime_preserves_compiled_master_for_its_resource_consumer(self):
+        with temporary_directory() as root:
+            footprint = sources().write(root / "sources", root / "state")
+
+            def run_once(_native, directory, *_args, **_kwargs):
+                directory.mkdir()
+                for name in ("PDM_SHAPE.ssm", "PDM_FLASH.fsm", "result.dra"):
+                    (directory / name).write_bytes(name.encode("ascii"))
+                return RunResult(0, 0.0, (), directory)
+
+            runtime = Runtime(root / "cadence", "Allegro_Test", artifact_tier="diagnostics")
+            with (
+                patch(
+                    "plaineda.native.allegro.runtime.tempfile.gettempdir",
+                    return_value=str(root),
+                ),
+                patch.object(Runtime, "_run", autospec=True, side_effect=run_once),
+            ):
+                resources = master_compiler.materialize(
+                    footprint, root / "master-staging", runtime
+                )
+
+            self.assertEqual(
+                [item.name.value for item in resources], ["PDM_SHAPE.ssm", "PDM_FLASH.fsm"]
+            )
+
     def test_same_basename_master_roles_and_legacy_layers_survive_relocation(self):
         authored = sources()
         basename = "PDM_COMMON"

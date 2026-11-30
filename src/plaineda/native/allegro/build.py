@@ -1010,7 +1010,18 @@ def build(
                 '(error "SYMBOL_COMPILE_FAILED"))\n'
             )
             required += ("axlPadstackToDisk", "axlCompileSymbol")
-        runtime.run(native, code, new_name="plaineda_build", required=required, resources=resources)
+        runtime.run(
+            native,
+            code,
+            new_name="plaineda_build",
+            required=required,
+            resources=resources,
+            outputs=(
+                (name.value + ".psm", *(recipe.name + ".pad" for recipe in recipes))
+                if library
+                else ()
+            ),
+        )
         result = native / "result.dra"
         if not result.is_file():
             raise PlainEDAError(

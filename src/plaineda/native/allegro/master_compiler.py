@@ -82,6 +82,7 @@ def materialize(
     def operation(runtime: Runtime, pair: tuple[int, PadMaster]) -> Resource:
         index, master = pair
         native = directory / f"master-{index + 1:03d}"
+        output = master.name + (".ssm" if master.kind == "SHAPE" else ".fsm")
         runtime.run(
             native,
             plan(footprint, master),
@@ -106,9 +107,10 @@ def materialize(
                 "axlDBCreateVoidCircle",
                 "axlOK2Void",
             ),
+            outputs=(output,),
         )
         return Resource.read(
-            native / (master.name + (".ssm" if master.kind == "SHAPE" else ".fsm"))
+            native / output
         )
 
     if not footprint.masters:
