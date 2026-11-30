@@ -54,7 +54,7 @@ def _show_coordinates(series: tuple[CoordinateSeries, ...], raw: bytes, *, machi
 def _show_inventory(
     report: csdf_readback.Waveform | pspice_readback.Report | touchstone_readback.Network,
 ) -> int:
-    from plaineda.analysis import csdf_readback, pspice_readback, touchstone_readback
+    from plaineda.analysis import csdf_readback, pspice_readback
 
     if isinstance(report, csdf_readback.Waveform):
         print("Transient CSDF")
@@ -90,8 +90,16 @@ def _show_inventory(
             label = f": {report.basis.labels[ordinal - 1]}" if report.basis.labels else ""
             print(f"  Port {ordinal}{label}")
         print(f"Common reference: {report.basis.reference} ohm")
-        for name in touchstone_readback.ORDER:
-            print(f"  {name} [1] (dimensionless)")
+        for name, outgoing, incident in (
+            ("S11", 1, 1),
+            ("S21", 2, 1),
+            ("S12", 1, 2),
+            ("S22", 2, 2),
+        ):
+            print(
+                f"  {name} [1] (dimensionless; outgoing port {outgoing}, "
+                f"incident port {incident})"
+            )
     print("Use --coordinates for exact stored query points.")
     return 0
 

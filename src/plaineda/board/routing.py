@@ -13,7 +13,7 @@ from plaineda.board import model as m
 from plaineda.board._codec import encode, mergeable
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json
-from plaineda.core.geometry import Arc, Line, Point
+from plaineda.core.geometry import Arc, Line, Point, minimum_rotation_index
 
 
 def _point(at: Point) -> tuple[Decimal, Decimal]:
@@ -50,7 +50,8 @@ def _fraction_decimal(value: Fraction) -> Decimal:
         raise ValueError("A Board decimal must have a finite decimal representation")
     scale = max(twos, fives)
     numerator = value.numerator * (2 ** (scale - twos)) * (5 ** (scale - fives))
-    return Decimal(numerator).scaleb(-scale)
+    coefficient = tuple(int(digit) for digit in str(abs(numerator)))
+    return Decimal((int(numerator < 0), coefficient, -scale))
 
 
 def _circular_route_projection(route: m.Route, barriers: frozenset[Point]) -> Table | None:
@@ -152,12 +153,22 @@ def semantic_route_projection(
 ) -> tuple[m.Route | Table, ...]:
     """Normalize routing and replace only isolated one-turn circular components."""
     normalized = normalize(routes, barriers=barriers)
-    return tuple(
-        projected
-        if (projected := _circular_route_projection(route, barriers)) is not None
-        else route
-        for route in normalized
-    )
+    junction_degree: dict[tuple[str, str, Point], int] = {}
+    for route in normalized:
+        for segment in route.segments:
+            for point in (segment.geometry.start, segment.geometry.end):
+                key = (route.net, route.layer, point)
+                junction_degree[key] = junction_degree.get(key, 0) + 1
+    junctions: dict[tuple[str, str], frozenset[Point]] = {}
+    for (net, layer, point), degree in junction_degree.items():
+        if degree > 2:
+            junctions[net, layer] = junctions.get((net, layer), frozenset()) | {point}
+    result: list[m.Route | Table] = []
+    for route in normalized:
+        route_barriers = barriers | junctions.get((route.net, route.layer), frozenset())
+        projected = _circular_route_projection(route, route_barriers)
+        result.append(projected if projected is not None else route)
+    return tuple(result)
 
 
 def semantic_route_data(
@@ -274,6 +285,19 @@ def _reverse(segment: m.RouteSegment) -> m.RouteSegment:
         else Arc(geometry.end, geometry.start, geometry.center, not geometry.clockwise)
     )
     return replace(segment, geometry=reversed_geometry)
+
+
+def _rotation_is_less(
+    left: tuple[str, ...], left_index: int, right: tuple[str, ...], right_index: int
+) -> bool:
+    """Compare two cyclic key sequences without materializing either rotation."""
+    count = len(left)
+    for offset in range(count):
+        first = left[(left_index + offset) % count]
+        second = right[(right_index + offset) % count]
+        if first != second:
+            return first < second
+    return False
 
 
 def _split_at_endpoints(edges: list[m.RouteSegment]) -> list[m.RouteSegment]:
@@ -405,14 +429,17 @@ def normalize(
                 chain[0] = replace(chain[0], geometry=new_geom)
                 chain.pop()
             if is_cycle and len(chain) > 1:
-                k = len(chain)
-                candidates: list[list[m.RouteSegment]] = []
-                for i in range(k):
-                    candidates.append(chain[i:] + chain[:i])
                 rev_chain = [_reverse(seg) for seg in reversed(chain)]
-                for i in range(k):
-                    candidates.append(rev_chain[i:] + rev_chain[:i])
-                chain = min(candidates, key=lambda c: tuple(canonical_json(encode(s)) for s in c))
+                forward_keys = tuple(canonical_json(encode(segment)) for segment in chain)
+                reverse_keys = tuple(canonical_json(encode(segment)) for segment in rev_chain)
+                forward_index = minimum_rotation_index(forward_keys)
+                reverse_index = minimum_rotation_index(reverse_keys)
+                if _rotation_is_less(
+                    reverse_keys, reverse_index, forward_keys, forward_index
+                ):
+                    chain = rev_chain[reverse_index:] + rev_chain[:reverse_index]
+                else:
+                    chain = chain[forward_index:] + chain[:forward_index]
             width = chain[0].width
             if width is None:
                 raise PlainEDAError(

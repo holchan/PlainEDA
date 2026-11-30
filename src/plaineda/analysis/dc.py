@@ -545,8 +545,21 @@ def provenance(
         binding = next(
             (item for item in study.material_bindings if item.board_material == name), None
         )
-        if binding is not None and path[2].startswith("evaluations["):
-            return metal_characterization.provenance(binding, study.path, graph)
+        if binding is not None:
+            if path[2].startswith("evaluations["):
+                return metal_characterization.provenance(binding, study.path, graph)
+            if path[2].startswith("layers["):
+                layer_field, selector = field_part(path[2])
+                selector_key, _, layer_name = selector_parts(selector)
+                if layer_field == "layers" and selector_key == "name":
+                    return metal_characterization.provenance(
+                        binding,
+                        study.path,
+                        graph,
+                        layer_name=layer_name,
+                        board=study.board,
+                        board_path=study.board_path,
+                    )
     if (
         study.occurrence
         and len(path) >= 2
@@ -653,6 +666,26 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
         for evaluation in sequence(binding.require("evaluations")):
             detail += "; " + describe_quantity(table(evaluation).require("conductivity"))
         rows.append(("Material " + name, detail))
+        for raw_layer in sequence(binding.get("layers", ())):
+            layer = table(raw_layer)
+            layer_name = str(layer.require("name"))
+            sheet = layer.get("sheet_resistance")
+            if isinstance(sheet, Table):
+                rows.append(
+                    (
+                        "Sheet resistance " + layer_name,
+                        describe_quantity(sheet) + f", rounded={layer.require('rounded')}",
+                    )
+                )
+            else:
+                limitation = layer.get("sheet_resistance_limitation")
+                if isinstance(limitation, Table):
+                    rows.append(
+                        (
+                            "Sheet resistance " + layer_name,
+                            "unavailable (" + str(limitation.require("reason")) + ")",
+                        )
+                    )
     for label, field, setting in (
         ("Force", "source", "voltage"),
         ("Load", "sink", "current"),

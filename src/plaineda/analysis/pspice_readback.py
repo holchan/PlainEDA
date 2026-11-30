@@ -76,6 +76,7 @@ class Table:
 UNITS = {"IM": "A", "IP": "deg", "VM": "V", "VP": "deg"}
 VECTOR = re.compile(r"(?:IM|IP|VM|VP)\([A-Za-z_][A-Za-z_0-9]*\)")
 PRINTED = re.compile(r"[+-]?\d\.\d{3}E[+-]\d{2}")
+PRINTED_FREQUENCY = re.compile(r"\+?[1-9]\.[0-9]{3}E[+-][0-9]{2}")
 HEADER = re.compile(
     r"\*{4} (\d\d/\d\d/\d\d \d\d:\d\d:\d\d) \*+ "
     r"(PSpice (?:16\.6\.0|Lite) \(October 2012\)) \*+(?: ID# \d+ \*+)?"
@@ -205,6 +206,8 @@ def read_table(body: Lines, requests: tuple[PrintRequest, ...], fallback: int) -
         frequency = Decimal(values[0])
         if frequency <= previous:
             raise ReportError(n, "frequencies must be positive and strictly increasing")
+        if not PRINTED_FREQUENCY.fullmatch(values[0]):
+            raise ReportError(n, "expected a normalized four-significant-digit frequency")
         for name, token in zip(names, values[1:], strict=True):
             if name[1] == "M" and Decimal(token) < 0:
                 raise ReportError(n, "negative magnitude")
@@ -214,6 +217,13 @@ def read_table(body: Lines, requests: tuple[PrintRequest, ...], fallback: int) -
         raise ReportError(line, "empty AC table")
     request = next(request for request in requests if request.columns == names)
     return Table(names, line, request.line, tuple(rows))
+
+
+def frequency_interval(frequency: Decimal) -> tuple[Decimal, Decimal]:
+    """Return inclusive midpoints to neighboring normalized four-digit values."""
+    step = scaled(Decimal(1), cast(int, frequency.as_tuple().exponent))
+    preceding_step = step / 10 if frequency.as_tuple().digits == (1, 0, 0, 0) else step
+    return frequency - preceding_step / 2, frequency + step / 2
 
 
 def check_grid(rows: tuple[PrintRow, ...], sweep: Sweep) -> None:
@@ -231,15 +241,12 @@ def check_grid(rows: tuple[PrintRow, ...], sweep: Sweep) -> None:
         )
     ):
         for index, row in enumerate(rows):
-            if row.frequency > sweep.stop * Decimal("1.001"):
-                raise ReportError(row.line, "printed frequency exceeds sweep endpoint")
             ideal = sweep.start * Decimal(10) ** (Decimal(index) / sweep.density)
-            half_digit = scaled(Decimal(5), cast(int, row.frequency.as_tuple().exponent) - 1)
-            if abs(ideal - row.frequency) > half_digit:
+            lower, upper = frequency_interval(row.frequency)
+            if not lower <= ideal <= upper:
                 raise ReportError(row.line, "printed frequency disagrees with DEC grid")
-        last = rows[-1].frequency
-        half_digit = scaled(Decimal(5), cast(int, last.as_tuple().exponent) - 1)
-        if abs(last - sweep.stop) > half_digit:
+        lower, upper = frequency_interval(rows[-1].frequency)
+        if not lower <= sweep.stop <= upper:
             raise ReportError(sweep.line, "missing or different sweep endpoint")
 
 

@@ -264,7 +264,8 @@ def _inline(value: Value) -> str:
         return (
             "{ "
             + ", ".join(
-                f"{format_key(key)} = {_inline(item)}" for key, item in _ordered_entries(value.entries)
+                f"{format_key(key)} = {_inline(item)}"
+                for key, item in _ordered_entries(value.entries)
             )
             + " }"
         )

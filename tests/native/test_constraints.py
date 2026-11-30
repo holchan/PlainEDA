@@ -19,7 +19,6 @@ from plaineda.core.values import EntityId, QuantizationPolicy, Units
 from plaineda.footprint.constraints import CONSTRAINTS_SCHEMA, Constraints, Definition, Mode, Value
 from plaineda.footprint.unit_conversion import convert_sources_units
 from plaineda.native.allegro import constraints as native_constraints
-from plaineda.native.allegro import metadata
 from plaineda.native.allegro.build import build
 from plaineda.native.allegro.observation import Observation, observe
 from plaineda.native.allegro.runtime import Runtime
@@ -455,10 +454,6 @@ class NativeConstraintsTests(unittest.TestCase):
         package = authored.write(root / "sources", root / "state")
         first = build(package, root / "first.dra", root / "state", runtime)
         first_observed = observe(first.output, root / "first-independent", runtime)
-        frame = metadata.read(first_observed)
-        if frame is not None:
-            self.assertEqual(frame.catalog.constraint_sets, ())
-            self.assertEqual(frame.catalog.constraint_values, ())
 
         def assert_default_equal_override_effective_value(observed: Observation) -> None:
             generic = dict(observed.inventory)["generic_constraints"]

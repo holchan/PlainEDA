@@ -15,7 +15,7 @@ from plaineda.footprint.artwork import Point
 from plaineda.footprint.constraints import Assignment as ConstraintAssignment
 from plaineda.footprint.contacts import Drill, Padstack, Via
 from plaineda.footprint.electrical import Electrical, Net
-from plaineda.native.allegro import electrical, metadata, preservation, vias
+from plaineda.native.allegro import electrical, preservation, vias
 from plaineda.native.allegro.contact_reader import Recipes
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.source_reader import Decoded
@@ -95,16 +95,6 @@ class NativeViaTests(unittest.TestCase):
             unplaced=0,
             xnet=Foreign("net"),
         )
-        self.catalog = metadata.Catalog(
-            EntityId("footprint:via"),
-            "Via",
-            (),
-            (("AUTH_VIA", self.recipe.id),),
-            (),
-            (),
-            (),
-            vias=((7, self.value.id),),
-        )
         self.observed = Observation(
             "root",
             ("SYMBOL", "PACKAGE"),
@@ -176,13 +166,17 @@ class NativeViaTests(unittest.TestCase):
 
     def test_owner_matching_preserves_ten_vs_nine_duplicate_vias(self):
         values = tuple(replace(self.value, id=EntityId(f"via:{index}")) for index in range(10))
-        nine = tuple(replace(self.value, id=EntityId(f"native:{index}")) for index in range(9))
-        decoded = vias.Decoded(
-            nine,
-            tuple((item.id, f"locator:{index}") for index, item in enumerate(nine)),
+        observed = tuple(replace(self.value, id=EntityId(f"native:{index}")) for index in range(10))
+        locators = tuple((item.id, f"locator:{index}") for index, item in enumerate(observed))
+        matched = vias.match_owners(
+            values, vias.Decoded(observed, locators), self.recipes.padstacks
         )
-        with self.assertRaises(PlainEDAError):
-            vias.match_owners(values, decoded, tuple(self.recipes.padstacks))
+        self.assertEqual({identity for identity, _ in matched}, {value.id for value in values})
+        self.assertEqual({locator for _, locator in matched}, {locator for _, locator in locators})
+        decoded = vias.Decoded(observed[:-1], locators[:-1])
+        with self.assertRaises(PlainEDAError) as caught:
+            vias.match_owners(values, decoded, self.recipes.padstacks)
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_VIA_MISMATCH")
 
     def test_unknown_state_and_nonreciprocal_or_missing_members_never_become_derived(self):
         for observed in (
@@ -220,19 +214,6 @@ class NativeViaTests(unittest.TestCase):
                 UNITS,
                 (ConstraintAssignment(self.value.id.value, EntityId("constraint:physical")),),
             )
-
-    def test_catalog_rejects_duplicate_negative_fractional_or_geometry_witnesses(self):
-        catalog = self.catalog
-        for rows in (
-            ((-1, "via:new"),),
-            ((D(".5"), "via:new"),),
-            ((7, "via:one"), (7, "via:two")),
-            ((7, "via:one"), (8, "via:one")),
-            ((9, "via:one"), (2, "via:two")),
-            ((7, "via:new", "cached-position"),),
-        ):
-            with self.subTest(rows=rows), self.assertRaises(PlainEDAError):
-                metadata.Catalog.read(catalog.document().with_field("vias", rows))
 
     def test_only_the_exact_ordered_duplicate_self_xnet_inventory_is_derived(self):
         control = self.changed("root", nets=(Foreign("net"),), xnet=(Foreign("net"),))

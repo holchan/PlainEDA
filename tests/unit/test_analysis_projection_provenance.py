@@ -436,10 +436,12 @@ segments = [
             self.api.read(self.load(), ("return_projection", "intervals[index=6]", "from"))
         self.assertEqual(caught.exception.diagnostic.code, "FIELD_NOT_FOUND")
         self.replace("board.toml", "start = [2, 5]", "start = [3, 5]")
+        with self.assertRaises(PlainEDAError) as direct:
+            self.load_board()
         with self.assertRaises(PlainEDAError) as caught:
             self.load()
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_ROUTE_ENDPOINT")
-        self.assertEqual(caught.exception.diagnostic.location, f"{self.study}:board")
+        self.assertEqual(caught.exception.diagnostic, direct.exception.diagnostic)
 
     def test_unavailable_geometry_and_missing_row_refuse(self):
         self.replace(

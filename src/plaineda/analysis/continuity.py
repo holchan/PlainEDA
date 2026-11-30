@@ -3,12 +3,12 @@
 from collections import defaultdict, deque
 from dataclasses import dataclass, replace
 from decimal import (
+    MAX_EMAX,
+    MIN_EMIN,
     Context,
     Decimal,
     DecimalException,
     Inexact,
-    MAX_EMAX,
-    MIN_EMIN,
     Rounded,
     localcontext,
 )

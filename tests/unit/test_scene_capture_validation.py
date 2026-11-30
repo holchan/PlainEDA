@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.application import capture_bindings
 from plaineda.capture.defaults import effective
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, loads, sequence, table
@@ -163,7 +164,9 @@ class SceneCaptureValidationTests(unittest.TestCase):
         for settings in cases:
             defaults = table(loads(settings).require("defaults"))
             with self.subTest(settings=settings), self.assertRaises(PlainEDAError):
-                semantic_state(Library((), defaults))
+                semantic_state(
+                    Library((), defaults), projection=capture_bindings().symbol_projection
+                )
             for domain in ("symbol", "schematic"):
                 with self.subTest(domain=domain, settings=settings):
                     root = ET.Element("Root")

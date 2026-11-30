@@ -16,13 +16,17 @@ from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.sources import Sources
 from plaineda.schematic.comparison import state as schematic_state
 from plaineda.schematic.source import load as load_schematic
-from plaineda.schematic.source import load_page
+from plaineda.schematic.source import load_page, page_source_data
 from plaineda.schematic.source import write_source as write_schematic
-from plaineda.schematic.source import page_source_data
 from plaineda.symbol.comparison import collection as symbol_collection
 from plaineda.symbol.source import load as load_symbol
-from plaineda.symbol.source import load_collection, write_collection, write_source as write_symbol
-from plaineda.symbol.source import representation_source_data, representation_views
+from plaineda.symbol.source import (
+    load_collection,
+    representation_source_data,
+    representation_views,
+    write_collection,
+)
+from plaineda.symbol.source import write_source as write_symbol
 
 
 @contextmanager

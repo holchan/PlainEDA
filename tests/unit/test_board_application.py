@@ -9,10 +9,13 @@ from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
+from plaineda.application import Context, registry
 from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.cli import main
 from plaineda.commands.refactor import prepare
+from plaineda.core.composition import field_path
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, freeze, load, table
 from plaineda.core.geometry import Point
 from plaineda.core.resolution import EMPTY_RESOLVER
@@ -28,7 +31,129 @@ def invoke(arguments):
     return code, json.loads(output.getvalue())
 
 
+def shared_cset_board(root):
+    package = root / "package"
+    shutil.copytree(EXAMPLE.parent / "generic-csets", package)
+    for name in ("constraints", "logical"):
+        path = package / f"board.sources/{name}.toml"
+        text = path.read_text(encoding="utf-8")
+        path.write_text(
+            text.replace('"LOCAL"', '"SHARED"').replace('"CLEARANCE"', '"SHARED"'),
+            encoding="utf-8",
+        )
+    return package / "board.toml", package / "board.sources/constraints.toml"
+
+
 class BoardApplicationTests(unittest.TestCase):
+    def test_why_cset_fields_follow_family_and_authored_row_across_file_and_ref(self):
+        for shared in (False, True):
+            for reverse in (False, True):
+                with self.subTest(shared=shared, reverse=reverse), temporary_directory() as root:
+                    path, constraints = shared_cset_board(root)
+                    document = load(constraints)
+                    rows = list(document.require("csets"))
+                    if shared:
+                        rows = [
+                            row.with_field(
+                                "rules",
+                                row.require("rules").with_field("shape_shape", Decimal(".2")),
+                            )
+                            if row.get("family") == "spacing"
+                            else row
+                            for row in rows
+                        ]
+                    if reverse:
+                        rows.reverse()
+                    constraints.write_text(
+                        dumps(document.with_field("csets", tuple(rows))), encoding="utf-8"
+                    )
+                    if shared:
+                        shared_path = root / "shared/constraints.toml"
+                        shared_path.parent.mkdir()
+                        constraints.rename(shared_path)
+                        constraints = shared_path
+                        manifest = load(path)
+                        path.write_text(
+                            dumps(
+                                manifest.with_field(
+                                    "constraints",
+                                    table(freeze({"ref": "../shared/constraints.toml"})),
+                                )
+                            ),
+                            encoding="utf-8",
+                        )
+                    status, inspection = invoke(["board", "inspect", str(path)])
+                    self.assertEqual(status, 0, inspection)
+                    selected = [
+                        (index, row)
+                        for index, row in enumerate(inspection["constraints"]["csets"])
+                        if row["name"] == "SHARED"
+                    ]
+                    self.assertEqual(
+                        {row["family"] for _, row in selected}, {"same_net", "spacing"}
+                    )
+                    for index, row in selected:
+                        expected = 0.2 if shared or row["family"] == "same_net" else 0.3
+                        authored_index = next(
+                            i
+                            for i, authored in enumerate(rows)
+                            if authored.get("family") == row["family"]
+                            and authored.get("name") == "SHARED"
+                        )
+                        for prefix in ("constraints.csets", '"constraints"."csets"'):
+                            query = f"{prefix}[index={index}].rules.shape_shape"
+                            status, result = invoke(["board", "why", str(path), query])
+                            self.assertEqual(status, 0, result)
+                            self.assertEqual(result["value"], expected)
+                            self.assertEqual(
+                                result["origins"],
+                                [
+                                    {
+                                        "category": "shared-ref" if shared else "owned-file",
+                                        "source": str(constraints.resolve()),
+                                        "field": f"csets[index={authored_index}].rules.shape_shape",
+                                    }
+                                ],
+                            )
+
+    def test_why_cset_refuses_ambiguous_name_and_missing_rule(self):
+        with temporary_directory() as root:
+            path, _ = shared_cset_board(root)
+            status, inspection = invoke(["board", "inspect", str(path)])
+            self.assertEqual(status, 0, inspection)
+            index = next(
+                index
+                for index, row in enumerate(inspection["constraints"]["csets"])
+                if row["family"] == "same_net" and row["name"] == "SHARED"
+            )
+            for query, code in (
+                ("constraints.csets[name=SHARED]", "DUPLICATE_ID"),
+                (f"constraints.csets[index={index}].rules.width_min", "FIELD_NOT_FOUND"),
+            ):
+                with self.subTest(query=query):
+                    status, result = invoke(["board", "why", str(path), query])
+                    self.assertEqual(status, 1, result)
+                    self.assertEqual(result["error"], code)
+
+    def test_cset_field_read_refuses_changed_constraints_snapshot(self):
+        with temporary_directory() as root:
+            path, constraints = shared_cset_board(root)
+            selected_registry = registry()
+            loaded = selected_registry.load(path, Context(EMPTY_RESOLVER))
+            query = field_path("constraints.csets[index=2].rules.shape_shape")
+            reading = selected_registry.read(loaded, query)
+            self.assertEqual(reading.value, Decimal(".2"))
+            self.assertEqual(reading.origins[0].category, "owned-file")
+            constraints.write_text(
+                constraints.read_text(encoding="utf-8").replace(
+                    "shape_shape = 0.2", "shape_shape = 0.25"
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(PlainEDAError) as changed:
+                selected_registry.read(loaded, query)
+            self.assertEqual(changed.exception.diagnostic.code, "INPUT_CHANGED")
+
     def test_create_validate_graph_inspect_and_diff_without_workspace(self):
         with temporary_directory() as root:
             path = root / "controller.toml"

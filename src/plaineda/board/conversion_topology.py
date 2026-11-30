@@ -12,74 +12,72 @@ from plaineda.core import boundaries
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Cubic, Line, Path, Point
 from plaineda.core.values import Units, decimal_from_fraction
-from plaineda.footprint.contacts import Padstack, Pin, padstack_registry, pin_padstack
+from plaineda.footprint.contacts import (
+    PadContext,
+    Padstack,
+    Pin,
+    pad_slots,
+    padstack_registry,
+    pin_padstack,
+)
 
 
-def _via_radius_on_layer(
-    padstacks: tuple[Padstack, ...], padstack_name: str, layer: str
-) -> Decimal:
-    layer_upper = layer.upper()
-    for padstack in padstacks:
-        if padstack.name == padstack_name:
-            for pad in padstack.pads:
-                sel = pad.selector.upper()
-                if (
-                    sel in (layer_upper, "REGULAR", "DEFAULT_INTERNAL", "ALL")
-                    or (layer_upper == "TOP" and sel == "TOP")
-                    or (layer_upper == "BOTTOM" and sel == "BOTTOM")
-                ):
-                    return max(pad.width, pad.height) / Decimal(2)
-            if padstack.drill.kind != "NONE" and padstack.drill.width > 0:
-                return padstack.drill.width / Decimal(2)
-    return Decimal(0)
-
-
-def _via_rectangle_on_layer(board: m.Board, via: m.Via, layer: str) -> m.CopperShape | None:
-    pads = [
-        pad
-        for recipe in board.padstacks
-        if recipe.name == via.padstack
-        for pad in recipe.pads
-        if pad.selector.upper() == layer.upper() and pad.category == "REGULAR"
-    ]
-    if len(pads) != 1 or pads[0].shape != "RECTANGLE" or pads[0].flash is not None:
-        return None
-    pad = pads[0]
-    x = Fraction(via.at.x) + Fraction(pad.offset.x)
-    y = Fraction(via.at.y) + Fraction(pad.offset.y)
-    dx, dy = Fraction(pad.width) / 2, Fraction(pad.height) / 2
-    corners = tuple(
-        Point(decimal_from_fraction(x + a * dx), decimal_from_fraction(y + b * dy))
-        for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+def _via_lands(board: m.Board, via: m.Via) -> tuple[tuple[str, Circle | m.CopperShape | None], ...]:
+    """Place effective REGULAR lands in the local stackup, within the via span."""
+    stackups = {stack.name: stack.layers for stack in board.technology.effective_stackups}
+    orders = tuple(
+        dict.fromkeys(
+            stackups[zone.stackup]
+            for zone in board.technology.zones
+            if boundaries.contains(via.at, zone.boundary)
+        )
+    ) or (stackups["PRIMARY"],)
+    if len(orders) != 1:
+        return tuple(
+            (layer, None) for layer in dict.fromkeys(name for order in orders for name in order)
+        )
+    conductors = next(iter(orders))
+    layer_functions = {layer.name: layer.function for layer in board.technology.effective_layers}
+    conductors = tuple(
+        layer
+        for layer in conductors
+        if layer_functions[layer] in {m.LayerFunction.SIGNAL, m.LayerFunction.PLANE}
     )
-    return m.CopperShape(
-        via.net,
-        layer,
-        Path(tuple(Line(corners[i], corners[(i + 1) % 4]) for i in range(4)), closed=True),
-    )
-
-
-def _via_circle_on_layer(board: m.Board, via: m.Via, layer: str) -> Circle | None:
-    pads = [
-        pad
-        for recipe in board.padstacks
-        if recipe.name == via.padstack
-        for pad in recipe.pads
-        if pad.selector.upper() == layer.upper() and pad.category == "REGULAR"
-    ]
-    if (
-        len(pads) != 1
-        or pads[0].shape != "CIRCLE"
-        or pads[0].flash is not None
-        or pads[0].width != pads[0].height
-    ):
-        return None
-    pad = pads[0]
-    center = Point(
-        decimal_from_fraction(Fraction(via.at.x) + Fraction(pad.offset.x)),
-        decimal_from_fraction(Fraction(via.at.y) + Fraction(pad.offset.y)),
-    )
-    return Circle(center, decimal_from_fraction(Fraction(pad.width) / 2))
+    recipe = padstack_registry(board.padstacks)[via.padstack]
+    slots = pad_slots(recipe, PadContext(conductors))
+    result: list[tuple[str, Circle | m.CopperShape | None]] = []
+    physical_layers = {layer.upper(): layer for layer in conductors}
+    for selector, category, pad in slots:
+        layer = physical_layers.get(selector)
+        if layer is None or category != "REGULAR" or not _via_spans_layer(via, layer, conductors):
+            continue
+        if (
+            pad is None
+            or pad.flash is not None
+            or pad.shape not in {"CIRCLE", "RECTANGLE", "SQUARE"}
+        ):
+            result.append((layer, None))
+            continue
+        x = Fraction(via.at.x) + Fraction(pad.offset.x)
+        y = Fraction(via.at.y) + Fraction(pad.offset.y)
+        dx, dy = Fraction(pad.width) / 2, Fraction(pad.height) / 2
+        if pad.shape == "CIRCLE":
+            geometry: Circle | m.CopperShape = Circle(
+                Point(decimal_from_fraction(x), decimal_from_fraction(y)),
+                decimal_from_fraction(dx),
+            )
+        else:
+            corners = tuple(
+                Point(decimal_from_fraction(x + a * dx), decimal_from_fraction(y + b * dy))
+                for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+            )
+            geometry = m.CopperShape(
+                via.net,
+                layer,
+                Path(tuple(Line(corners[i], corners[(i + 1) % 4]) for i in range(4)), closed=True),
+            )
+        result.append((layer, geometry))
+    return tuple(result)
 
 
 def _via_spans_layer(via: m.Via, layer: str, stackup_layers: tuple[str, ...]) -> bool:
@@ -106,23 +104,18 @@ def verify_no_new_shorts(orig_board: m.Board, conv_board: m.Board) -> None:
     for s in conv_board.copper.shapes:
         layers.add(s.layer)
 
-    stackup_layers: list[str] = []
-    for s in conv_board.technology.effective_stackups:
-        stackup_layers.extend(s.layers)
-    if not stackup_layers:
-        for lay in conv_board.technology.effective_layers:
-            if lay.function in (m.LayerFunction.SIGNAL, m.LayerFunction.PLANE):
-                stackup_layers.append(lay.name)
-    if not stackup_layers:
-        stackup_layers = ["TOP", "BOTTOM"]
-    stackup_tuple = tuple(stackup_layers)
-
-    for via in conv_board.routing.vias:
-        if not via.net:
-            continue
-        for lay in stackup_tuple:
-            if _via_spans_layer(via, lay, stackup_tuple):
-                layers.add(lay)
+    original_lands = [dict(_via_lands(orig_board, via)) for via in orig_board.routing.vias]
+    converted_lands = [dict(_via_lands(conv_board, via)) for via in conv_board.routing.vias]
+    for via_index, lands in enumerate(converted_lands):
+        changed_layers = lands.keys() ^ original_lands[via_index].keys()
+        if changed_layers:
+            layer = sorted(changed_layers)[0]
+            raise PlainEDAError(
+                "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
+                f"Unit conversion changes the via's applicable conductors on layer '{layer}'.",
+                f"routing.vias[index={via_index}].layers[{layer}]",
+            )
+        layers.update(lands)
 
     for layer in sorted(layers):
         conv_items: list[
@@ -163,53 +156,16 @@ def verify_no_new_shorts(orig_board: m.Board, conv_board: m.Board) -> None:
                 orig_items.append((orig_s.geometry, orig_w))
 
         for v_idx, via in enumerate(conv_board.routing.vias):
-            if not via.net or not _via_spans_layer(via, layer, stackup_tuple):
+            if not via.net:
                 continue
-            orig_via = orig_board.routing.vias[v_idx]
-            rectangle = _via_rectangle_on_layer(conv_board, via, layer)
-            original_rectangle = _via_rectangle_on_layer(orig_board, orig_via, layer)
-            if rectangle is not None and original_rectangle is not None:
-                b = contacts.element_bounds(rectangle.boundary, Decimal(0))
-                conv_items.append(
-                    (
-                        b[0],
-                        b[1],
-                        b[2],
-                        b[3],
-                        via.net,
-                        rectangle,
-                        Decimal(0),
-                        f"routing.vias[index={v_idx},net={via.net}]",
-                    )
-                )
-                orig_items.append((original_rectangle, Decimal(0)))
+            land = converted_lands[v_idx].get(layer)
+            original_land = original_lands[v_idx].get(layer)
+            # Unsupported contacts are refused by the quantized partition proof.
+            # Exact rescaling needs no inferred barrel or clearance geometry.
+            if land is None or original_land is None:
                 continue
-            circle = _via_circle_on_layer(conv_board, via, layer)
-            original_circle = _via_circle_on_layer(orig_board, orig_via, layer)
-            if circle is not None and original_circle is not None:
-                b = contacts.element_bounds(circle, Decimal(0))
-                conv_items.append(
-                    (
-                        b[0],
-                        b[1],
-                        b[2],
-                        b[3],
-                        via.net,
-                        circle,
-                        Decimal(0),
-                        f"routing.vias[index={v_idx},net={via.net}]",
-                    )
-                )
-                orig_items.append((original_circle, Decimal(0)))
-                continue
-            r_conv = _via_radius_on_layer(conv_board.padstacks, via.padstack, layer)
-            r_orig = _via_radius_on_layer(orig_board.padstacks, orig_via.padstack, layer)
-            b = (
-                via.at.x - r_conv,
-                via.at.x + r_conv,
-                via.at.y - r_conv,
-                via.at.y + r_conv,
-            )
+            boundary = land.boundary if isinstance(land, m.CopperShape) else land
+            b = contacts.element_bounds(boundary, Decimal(0))
             conv_items.append(
                 (
                     b[0],
@@ -217,12 +173,12 @@ def verify_no_new_shorts(orig_board: m.Board, conv_board: m.Board) -> None:
                     b[2],
                     b[3],
                     via.net,
-                    Circle(via.at, r_conv),
+                    land,
                     Decimal(0),
                     f"routing.vias[index={v_idx},net={via.net}]",
                 )
             )
-            orig_items.append((Circle(orig_via.at, r_orig), Decimal(0)))
+            orig_items.append((original_land, Decimal(0)))
 
         for s_idx, shape in enumerate(conv_board.copper.shapes):
             if shape.layer != layer or not shape.net:
@@ -413,7 +369,6 @@ def verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
     def items(board: m.Board) -> list[_TopologyItem]:
         result: list[_TopologyItem] = []
         index = 0
-        recipes = {recipe.name: recipe for recipe in board.padstacks}
         for route in board.routing.routes:
             if route.dynamic_fillet or any(
                 segment.taper or segment.static_fillet for segment in route.segments
@@ -434,61 +389,16 @@ def verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                     )
                 )
                 index += 1
-        layers = tuple(
-            dict.fromkeys(
-                layer for stackup in board.technology.effective_stackups for layer in stackup.layers
-            )
-        )
-        for via in board.routing.vias:
-            for layer in layers:
-                if _via_spans_layer(via, layer, layers):
-                    pads = [
-                        pad
-                        for pad in recipes[via.padstack].pads
-                        if pad.selector.upper() == layer.upper() and pad.category == "REGULAR"
-                    ]
-                    if len(pads) == 1 and pads[0].shape == "CIRCLE" and pads[0].flash is None:
-                        geometry: Circle | m.CopperShape = Circle(
-                            Point(
-                                decimal_from_fraction(
-                                    Fraction(via.at.x) + Fraction(pads[0].offset.x)
-                                ),
-                                decimal_from_fraction(
-                                    Fraction(via.at.y) + Fraction(pads[0].offset.y)
-                                ),
-                            ),
-                            decimal_from_fraction(Fraction(pads[0].width) / 2),
-                        )
-                    elif (
-                        len(pads) == 1
-                        and pads[0].shape in {"RECTANGLE", "SQUARE"}
-                        and pads[0].flash is None
-                    ):
-                        pad = pads[0]
-                        x = Fraction(via.at.x) + Fraction(pad.offset.x)
-                        y = Fraction(via.at.y) + Fraction(pad.offset.y)
-                        dx, dy = Fraction(pad.width) / 2, Fraction(pad.height) / 2
-                        corners = (
-                            Point(decimal_from_fraction(x - dx), decimal_from_fraction(y - dy)),
-                            Point(decimal_from_fraction(x + dx), decimal_from_fraction(y - dy)),
-                            Point(decimal_from_fraction(x + dx), decimal_from_fraction(y + dy)),
-                            Point(decimal_from_fraction(x - dx), decimal_from_fraction(y + dy)),
-                        )
-                        geometry = m.CopperShape(
-                            via.net,
-                            layer,
-                            Path(
-                                tuple(Line(corners[i], corners[(i + 1) % 4]) for i in range(4)),
-                                closed=True,
-                            ),
-                        )
-                    else:
-                        raise PlainEDAError(
-                            "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
-                            "Quantized via connectivity requires an exact supported regular pad.",
-                            f"routing.vias[index={index},net={via.net}]",
-                        )
-                    result.append((layer, via.net, geometry, Decimal(0), index))
+        for via_index, via in enumerate(board.routing.vias):
+            for layer, land in _via_lands(board, via):
+                if land is None:
+                    raise PlainEDAError(
+                        "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
+                        f"Quantized via connectivity on layer '{layer}' requires an exact "
+                        "supported REGULAR land; barrel-only contacts are unproven.",
+                        f"routing.vias[index={via_index},net={via.net}].layers[{layer}]",
+                    )
+                result.append((layer, via.net, land, Decimal(0), index))
             index += 1
         for shape in board.copper.shapes:
             geometry = shape

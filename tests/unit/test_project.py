@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 import sys
 import unittest
 from collections.abc import Iterator
@@ -11,13 +14,153 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from plaineda.application import Context, registry
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.project import Project, load_project, resolve_project
+from plaineda.core.project import (
+    Project,
+    load_project,
+    preference_snapshot,
+    project_at_root,
+    resolve_project,
+)
+from plaineda.core.resolution import Resolver
+from plaineda.core.source_graph import SourceGraph
 from plaineda.core.workspace import initialize_workspace
 from tests.support import temporary_directory
 
 
 class ProjectTests(unittest.TestCase):
+    def test_cli_missing_root_preserves_source_diagnostic(self):
+        with temporary_directory() as root:
+            manifest = root / "study.toml"
+            for arguments in (("validate", "--portable"), ("inspect",)):
+                with self.subTest(command=arguments):
+                    completed = subprocess.run(
+                        [
+                            sys.executable,
+                            str(ROOT / "plaineda.py"),
+                            "--_run",
+                            "--json",
+                            *arguments,
+                            str(manifest),
+                        ],
+                        cwd=ROOT,
+                        capture_output=True,
+                        check=False,
+                        text=True,
+                        encoding="utf-8",
+                        timeout=30,
+                    )
+                    self.assertEqual(completed.returncode, 1, completed.stderr)
+                    diagnostic = json.loads(completed.stdout)
+                    self.assertEqual(diagnostic["error"], "SOURCE_NOT_FOUND")
+                    self.assertEqual(diagnostic["location"], str(manifest.resolve()))
+
+    def test_portable_validation_rejects_malformed_toml_and_utf8(self):
+        with temporary_directory() as root:
+            manifest = root / "study.toml"
+            for payload in (b"schema = [", b"\xff\xfe\x00"):
+                with self.subTest(payload=payload):
+                    manifest.write_bytes(payload)
+                    completed = subprocess.run(
+                        [
+                            sys.executable,
+                            str(ROOT / "plaineda.py"),
+                            "--_run",
+                            "--json",
+                            "validate",
+                            "--portable",
+                            str(manifest),
+                        ],
+                        cwd=ROOT,
+                        capture_output=True,
+                        check=False,
+                        text=True,
+                        encoding="utf-8",
+                        timeout=30,
+                    )
+                    self.assertEqual(completed.returncode, 1, completed.stderr)
+                    diagnostic = json.loads(completed.stdout)
+                    self.assertEqual(diagnostic["error"], "INVALID_TOML")
+                    self.assertEqual(diagnostic["location"], str(manifest.resolve()))
+
+    def test_project_recognition_preserves_changed_input_diagnostic(self):
+        with temporary_directory() as root:
+            manifest = root / "project.toml"
+            manifest.write_text('schema="plaineda/project/1"\nname="Before"\n', encoding="utf-8")
+            graph = SourceGraph()
+            self.assertEqual(project_at_root(manifest, graph).name, "Before")
+            manifest.write_text('schema="plaineda/project/1"\nname="After"\n', encoding="utf-8")
+
+            with self.assertRaises(PlainEDAError) as raised:
+                project_at_root(manifest, graph)
+
+            self.assertEqual(raised.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertEqual(raised.exception.diagnostic.location, str(manifest.resolve()))
+
+    def test_project_recognition_preserves_acquisition_remedy_and_location(self):
+        graph = SourceGraph()
+        failure = PlainEDAError(
+            "INPUT_CHANGED",
+            "The selected alias changed.",
+            "selected-project-alias",
+            "Restore the original link target or resolve the source again.",
+        )
+        with (
+            patch.object(graph, "read_bytes", side_effect=failure),
+            self.assertRaises(PlainEDAError) as raised,
+        ):
+            project_at_root(Path("project.toml"), graph)
+
+        self.assertIs(raised.exception, failure)
+        self.assertEqual(raised.exception.diagnostic.code, "INPUT_CHANGED")
+        self.assertEqual(raised.exception.diagnostic.location, "selected-project-alias")
+        self.assertEqual(
+            raised.exception.diagnostic.remedy,
+            "Restore the original link target or resolve the source again.",
+        )
+
+    def test_explicit_project_decode_failures_keep_loader_diagnostic(self):
+        with temporary_directory() as root:
+            manifest = root / "project.toml"
+            for payload in (b"schema = [", b"\xff\xfe\x00"):
+                with self.subTest(payload=payload):
+                    manifest.write_bytes(payload)
+                    with self.assertRaises(PlainEDAError) as raised:
+                        load_project(manifest)
+                    self.assertEqual(raised.exception.diagnostic.code, "PROJECT_READ_FAILED")
+                    self.assertEqual(raised.exception.diagnostic.location, str(manifest.resolve()))
+
+    def test_project_readers_capture_only_the_project_selection(self):
+        fixture = ROOT / "tests/fixtures/analysis/occurrence-contact"
+        with temporary_directory() as root:
+            occurrence = root / "occurrence-contact"
+            shutil.copytree(fixture, occurrence)
+            assembly = occurrence / "assembly"
+            manifest = assembly / "project.toml"
+            direct = load_project(manifest)
+            validated = registry().validate(manifest, Context(Resolver(()))).project
+
+            for project in (direct, validated):
+                self.assertIsNotNone(project.snapshot)
+                self.assertIn(
+                    manifest.resolve(), {item.path for item in project.snapshot.inputs}
+                )
+
+            schematic = assembly / "schematic.toml"
+            schematic.write_text(schematic.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            direct.snapshot.verify()
+            validated.snapshot.verify()
+
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8") + '\naccuracy = 3\n', encoding="utf-8"
+            )
+            for project in (direct, validated):
+                with self.assertRaises(PlainEDAError) as raised:
+                    project.snapshot.verify()
+                self.assertEqual(raised.exception.diagnostic.code, "INPUT_CHANGED")
+                self.assertEqual(raised.exception.diagnostic.location, str(manifest.resolve()))
+
     def test_workspace_project_listing_failure_has_a_project_diagnostic(self):
         with temporary_directory() as root:
             workspace, _ = initialize_workspace(root / "workspace")
@@ -133,6 +276,13 @@ class ProjectTests(unittest.TestCase):
 
         self.assertIsNone(project.units)
         self.assertEqual(project.accuracy, 3)
+        self.assertIs(
+            preference_snapshot(project, unit="mm", accuracy=None), project.snapshot
+        )
+        self.assertIs(
+            preference_snapshot(project, unit=None, accuracy=4), project.snapshot
+        )
+        self.assertIsNone(preference_snapshot(project, unit="mm", accuracy=4))
 
     def test_rejects_path_fields_in_project(self):
         with temporary_directory() as root:

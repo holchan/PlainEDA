@@ -9,6 +9,7 @@ from decimal import Decimal as D
 from plaineda import application, cli
 from plaineda.board import model as bm
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table
 from plaineda.core.geometry import Point
 from plaineda.core.resolution import Resolver
 from plaineda.footprint.contacts import Pin as FootprintPin
@@ -311,6 +312,7 @@ class ProjectUnnumberedTests(unittest.TestCase):
                             TerminalOccurrenceOverride("bus", number=""),
                             TerminalOccurrenceOverride("bus", member=0, number="1"),
                             TerminalOccurrenceOverride("bus", member=1, number="2"),
+                            TerminalOccurrenceOverride("bus", member=2, name="AUX"),
                         ),
                     ),
                 ),
@@ -325,30 +327,95 @@ class ProjectUnnumberedTests(unittest.TestCase):
                 ),
             )
             path = write_project(root / "bus", base, board)
-            flat = hierarchy.resolve(base, connectivity.compile(base))
+            loaded = engine.load(path.parent / "schematic/design.toml").value
+            self.assertEqual(loaded, base)
+            flat = hierarchy.resolve(loaded, connectivity.compile(loaded))
             self.assertEqual(
                 {p.name: p.number for n in flat.nets for p in n.pins},
-                {"D2": "1", "D1": "2", "D0": ""},
+                {"D2": "1", "D1": "2", "AUX": ""},
+            )
+            self.assertEqual(
+                {
+                    name: {f"R1.{pin.number}" for pin in net.pins if pin.number}
+                    for net in flat.nets
+                    for name in net.names
+                },
+                {"D2": {"R1.1"}, "D1": {"R1.2"}, "D0": set()},
             )
             self.assertTrue(_validate(path).require("valid"))
 
+            reordered = replace(
+                base,
+                occurrence_overrides=(
+                    replace(
+                        base.occurrence_overrides[0],
+                        pins=tuple(reversed(base.occurrence_overrides[0].pins)),
+                    ),
+                ),
+            )
+            reordered_path = write_project(root / "bus-reordered", reordered, board)
+            reordered_schematic = engine.load(
+                reordered_path.parent / "schematic/design.toml"
+            ).value
+            reordered_flat = hierarchy.resolve(
+                reordered_schematic, connectivity.compile(reordered_schematic)
+            )
+            self.assertEqual(
+                {(net.names, pin.name, pin.number) for net in flat.nets for pin in net.pins},
+                {
+                    (net.names, pin.name, pin.number)
+                    for net in reordered_flat.nets
+                    for pin in net.pins
+                },
+            )
+            self.assertTrue(_validate(reordered_path).require("valid"))
+
             override = base.occurrence_overrides[0]
-            targeted = replace(
+            inherited = replace(
                 base,
                 occurrence_overrides=(
                     replace(
                         override,
                         pins=(
-                            TerminalOccurrenceOverride("bus", number="9"),
                             TerminalOccurrenceOverride("bus", member=0, number="1"),
                             TerminalOccurrenceOverride("bus", member=1, number="2"),
-                            TerminalOccurrenceOverride("bus", member=2, number=""),
+                            TerminalOccurrenceOverride("bus", member=2, name="AUX"),
                         ),
                     ),
                 ),
             )
-            path = write_project(root / "bus-member", targeted, board)
-            self.assertTrue(_validate(path).require("valid"))
+            path = write_project(root / "bus-inherited", inherited, board)
+            with self.assertRaises(PlainEDAError) as caught:
+                _validate(path)
+            self.assertEqual(caught.exception.diagnostic.code, "PROJECT_PIN_MISMATCH")
+
+            restored = replace(
+                base,
+                occurrence_overrides=(
+                    replace(
+                        override,
+                        pins=(
+                            TerminalOccurrenceOverride("bus", member=2, name="AUX"),
+                            TerminalOccurrenceOverride("bus", member=1, number="2"),
+                            TerminalOccurrenceOverride("bus", number=""),
+                            TerminalOccurrenceOverride("bus", member=0, number="1"),
+                        ),
+                    ),
+                ),
+            )
+            swapped = replace(
+                board,
+                logical=bm.BoardLogical(
+                    (
+                        bm.Net("D2", ("R1.2",)),
+                        bm.Net("D1", ("R1.1",)),
+                    )
+                ),
+            )
+            path = write_project(root / "bus-swapped", restored, swapped)
+            with self.assertRaises(PlainEDAError) as caught:
+                _validate(path)
+            self.assertEqual(caught.exception.diagnostic.code, "PROJECT_CONNECTIVITY_MISMATCH")
 
     def test_public_cli_validates_retained_empty_terminal_source(self):
         with temporary_directory() as root:
@@ -358,3 +425,62 @@ class ProjectUnnumberedTests(unittest.TestCase):
                 connected_component_board(root / "fixture"),
             )
             self.assertEqual(cli.main(["validate", str(path), "--portable"]), 0)
+
+    def test_sparse_bus_fields_inherit_independently_and_do_not_cross_occurrences(self):
+        point = Point(D(0), D(0))
+        bus = Pin("bus", "D[2..0]", 0, point, point, bus=True)
+        base = _schematic()
+        symbol = replace(
+            base.symbols[0],
+            units=(Unit("main", (View("normal", pins=(bus,)),)),),
+            mappings=(PhysicalMapping("main", ((0, "9"),)),),
+        )
+        page = replace(
+            base.pages[0],
+            instances=(
+                Instance("R1", "part", "main", point),
+                Instance("R2", "part", "main", Point(D(100), D(0))),
+            ),
+            wires=(Wire((point, Point(D(10), D(0))), bus=True, name="D[2..0]"),),
+        )
+        occurrence = OccurrenceOverride(
+            ("main", "R1"),
+            pins=(
+                TerminalOccurrenceOverride("bus", name="DISPLAY"),
+                TerminalOccurrenceOverride("bus", member=0, number="1"),
+                TerminalOccurrenceOverride(
+                    "bus", member=2, properties=Table((("Marker", "x"),))
+                ),
+            ),
+        )
+        second = OccurrenceOverride(
+            ("main", "R2"),
+            pins=(TerminalOccurrenceOverride("bus", member=0, number="7"),),
+        )
+        schematic = replace(
+            base,
+            symbols=(symbol,),
+            pages=(page,),
+            occurrence_overrides=(occurrence, second),
+        )
+        flat = hierarchy.resolve(schematic, connectivity.compile(schematic))
+        pins = {}
+        for net in flat.nets:
+            for pin in net.pins:
+                pins.setdefault(pin.occurrence, []).append((pin.pin, pin.name, pin.number))
+        self.assertEqual(
+            sorted(pins[("main", "R1")]),
+            [
+                ("bus/member-0", "DISPLAY", "1"),
+                ("bus/member-1", "DISPLAY", "9"),
+                ("bus/member-2", "DISPLAY", "9"),
+            ],
+        )
+        self.assertEqual(
+            sorted(pins[("main", "R2")]),
+            [
+                ("bus/member-0", "D2", "7"),
+                ("bus/member-1", "D1", "9"),
+                ("bus/member-2", "D0", "9"),
+            ],
+        )

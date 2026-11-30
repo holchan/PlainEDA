@@ -24,7 +24,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Arc, Circle, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.values import EntityId, Units
-from plaineda.native.allegro.board import components, connections, drawing, routing
+from plaineda.native.allegro.board import components, drawing, routing
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.board.port import preflight as native_preflight
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
@@ -305,6 +305,7 @@ class BoardXNetAndNoConnectTests(unittest.TestCase):
                         base.logical, xnets=(m.XNet("PATH", ("NET_A", "NET_B"), bridges),)
                     ),
                 )
+                validate_board(board)
                 runtime = Mock()
                 adapter = AllegroBoardPort(runtime)
                 operations = (
@@ -366,83 +367,22 @@ class BoardXNetAndNoConnectTests(unittest.TestCase):
                 },
             )
 
-    def test_xnet_validation_plan_read_and_comparison(self):
+    def test_net_cannot_belong_to_two_xnets(self):
         with temporary_directory() as root:
             base = routed_component_board(root)
-            xnet_ab = m.XNet("XNET_AB", ("NET_B", "NET_A"), ("R1.2", "R1.1"))
-            board = replace(
-                base,
-                logical=replace(base.logical, xnets=(xnet_ab,)),
-            )
-            validate_board(board)
-            program = "\n".join(connections.xnets_plan(board))
-            self.assertIn('(axlDBCreateGroup "XNET_AB" "xnet"', program)
-            self.assertIn('(list "SIGNAL_MODEL" "XNET_AB")', program)
-
-            reordered = replace(
-                base,
-                logical=replace(
-                    base.logical,
-                    xnets=(m.XNet("XNET_AB", ("NET_A", "NET_B"), ("R1.1", "R1.2")),),
-                ),
-            )
-            self.assertTrue(compare(board, reordered))
-
-            # Overlapping XNet nets are refused
             with self.assertRaises(PlainEDAError) as caught:
                 overlapping = replace(
                     base,
                     logical=replace(
                         base.logical,
-                        xnets=(xnet_ab, m.XNet("XNET_2", ("NET_A",))),
+                        xnets=(
+                            m.XNet("PATH", ("NET_B", "NET_A"), ("R1.2", "R1.1")),
+                            m.XNet("SECOND", ("NET_A",)),
+                        ),
                     ),
                 )
                 validate_board(overlapping)
             self.assertEqual(caught.exception.diagnostic.code, "BOARD_OVERLAPPING_XNET")
-
-            # read_xnets reconstructs XNet from native observation
-            net_a = NativeObject(
-                "net-a", Fields.from_native(("objType", "net", "name", "NET_A")), None
-            )
-            net_b = NativeObject(
-                "net-b", Fields.from_native(("objType", "net", "name", "NET_B")), None
-            )
-            xnet_grp = NativeObject(
-                "grp-xnet",
-                Fields.from_native(
-                    (
-                        "objType",
-                        "group",
-                        "type",
-                        "XNET",
-                        "name",
-                        "XNET_AB",
-                        "groupMembers",
-                        (Foreign("net-a"), Foreign("net-b")),
-                    )
-                ),
-                None,
-            )
-            obs = Observation(
-                "design",
-                ("LAYOUT", "BOARD"),
-                (
-                    NativeObject(
-                        "design",
-                        Fields.from_native(("objType", "design", "groups", (Foreign("grp-xnet"),))),
-                        None,
-                    ),
-                    net_a,
-                    net_b,
-                    xnet_grp,
-                ),
-                (("paramDesign", Fields.from_native(("units", "millimeters", "accuracy", 4))),),
-                (),
-            )
-            self.assertEqual(
-                connections.read_xnets(obs),
-                (m.XNet("XNET_AB", ("NET_A", "NET_B")),),
-            )
 
     def test_no_connect_validation_plan_and_read(self):
         with temporary_directory() as root:

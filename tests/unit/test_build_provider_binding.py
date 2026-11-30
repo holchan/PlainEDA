@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from plaineda.application import capture_bindings
 from plaineda.board import engine as board_engine
 from plaineda.board import source as board_source
 from plaineda.board.capabilities import Feature, Gate, Profile, Status
@@ -18,6 +19,8 @@ from plaineda.native.capture.port import SchematicObservation
 from plaineda.schematic import engine as schematic_engine
 from plaineda.symbol import engine as symbol_engine
 from tests.support import directory_junction, temporary_directory
+
+BINDINGS = capture_bindings()
 
 
 class FakeBoardPort:
@@ -181,7 +184,13 @@ class BuildProviderBindingTests(unittest.TestCase):
                 provider,
                 alternate,
                 lambda: symbol_engine.build(
-                    source, destination, root / "state", port, replace=True, graph=graph
+                    source,
+                    destination,
+                    root / "state",
+                    port,
+                    BINDINGS.symbol_projection,
+                    replace=True,
+                    graph=graph,
                 ),
                 destination,
             )
@@ -204,7 +213,13 @@ class BuildProviderBindingTests(unittest.TestCase):
                 provider,
                 alternate,
                 lambda: schematic_engine.build(
-                    source, destination, root / "state", port, replace=True, graph=graph
+                    source,
+                    destination,
+                    root / "state",
+                    port,
+                    BINDINGS.schematic_projection,
+                    replace=True,
+                    graph=graph,
                 ),
                 destination,
             )

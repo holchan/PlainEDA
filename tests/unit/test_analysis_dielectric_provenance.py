@@ -243,6 +243,131 @@ class DielectricProvenanceTests(unittest.TestCase):
         readiness = table(loaded.display.require("readiness"))
         return tuple(table(issue) for issue in sequence(readiness.require("issues")))
 
+    def test_frequency_on_unbound_material_belongs_to_board_layer(self):
+        self.coupon()
+        self.replace(self.study, 'start = "4 GHz"', 'start = "1 GHz"')
+        technology = self.package / "coupon/board.sources/technology.toml"
+        self.replace(technology, 'name = "TOP"', 'name = "TOP"\nfrequency = 1')
+        loaded = self.load()
+        binding = table(table(loaded.display.require("materials")).require("COUPON_LAM"))
+        layers = tuple(table(layer) for layer in sequence(binding.require("layers")))
+        self.assertEqual([layer.require("name") for layer in layers], ["CORE"])
+        self.assertEqual(layers[0].require("function"), "dielectric")
+        self.assertEqual(layers[0].require("material"), "COUPON_LAM")
+        self.assertEqual(layers[0].require("board_scalar"), D("4.2"))
+        self.assertEqual(layers[0].require("disposition"), "bound")
+        midpoint = self.rows(loaded)[1]
+        self.assertEqual(table(midpoint.require("frequency")).require("value"), D("5.5e9"))
+        self.assertEqual(midpoint.require("relative_permittivity"), D("3.9"))
+        issues = [
+            issue for issue in self.readiness_issues(loaded)
+            if issue.require("code") == "MATERIAL_LAYER_PRECEDENCE_UNDEFINED"
+        ]
+        self.assertEqual(len(issues), 1)
+        self.assertIn("TOP", issues[0].require("message"))
+        self.assertEqual(
+            issues[0].require("location"), f'{technology}:layers[name="TOP"].frequency'
+        )
+
+    def test_layer_overrides_follow_shared_technology_and_temperature_independently(self):
+        self.coupon()
+        technology = self.package / "coupon/board.sources/technology.toml"
+        self.replace(technology, 'name = "TOP"', 'name = "TOP"\nfrequency = 1')
+        self.replace(technology, 'name = "CORE"', 'name = "CORE"\nfrequency = 0')
+        self.replace(
+            technology, '[[layers]]\nname = "TOP"',
+            '[[materials]]\nname = "SECOND_LAM"\ndielectric_constant = 7.1\n\n'
+            '[[layers]]\nname = "TOP"',
+        )
+        self.replace(
+            technology, '[[stackups]]',
+            '[[layers]]\nname = "SECOND_CORE"\nfunction = "dielectric"\n'
+            'material = "SECOND_LAM"\nthickness = 0.1\n\n[[stackups]]',
+        )
+        self.replace(
+            technology, '["TOP", "CORE", "BOTTOM"]',
+            '["TOP", "CORE", "SECOND_CORE", "BOTTOM"]',
+        )
+        second_curve = self.package / "studies/second.toml"
+        second_curve.write_text(
+            self.curve.read_text(encoding="utf-8")
+            .replace("COUPON_LAM", "SECOND_LAM")
+            .replace("4.2", "7.2").replace("3.6", "6.6"), encoding="utf-8",
+        )
+        self.replace(
+            self.study, '[[ports]]\nname = "input"',
+            '[materials.SECOND_LAM]\nref = "second.toml"\n\n[[ports]]\nname = "input"',
+        )
+        provider = self.package / "shared/technology.toml"
+        provider.parent.mkdir()
+        original = technology.read_text(encoding="utf-8")
+        header, layers = original.split("[[layers]]", 1)
+        layer_text, stackups = layers.split("[[stackups]]", 1)
+        declarations = layer_text.split("[[layers]]")
+        provider.write_text(
+            header + "".join("[[layers]]" + row for row in reversed(declarations))
+            + "[[stackups]]" + stackups, encoding="utf-8",
+        )
+        self.replace(
+            self.package / "coupon/board.toml",
+            'file = "board.sources/technology.toml"', 'ref = "../shared/technology.toml"',
+        )
+
+        def inspect_layers():
+            loaded = self.load()
+            bindings = table(loaded.display.require("materials"))
+            selected = {}
+            for material, layer_name in (("COUPON_LAM", "CORE"), ("SECOND_LAM", "SECOND_CORE")):
+                rows = sequence(table(bindings.require(material)).require("layers"))
+                self.assertEqual(len(rows), 1)
+                layer = table(rows[0])
+                self.assertEqual(layer.require("name"), layer_name)
+                selected[material] = layer
+            issues = [
+                issue for issue in self.readiness_issues(loaded)
+                if issue.require("code") == "MATERIAL_LAYER_PRECEDENCE_UNDEFINED"
+            ]
+            return loaded, selected, issues
+
+        loaded, selected, issues = inspect_layers()
+        self.assertEqual(selected["COUPON_LAM"].require("frequency"), D(0))
+        self.assertEqual(selected["COUPON_LAM"].require("disposition"), "override-unresolved")
+        self.assertEqual(selected["SECOND_LAM"].require("disposition"), "bound")
+        self.assertEqual(selected["SECOND_LAM"].require("board_scalar"), D("7.1"))
+        second = table(table(loaded.display.require("materials")).require("SECOND_LAM"))
+        self.assertEqual(table(sequence(second.require("evaluations"))[1]).require(
+            "relative_permittivity"), D("6.8"))
+        self.assertEqual(len(issues), 2)
+        self.assertEqual(
+            {issue.require("location") for issue in issues},
+            {f'{provider}:layers[name="{name}"].frequency' for name in ("TOP", "CORE")},
+        )
+        for issue in issues:
+            name = "TOP" if "TOP" in issue.require("location") else "CORE"
+            self.assertIn(name, issue.require("message"))
+
+        self.replace(provider, 'name = "CORE"\nfrequency = 0', 'name = "CORE"')
+        _, selected, issues = inspect_layers()
+        self.assertEqual(selected["COUPON_LAM"].require("disposition"), "bound")
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].require("location"), f'{provider}:layers[name="TOP"].frequency')
+        self.replace(self.study, 'temperature = "20 degC"', 'temperature = "30 degC"')
+        loaded, selected, issues = inspect_layers()
+        self.assertEqual(selected["COUPON_LAM"].require("disposition"), "unavailable")
+        self.assertEqual(self.rows(loaded), ())
+        self.assertEqual(len(issues), 1)
+        temperature_issues = [
+            issue for issue in self.readiness_issues(loaded)
+            if issue.require("code") == "MODEL_TEMPERATURE_UNCOVERED"
+        ]
+        self.assertEqual(len(temperature_issues), 2)
+        for issue in temperature_issues:
+            self.assertEqual(issue.require("location"), f"{self.study}:temperature")
+        self.replace(provider, 'name = "TOP"\nfrequency = 1', 'name = "TOP"')
+        _, selected, issues = inspect_layers()
+        self.assertEqual(issues, [])
+        self.assertEqual(selected["COUPON_LAM"].require("disposition"), "unavailable")
+
     def test_study_temperature_gates_evaluations_and_preserves_temperature_provenance(self):
         self.projection_coupon()
         baseline = self.load()

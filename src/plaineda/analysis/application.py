@@ -1,5 +1,6 @@
 """Domain-owned analysis source descriptors and offline study planning."""
 
+from decimal import Decimal
 from pathlib import Path
 from typing import cast
 
@@ -729,7 +730,7 @@ def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
             (
                 "Initial voltage",
                 f"{voltage.require('expression')} = "
-                f"{rc_response.signed_voltage(initial.require('value'))} V",
+                f"{rc_response.signed_voltage(cast(Decimal, initial.require('value')))} V",
             )
         )
     rows.append(("Native execution", str(readiness.require("status"))))

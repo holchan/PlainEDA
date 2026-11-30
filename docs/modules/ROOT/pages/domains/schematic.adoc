@@ -56,7 +56,11 @@ A bus Wire's explicit name, or its first nonblank alias when unnamed, defines it
 Connected Wires retain their own member indices even when their declared ranges run in opposite directions.
 Ranges accept two periods or a colon between signed endpoints, and a hyphen between unsigned endpoints, for example `DATA[3-0]` or `ADDR[0-3]`.
 The authored range spelling is retained; members follow the declared numeric order without leading zeroes.
-An explicit BusEntry selects at most one electrical bus member using case-insensitive names from its connected scalar conductor, including typed scene connections.
+An explicit BusEntry meets bus Wires at its `start` point and scalar Wires at its `end` point, including contacts inside a segment.
+Compilation and wire splitting use these same terminal roles; each terminal splits only its own conductor class.
+An entry selects at most one electrical bus member using case-insensitive names across the scalar conductors at `end` and buses at `start`, including typed scene connections.
+Multiple distinct matching members are refused with `BUS_MEMBER_AMBIGUOUS` at the entry; zero matches contribute no link.
+An incomplete entry remains in Page source. Independent Page name joins still apply without an entry.
 Wire segmentation does not change this validation; ordered aliases of the same member are equivalent.
 Named-net intent is distinct from a generated native net name.
 An effective `NoConnect` marker is recorded independently and keeps every marked terminal out of geometric wire contacts, wire splits and coincident pin joins.

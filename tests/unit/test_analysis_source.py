@@ -52,6 +52,109 @@ class AnalysisSourceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.application = source_registry()
 
+    def validate_json(self, path: Path, *, portable: bool = False) -> tuple[int, dict]:
+        output = io.StringIO()
+        arguments = ["validate", str(path), "--json"]
+        if portable:
+            arguments.append("--portable")
+        with redirect_stdout(output):
+            status = main(arguments)
+        return status, json.loads(output.getvalue())
+
+    def test_board_decoder_diagnostic_survives_dc_and_network_validation(self) -> None:
+        fixture = FIXTURE.parent / "board"
+        with tempfile.TemporaryDirectory(prefix="analysis board diagnostics ") as temporary:
+            root = Path(temporary) / "board"
+            shutil.copytree(fixture, root)
+            logical = root / "coupon/board.sources/logical.toml"
+            original = logical.read_bytes()
+            logical.write_bytes(original.replace(b"[[nets]]", b"[[nets]", 1))
+            paths = (
+                root / "coupon/board.toml",
+                root / "studies/dc-drop.toml",
+                root / "studies/channel.toml",
+            )
+            status, expected = self.validate_json(paths[0])
+            self.assertEqual(status, 1)
+            self.assertEqual(expected["error"], "INVALID_TOML")
+            self.assertEqual(expected["location"], str(logical.resolve()))
+            self.assertIn("line 3, column 7", expected["message"])
+            for path in paths[1:]:
+                with self.subTest(path=path):
+                    self.assertEqual(self.validate_json(path), (1, expected))
+            logical.write_bytes(original)
+            for path in paths:
+                with self.subTest(restored=path):
+                    status, result = self.validate_json(path)
+                    self.assertEqual(status, 0, result)
+
+    def test_missing_board_dependency_and_thermal_decoder_keep_board_locations(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="analysis missing board input ") as temporary:
+            root = Path(temporary)
+            shutil.copytree(FIXTURE.parent / "board", root / "board")
+            logical = root / "board/coupon/board.sources/logical.toml"
+            logical.unlink()
+            status, expected = self.validate_json(root / "board/coupon/board.toml")
+            self.assertEqual(status, 1)
+            self.assertEqual(expected["error"], "SOURCE_NOT_FOUND")
+            self.assertEqual(expected["location"], str(logical.resolve()))
+            for study in ("dc-drop.toml", "channel.toml"):
+                with self.subTest(study=study):
+                    self.assertEqual(
+                        self.validate_json(root / "board/studies" / study), (1, expected)
+                    )
+
+            thermal = root / "thermal-power-map"
+            shutil.copytree(FIXTURE.parent / "thermal-power-map", thermal)
+            shutil.copytree(FIXTURE.parent / "grouped-load", root / "grouped-load")
+            board = thermal / "board.toml"
+            original = board.read_bytes()
+            board.write_bytes(original.replace(b"[[footprints]]", b"[[footprints]", 1))
+            status, expected = self.validate_json(board)
+            self.assertEqual(status, 1)
+            self.assertEqual(expected["error"], "INVALID_TOML")
+            self.assertEqual(expected["location"], str(board.resolve()))
+            self.assertEqual(self.validate_json(thermal / "study.toml"), (1, expected))
+            board.write_bytes(original)
+            for path in (board, thermal / "study.toml"):
+                status, result = self.validate_json(path)
+                self.assertEqual(status, 0, result)
+
+    def test_invalid_and_nonportable_board_locators_identify_study_field(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="analysis board locators ") as temporary:
+            root = Path(temporary) / "board"
+            shutil.copytree(FIXTURE.parent / "board", root)
+            for name in ("dc-drop.toml", "channel.toml"):
+                manifest = root / "studies" / name
+                original = manifest.read_text(encoding="utf-8")
+                for locator, code, remedy in (
+                    ("coupon.brd", "BOARD_SOURCE_REQUIRED", "Select a relative board.toml source."),
+                    (
+                        (root / "coupon/board.toml").as_posix(),
+                        "NONPORTABLE_REFERENCE",
+                        "relative",
+                    ),
+                ):
+                    with self.subTest(study=name, locator=locator):
+                        manifest.write_text(
+                            original.replace("../coupon/board.toml", locator), encoding="utf-8"
+                        )
+                        status, result = self.validate_json(manifest, portable=True)
+                        self.assertEqual(status, 1)
+                        self.assertEqual(result["error"], code)
+                        self.assertEqual(result["location"], f"{manifest.resolve()}:board")
+                        self.assertIn(remedy, result["remedy"])
+                manifest.write_text(original, encoding="utf-8")
+                status, result = self.validate_json(manifest, portable=True)
+                self.assertEqual(status, 0, result)
+                value = self.application.load(manifest, context(), portable=True)
+                self.assertIn(
+                    Edge(
+                        str(manifest.resolve()), str((root / "coupon/board.toml").resolve()), "ref"
+                    ),
+                    value.snapshot.edges,
+                )
+
     def test_component_field_origins_identify_each_statement_operand(self) -> None:
         value = self.application.load(FIXTURE / "transient.toml", context(), portable=True)
         cases = (

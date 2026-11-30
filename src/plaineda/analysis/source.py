@@ -81,16 +81,7 @@ def _board_path(locator: str, path: Path, graph: SourceGraph) -> Path:
 def load_board(locator: str, path: Path, graph: SourceGraph) -> tuple[Path, board_model.Board]:
     board_path = _board_path(locator, path, graph)
     graph.record(str(path), str(board_path), "ref")
-    try:
-        resolved = board_source.load(board_path, graph)
-    except PlainEDAError as error:
-        diagnostic = error.diagnostic
-        raise PlainEDAError(
-            diagnostic.code,
-            diagnostic.message,
-            location(path, "board"),
-            diagnostic.remedy or "Repair the referenced Board source closure.",
-        ) from error
+    resolved = board_source.load(board_path, graph)
     return board_path, resolved.value
 
 

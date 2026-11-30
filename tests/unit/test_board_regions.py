@@ -440,6 +440,21 @@ def class_pair_region_board() -> m.Board:
     )
 
 
+def regional_spacing_self_pair_board() -> m.Board:
+    authored = class_pair_region_board()
+    return replace(
+        authored,
+        logical=m.BoardLogical(
+            nets=(m.Net("N_A", classes=m.NetClassMemberships(spacing="CLASS_A")),)
+        ),
+        constraints=replace(
+            authored.constraints,
+            net_classes=(m.NetClass("CLASS_A", m.NetClassDomain.SPACING),),
+            class_pairs=(m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE", "REGION_A"),),
+        ),
+    )
+
+
 class BoardRegionTests(unittest.TestCase):
     def test_simple_line_region_uses_supported_shared_shape_pipeline(self):
         authored = board()
@@ -1646,6 +1661,31 @@ class BoardRegionTests(unittest.TestCase):
             self.assertIn('region = "REGION_A"', text)
             self.assertEqual(len(loaded.value.constraints.class_pairs), 2)
         preflight(authored)
+        self.assertEqual(
+            {pair.region for pair in authored.constraints.class_pairs}, {None, "REGION_A"}
+        )
+
+    def test_class_pair_same_net_cset_is_admitted_by_offline_planning(self):
+        spacing = regional_spacing_self_pair_board()
+        same_net = replace(
+            spacing,
+            constraints=replace(
+                spacing.constraints,
+                csets=(replace(spacing.constraints.csets[0], family="same_net"),),
+            ),
+        )
+        preflight(same_net)
+        reason = PROFILE.gate(Feature.CLASS_CLASS_SPACING).reason
+        self.assertIn("Spacing or SameNet CSet", reason)
+        self.assertIn("offline planning", reason)
+        self.assertIn("Spacing CSet cases", reason)
+        self.assertIn("regional self-pairs", reason)
+        self.assertIn("global/regional coexistence", reason)
+
+    def test_region_profile_reason_names_single_rectangle_without_test_address(self):
+        reason = PROFILE.gate(Feature.REGIONS).reason
+        self.assertIn("single-rectangle case", reason)
+        self.assertNotIn("NativeBoardRegionTests.test_", reason)
 
     def test_regional_class_pair_accepts_reversed_source_order_and_canonicalizes(self):
         authored = class_pair_region_board()
@@ -1733,19 +1773,7 @@ class BoardRegionTests(unittest.TestCase):
             preflight(physical)
 
     def test_regional_spacing_self_pair_is_supported_when_class_is_populated(self):
-        authored = class_pair_region_board()
-        self_pair = replace(
-            authored,
-            logical=replace(
-                authored.logical,
-                nets=(m.Net("N_A", classes=m.NetClassMemberships(spacing="CLASS_A")),),
-            ),
-            constraints=replace(
-                authored.constraints,
-                net_classes=(m.NetClass("CLASS_A", m.NetClassDomain.SPACING),),
-                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE", "REGION_A"),),
-            ),
-        )
+        self_pair = regional_spacing_self_pair_board()
         preflight(self_pair)
         with temporary_directory() as root:
             manifest = source.write_source(self_pair, root / "board" / "board.toml")
@@ -1753,20 +1781,18 @@ class BoardRegionTests(unittest.TestCase):
         self.assertEqual(loaded.constraints.class_pairs, self_pair.constraints.class_pairs)
 
     def test_regional_spacing_self_pair_requires_direct_class_membership(self):
-        authored = class_pair_region_board()
-        unpopulated = replace(
-            authored,
-            logical=m.BoardLogical(
-                nets=(m.Net("N_B", classes=m.NetClassMemberships(spacing="CLASS_B")),)
-            ),
-            constraints=replace(
-                authored.constraints,
-                class_pairs=(m.ClassPair(("CLASS_A", "CLASS_A"), "CLEARANCE", "REGION_A"),),
-            ),
-        )
+        populated = regional_spacing_self_pair_board()
+        unpopulated = replace(populated, logical=m.BoardLogical())
         with self.assertRaises(PlainEDAError) as unsupported:
-            preflight(unpopulated)
+            with temporary_directory() as root:
+                manifest = source.write_source(unpopulated, root / "board" / "board.toml")
+                loaded = source.load(manifest).value
+            preflight(loaded)
         self.assertEqual(unsupported.exception.diagnostic.code, "BOARD_CLASS_PAIR_UNSUPPORTED")
+        self.assertEqual(
+            unsupported.exception.diagnostic.location,
+            "constraints.class_pairs[0].classes=CLASS_A",
+        )
 
     def test_regional_physical_self_pair_remains_unsupported(self):
         authored = class_pair_region_board()

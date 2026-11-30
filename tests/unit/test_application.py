@@ -301,7 +301,7 @@ class ApplicationTests(unittest.TestCase):
 
             self.assertEqual(status, 1)
             self.assertFalse(result["ok"])
-            self.assertEqual(result["error"], "OPERATION_FAILED")
+            self.assertEqual(result["error"], "WORKSPACE_CONFIGURATION_INVALID")
             self.assertIn("Initialization requires an empty directory", result["message"])
             self.assertEqual(extract_calls, [])
             self.assertEqual(native.read_bytes(), b"isolated native input")
@@ -326,7 +326,7 @@ class ApplicationTests(unittest.TestCase):
             working.mkdir()
             footprint = ROOT / "docs/examples/footprint/contacts-basics"
             cases = (
-                ("status", ["status", "--json"], 1, "No workspace found"),
+                ("status", ["status", "--json"], 1, "No workspace is selected."),
                 ("doctor", ["doctor", "--json"], 0, None),
                 ("help", ["--help"], 0, "usage: plaineda"),
                 ("validate", ["validate", str(footprint), "--json"], 0, None),
@@ -1504,7 +1504,7 @@ class ApplicationTests(unittest.TestCase):
                         self.assertEqual(status, 1)
                         assert result is not None
                         self.assertFalse(result["ok"])
-                        self.assertEqual(result["error"], failure_code)
+                        self.assertEqual(result["error"], failure_code, result)
                         self.assertEqual(result["message"], diagnostic_message)
                         self.assertEqual(result["location"], "native/timeout-attempt")
                         self.assertEqual(

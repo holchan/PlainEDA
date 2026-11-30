@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, freeze, table
+from plaineda.core.source_graph import Snapshot
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import (
     EntityId,
@@ -681,6 +682,7 @@ def _extract(
     accuracy: int | None = None,
     project_unit: str | None = None,
     project_accuracy: int | None = None,
+    project_snapshot: Snapshot | None = None,
     report_output: Path | None = None,
     mode: Literal["normal", "debug"] = "normal",
     keep_previous: bool = False,
@@ -872,6 +874,7 @@ def _extract(
             destination,
             state,
             inputs=((source, fingerprint),),
+            project_snapshot=project_snapshot,
             keep_previous=keep_previous,
         )
         reporter.complete("canonical_source_publication")
@@ -994,6 +997,7 @@ def _extract(
         destination,
         state,
         inputs=((source, fingerprint),),
+        project_snapshot=project_snapshot,
         keep_previous=keep_previous,
     )
     reporter.complete("canonical_source_publication")
@@ -1039,6 +1043,7 @@ def extract(
     accuracy: int | None = None,
     project_unit: str | None = None,
     project_accuracy: int | None = None,
+    project_snapshot: Snapshot | None = None,
     report_output: Path | None = None,
     mode: Literal["normal", "debug"] = "normal",
     artifact_tier: str | None = None,
@@ -1066,6 +1071,7 @@ def extract(
             accuracy=accuracy,
             project_unit=project_unit,
             project_accuracy=project_accuracy,
+            project_snapshot=project_snapshot,
             report_output=selected_report,
             mode=mode,
             keep_previous=keep_previous,

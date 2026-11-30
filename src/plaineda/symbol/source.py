@@ -241,6 +241,7 @@ def presentation(document: Table) -> Table:
         selected = drawing_from_data(geometry)
         if isinstance(selected, GeometryPath):
             document = document.with_field("geometry", geometry_source_data(selected))
+        document = omit(document, style="solid", width=0, fill="hollow", hatch=0)
     font = document.get("font")
     if isinstance(font, Table):
         font = omit(
@@ -274,10 +275,6 @@ def presentation(document: Table) -> Table:
         displays=(),
         locked=False,
         arc_bounds=(),
-        style="solid",
-        width=0,
-        fill="hollow",
-        hatch=0,
     )
 
 

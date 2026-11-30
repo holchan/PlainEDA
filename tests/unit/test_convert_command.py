@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 import unittest
@@ -23,6 +24,7 @@ from plaineda.board.source import load as load_board
 from plaineda.board.source import write_source
 from plaineda.cli import main
 from plaineda.commands import convert as convert_command
+from plaineda.core import transactions
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import dumps, load, sequence, table
 from plaineda.core.geometry import Circle, Point
@@ -784,18 +786,28 @@ class ConvertCommandTests(unittest.TestCase):
                 prepare = convert_command._convert_source_package
                 commit = convert_command.PublicationGroup.commit
 
-                def edit_project():
-                    project.write_text(project.read_text().replace("accuracy = 2", "accuracy = 4"))
+                def edit_project(target_project=project):
+                    target_project.write_text(
+                        target_project.read_text().replace("accuracy = 2", "accuracy = 4")
+                    )
 
-                def prepare_with_edit(*args, **kwargs):
-                    edit_project()
-                    return prepare(*args, **kwargs)
+                def prepare_with_edit(
+                    *args, _prepare=prepare, _edit_project=edit_project, **kwargs
+                ):
+                    _edit_project()
+                    return _prepare(*args, **kwargs)
 
-                def commit_with_edit(group, validate=None):
-                    if timing == "after-replacement":
-                        return commit(group, edit_project)
-                    edit_project()
-                    return commit(group, validate)
+                def commit_with_edit(
+                    group,
+                    validate=None,
+                    _timing=timing,
+                    _commit=commit,
+                    _edit_project=edit_project,
+                ):
+                    if _timing == "after-replacement":
+                        return _commit(group, _edit_project)
+                    _edit_project()
+                    return _commit(group, validate)
 
                 target = (
                     patch.object(convert_command, "_convert_source_package", prepare_with_edit)
@@ -807,7 +819,7 @@ class ConvertCommandTests(unittest.TestCase):
 
                 self.assertEqual(code, 1, output)
                 diagnostic = json.loads(output)
-                self.assertEqual(diagnostic["error"], "INPUT_CHANGED")
+                self.assertEqual(diagnostic["error"], "INPUT_CHANGED", output)
                 self.assertEqual(Path(diagnostic["location"]), project)
                 self.assertNotIn('"ok":true', output)
                 self.assertEqual(content_digest(package), before)
@@ -825,6 +837,143 @@ class ConvertCommandTests(unittest.TestCase):
                 self.assertEqual(report.require("target_units"), "mil")
                 self.assertEqual(report.require("target_accuracy"), 4)
                 self.assertEqual(content_digest(package), before)
+
+    @unittest.skipUnless(os.name == "nt", "Windows file sharing semantics")
+    def test_project_edit_rollback_retries_shared_report_without_losing_diagnostic(self):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            project = self.project(workspace, units="mm", accuracy=2)
+            package = self.footprint(workspace, root)
+            before = content_digest(package)
+            destination = root / "converted-footprint"
+            arguments = [
+                "convert",
+                str(package / "footprint.toml"),
+                "--unit",
+                "mil",
+                "--project",
+                str(project),
+                "--output",
+                str(destination),
+                "--workspace",
+                str(workspace.root),
+                "--json",
+            ]
+            commit = convert_command.PublicationGroup.commit
+            handles = []
+
+            def commit_with_shared_report(group, validate=None):
+                def edit_and_open_report():
+                    project.write_bytes(
+                        project.read_bytes().replace(b"accuracy = 2", b"accuracy = 4")
+                    )
+                    handles.append(group.publications[1].destination.open("rb"))
+
+                return commit(group, edit_and_open_report)
+
+            def release_report(_delay):
+                handles[0].close()
+
+            try:
+                with (
+                    patch.object(
+                        convert_command.PublicationGroup, "commit", commit_with_shared_report
+                    ),
+                    patch.object(transactions.time, "sleep", side_effect=release_report) as wait,
+                ):
+                    code, output = self.invoke(arguments)
+                self.assertEqual(wait.call_count, 1)
+            finally:
+                for handle in handles:
+                    handle.close()
+
+            self.assertEqual(code, 1, output)
+            diagnostic = json.loads(output)
+            self.assertEqual(diagnostic["error"], "INPUT_CHANGED", output)
+            self.assertEqual(Path(diagnostic["location"]), project)
+            self.assertEqual(content_digest(package), before)
+            self.assertFalse(destination.exists())
+            reports = workspace.root / workspace.paths.analysis / "unit-conversions"
+            self.assertEqual(list(reports.glob("*.toml")), [])
+            code, output = self.invoke(arguments)
+            self.assertEqual(code, 0, output)
+            self.assertEqual(read_footprint(destination).units, Units("mil", 4))
+
+    def test_project_edit_rollback_sharing_retry_preserves_conflicts_and_errors(self):
+        for scenario in ("conflict", "persistent", "access-denied"):
+            with self.subTest(scenario=scenario):
+                self.check_project_edit_rollback_error(scenario)
+
+    def check_project_edit_rollback_error(self, scenario):
+        with temporary_directory() as root:
+            workspace = self.workspace(root)
+            project = self.project(workspace, units="mm", accuracy=2)
+            package = self.footprint(workspace, root)
+            before = content_digest(package)
+            destination = root / "converted-footprint"
+            arguments = [
+                "convert",
+                str(package / "footprint.toml"),
+                "--unit",
+                "mil",
+                "--project",
+                str(project),
+                "--output",
+                str(destination),
+                "--workspace",
+                str(workspace.root),
+                "--json",
+            ]
+            commit = convert_command.PublicationGroup.commit
+            replace = transactions.os.replace
+            report = None
+            attempts = []
+
+            def commit_with_edit(group, validate=None):
+                def edit_project():
+                    nonlocal report
+                    project.write_bytes(
+                        project.read_bytes().replace(b"accuracy = 2", b"accuracy = 4")
+                    )
+                    report = group.publications[1].destination
+
+                return commit(group, edit_project)
+
+            def reject_report_rollback(source, target):
+                if source == report:
+                    attempts.append(source)
+                    error = PermissionError(13, "injected rollback sharing failure", str(source))
+                    error.winerror = 5 if scenario == "access-denied" else 32
+                    raise error
+                return replace(source, target)
+
+            def during_retry(_delay):
+                if scenario == "conflict":
+                    report.write_bytes(b"concurrent report edit")
+
+            with (
+                patch.object(convert_command.PublicationGroup, "commit", commit_with_edit),
+                patch.object(transactions.os, "replace", side_effect=reject_report_rollback),
+                patch.object(transactions.time, "sleep", side_effect=during_retry) as wait,
+            ):
+                code, output = self.invoke(arguments)
+
+            self.assertEqual(code, 1, output)
+            diagnostic = json.loads(output)
+            if scenario == "conflict":
+                self.assertEqual(diagnostic["error"], "ROLLBACK_CONFLICT", output)
+                self.assertEqual(report.read_bytes(), b"concurrent report edit")
+            else:
+                self.assertEqual(diagnostic["error"], "OPERATION_FAILED", output)
+                self.assertIn("injected rollback sharing failure", diagnostic["message"])
+            self.assertEqual(
+                len(attempts), {"conflict": 1, "persistent": 12, "access-denied": 2}[scenario]
+            )
+            self.assertEqual(
+                wait.call_count, {"conflict": 1, "persistent": 10, "access-denied": 0}[scenario]
+            )
+            self.assertEqual(content_digest(package), before)
+            self.assertFalse(destination.exists())
 
     def test_discovered_project_edit_refuses_in_place_board_without_losing_inputs(self):
         with temporary_directory() as root:

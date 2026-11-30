@@ -117,6 +117,7 @@ class BoardNetworkStudy:
     sweep_stop: Quantity
     sampling: str
     return_status: str
+    layer_frequency_issues: tuple[Table, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -197,6 +197,14 @@ def _to_footprint_library(materials: tuple[m.Material, ...]) -> fp_materials.Lib
 
 
 def _from_footprint_material(mat: fp_materials.Material) -> m.Material:
+    location = f"technology.materials[name={mat.name}]"
+    if mat.thickness is not None or mat.flags:
+        field = "default thickness" if mat.thickness is not None else "flags"
+        raise PlainEDAError(
+            "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED",
+            f"Material '{mat.name}' {field} cannot be reproduced by Board scalars.",
+            location,
+        )
     dielectric_constant: Decimal | None = None
     loss_tangent: Decimal | None = None
     conductivity: Decimal | None = None
@@ -215,7 +223,7 @@ def _from_footprint_material(mat: fp_materials.Material) -> m.Material:
                 thermal_conductivity = model.rows[0][1] / Decimal(100)
             if model.rows[0][2] > 0:
                 density = model.rows[0][2]
-    return m.Material(
+    converted = m.Material(
         name=mat.name,
         dielectric_constant=dielectric_constant,
         loss_tangent=loss_tangent,
@@ -223,6 +231,20 @@ def _from_footprint_material(mat: fp_materials.Material) -> m.Material:
         thermal_conductivity=thermal_conductivity,
         density=density,
     )
+    encoded = _to_footprint_library((converted,)).materials[0]
+    if encoded != mat or converted == m.Material(mat.name):
+        encoded_models = {model.kind: model for model in encoded.models}
+        unsupported = next(
+            (model.kind for model in mat.models if encoded_models.get(model.kind) != model),
+            "missing",
+        )
+        raise PlainEDAError(
+            "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED",
+            f"Material '{mat.name}' {unsupported} model cannot be reproduced by Board "
+            "scalars: sample coordinates, coefficients or model metadata differ.",
+            location,
+        )
+    return converted
 
 
 def _encode_decimal(value: Decimal) -> str:
@@ -602,22 +624,18 @@ def layers(observed: Observation) -> m.BoardTechnology:
 def _decode_materials(observed: Observation, bootstrap: Observation) -> tuple[m.Material, ...]:
     obs_inv = dict(observed.inventory)
     if isinstance(obs_inv.get("material_library"), str):
-        lib = allegro_materials.observe(observed)
-        base_inv = dict(bootstrap.inventory)
-        base_names: dict[str, m.Material] = {}
-        if isinstance(base_inv.get("material_library"), str):
-            for item in allegro_materials.observe(bootstrap).materials:
-                converted = _from_footprint_material(item)
-                base_names[converted.name.casefold()] = converted
-        result: list[m.Material] = []
-        seen_keys: set[str] = set()
-        for item in lib.materials:
-            converted = _from_footprint_material(item)
-            key = converted.name.casefold()
-            if key not in seen_keys and base_names.get(key) != converted:
-                seen_keys.add(key)
-                result.append(converted)
-        return tuple(result)
+        defaults = allegro_materials.defaults()
+        lib = allegro_materials.observe(observed).apply(defaults)
+        baseline = allegro_materials.observe(bootstrap).apply(defaults)
+        delta = lib.delta(baseline)
+        if delta.removed:
+            name = delta.removed[0]
+            raise PlainEDAError(
+                "BOARD_NATIVE_TECHNOLOGY_UNCLASSIFIED",
+                f"Material '{name}' removal cannot be reproduced by Board scalars.",
+                f"technology.materials[name={name}]",
+            )
+        return tuple(_from_footprint_material(item) for item in delta.materials)
     raw = obs_inv.get("board_materials")
     if not isinstance(raw, tuple):
         return ()
@@ -628,7 +646,7 @@ def _decode_materials(observed: Observation, bootstrap: Observation) -> tuple[m.
             mat = _decode_axl_material_entry(entry)
             if mat is not None:
                 baseline_by_name[mat.name.casefold()] = mat
-    result = []
+    result: list[m.Material] = []
     seen_by_name: dict[str, m.Material] = {}
     for entry in raw:
         mat = _decode_axl_material_entry(entry)

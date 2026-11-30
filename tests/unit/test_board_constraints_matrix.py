@@ -113,12 +113,12 @@ class BoardConstraintsMatrixTests(unittest.TestCase):
             path, _, anchor = target.partition("#")
             linked_page = ROOT / "docs/modules/ROOT/pages" / path
             self.assertTrue(linked_page.is_file(), target)
-            if anchor == "_class_class_relations":
+            if anchor == "class-class-relations":
                 guide = linked_page.read_text(encoding="utf-8")
                 self.assertIn("=== Class-Class relations", guide)
                 self.assertIn("docs/examples/board/generic-csets/", guide)
         self.assertIn("xref:domains/board.adoc[", page)
-        self.assertIn("xref:domains/board.adoc#_class_class_relations[", page)
+        self.assertIn("xref:domains/board.adoc#class-class-relations[", page)
         self.assertIn("docs/examples/board/generic-csets/board.toml", page)
         self.assertIn("link:{attachmentsdir}/developer/" + MATRIX.name + "[", page)
 

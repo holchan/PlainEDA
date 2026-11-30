@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, suppress
 from pathlib import Path
@@ -583,23 +584,30 @@ class Publication(AbstractContextManager["Publication"]):
     def _restore_published(self) -> None:
         if self.published is None or self.writer is None:
             raise PlainEDAError("ROLLBACK_NOT_OWNED", "This publication cannot be rolled back.")
-        self._guard_destination_bindings()
-        if not self.writer.owns():
-            raise PlainEDAError("ROLLBACK_NOT_OWNED", "This publication cannot be rolled back.")
-        if (
-            content_digest(self.destination) != self.published
-            or content_digest(self.backup) != self.initial
-        ):
-            self._journal("rollback_conflict")
-            raise PlainEDAError(
-                "ROLLBACK_CONFLICT",
-                "Concurrent destination edits were preserved.",
-                str(self.destination),
-                "Inspect the retained previous and candidate generations.",
-            )
-        self._journal("rollback_pending")
-        self._guard_destination_bindings()
-        os.replace(self.destination, self.staged)
+        for attempt in range(6):
+            self._guard_destination_bindings()
+            if not self.writer.owns():
+                raise PlainEDAError("ROLLBACK_NOT_OWNED", "This publication cannot be rolled back.")
+            if (
+                content_digest(self.destination) != self.published
+                or content_digest(self.backup) != self.initial
+            ):
+                self._journal("rollback_conflict")
+                raise PlainEDAError(
+                    "ROLLBACK_CONFLICT",
+                    "Concurrent destination edits were preserved.",
+                    str(self.destination),
+                    "Inspect the retained previous and candidate generations.",
+                )
+            self._journal("rollback_pending")
+            self._guard_destination_bindings()
+            try:
+                os.replace(self.destination, self.staged)
+                break
+            except PermissionError as error:
+                if getattr(error, "winerror", None) != 32 or attempt == 5:
+                    raise
+                time.sleep(0.01 * 2**attempt)
         self._guard_destination_bindings()
         if content_digest(self.staged) != self.published:
             if not self.destination.exists():

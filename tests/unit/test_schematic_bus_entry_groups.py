@@ -8,13 +8,14 @@ from tempfile import TemporaryDirectory
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
-from plaineda.schematic.connectivity import compile
+from plaineda.schematic.connectivity import compile, split_wires
 from plaineda.schematic.engine import load, write_sources
 from plaineda.schematic.model import (
     Alias,
     BusEntry,
     Connection,
     ConnectionRole,
+    Instance,
     Page,
     Schematic,
     Wire,
@@ -55,7 +56,135 @@ def scene(*, split_bus: bool = False, lower_case: bool = False) -> Schematic:
     )
 
 
+def terminal_scene() -> Schematic:
+    symbol = Symbol(
+        "bus-pin",
+        "Bus pin",
+        (Unit("main", (View("normal", (Pin("p", "D[1..0]", 0, p(0, 0), p(0, 0), bus=True),)),)),),
+    )
+    return Schematic(
+        "terminals",
+        "Terminals",
+        (Page(
+            "p",
+            "Page",
+            instances=(Instance("U1", symbol.id, "main", p(0, 0)),),
+            wires=(
+                Wire((p(0, 0), p(100, 0)), bus=True),
+                Wire((p(50, 10), p(70, 10)), name="D0"),
+            ),
+            bus_entries=(BusEntry(p(50, 0), p(60, 10)),),
+        ),),
+        symbols=(symbol,),
+    )
+
+
 class BusEntryGroupTests(unittest.TestCase):
+    def assert_tap(self, value: Schematic, *, connected: bool) -> None:
+        result = compile(value)
+        scalar = next(net.id for net in result.nets if ("p", wire_selector(1)) in net.wires)
+        self.assertNotEqual(scalar, result.bus_pin_nets[("p", "U1", "p", 0)])
+        self.assertEqual(scalar == result.bus_pin_nets[("p", "U1", "p", 1)], connected)
+
+    def test_declared_terminals_contact_segment_interiors(self) -> None:
+        value = terminal_scene()
+        page = value.pages[0]
+        for entries, connected, counts in (
+            (page.bus_entries, True, (2, 2)),
+            ((BusEntry(p(60, 10), p(50, 0)),), False, (1, 1)),
+            ((), False, (1, 1)),
+        ):
+            with self.subTest(entries=entries):
+                candidate = replace(page, bus_entries=entries)
+                self.assert_tap(replace(value, pages=(candidate,)), connected=connected)
+                segments = split_wires(candidate, value.symbols)
+                self.assertEqual(
+                    (sum(w.bus for w in segments), sum(not w.bus for w in segments)), counts
+                )
+                self.assertEqual(candidate.bus_entries, entries)
+
+    def test_each_terminal_splits_only_its_conductor_class(self) -> None:
+        value = terminal_scene()
+        page = value.pages[0]
+        wires = (page.wires[0], replace(page.wires[1], points=(p(50, -10), p(50, 10))))
+        for entry, counts in (
+            (BusEntry(p(50, 0), p(60, 20)), (2, 1)),
+            (BusEntry(p(60, 20), p(50, 0)), (1, 2)),
+        ):
+            with self.subTest(entry=entry):
+                candidate = replace(page, wires=wires, bus_entries=(entry,))
+                self.assert_tap(replace(value, pages=(candidate,)), connected=False)
+                segments = split_wires(candidate, value.symbols)
+                self.assertEqual(
+                    (sum(w.bus for w in segments), sum(not w.bus for w in segments)), counts
+                )
+
+    def test_scalar_crossings_at_bus_terminal_survive_splitting(self) -> None:
+        value = terminal_scene()
+        page = value.pages[0]
+        page = replace(page, wires=(*page.wires,
+            Wire((p(40, 0), p(60, 0)), name="CTRL"),
+            Wire((p(50, -5), p(50, 5)), name="EN"),
+        ))
+        segments = split_wires(page, value.symbols)
+        self.assertEqual(len(segments), 6)
+        for wires in (page.wires, segments):
+            result = compile(replace(value, pages=(replace(page, wires=wires),)))
+            nets = [next(net.id for net in result.nets if name in net.names)
+                    for name in ("CTRL", "EN", "D0")]
+            self.assertEqual(len(set(nets)), 3)
+            self.assertEqual(nets[2], result.bus_pin_nets[("p", "U1", "p", 1)])
+
+    def test_crossing_scalar_members_are_ambiguous_at_entry(self) -> None:
+        value = terminal_scene()
+        page = value.pages[0]
+        crossing = Wire((p(60, 5), p(60, 15)), name="D1")
+        for scalars in ((page.wires[1], crossing), (crossing, page.wires[1])):
+            candidate = replace(page, wires=(page.wires[0], *scalars))
+            without = compile(replace(value, pages=(replace(candidate, bus_entries=()),)))
+            scalar_nets = [next(net.id for net in without.nets if name in net.names)
+                           for name in ("D0", "D1")]
+            self.assertNotEqual(*scalar_nets)
+            with self.assertRaises(PlainEDAError) as caught:
+                compile(replace(value, pages=(candidate,)))
+            self.assertEqual(caught.exception.diagnostic.code, "BUS_MEMBER_AMBIGUOUS")
+            self.assertEqual(caught.exception.diagnostic.location, "p/bus_entries[0]")
+
+    def test_equal_member_indices_on_distinct_bus_roots_are_ambiguous(self) -> None:
+        buses = (
+            Wire((p(0, 0), p(100, 0)), bus=True, name="D[0..1]"),
+            Wire((p(50, -20), p(50, 20)), bus=True, name="D[0..2]"),
+        )
+        scalar = Wire((p(50, 10), p(70, 10)), name="D0")
+        for ordered_buses in (buses, tuple(reversed(buses))):
+            with self.subTest(buses=ordered_buses):
+                page = Page("p", "Page", wires=(*ordered_buses, scalar))
+                value = Schematic("entry", "Entry", (page,))
+                compile(value)
+                page = replace(page, bus_entries=(BusEntry(p(50, 0), p(60, 10)),))
+                with self.assertRaises(PlainEDAError) as caught:
+                    compile(replace(value, pages=(page,)))
+                self.assertEqual(caught.exception.diagnostic.code, "BUS_MEMBER_AMBIGUOUS")
+                self.assertEqual(caught.exception.diagnostic.location, "p/bus_entries[0]")
+
+    def test_named_bus_members_join_by_page_name_without_entry(self) -> None:
+        value = terminal_scene()
+        page = value.pages[0]
+        page = replace(page, bus_entries=(), wires=(
+            replace(page.wires[0], name="D[1..0]"), page.wires[1]
+        ))
+        self.assert_tap(replace(value, pages=(page,)), connected=True)
+
+    def test_incomplete_entry_remains_authored_source(self) -> None:
+        value = terminal_scene()
+        page = replace(value.pages[0], wires=value.pages[0].wires[:1])
+        value = replace(value, pages=(page,))
+        self.assertEqual(len(split_wires(page, value.symbols)), 2)
+        with TemporaryDirectory() as directory:
+            source = write_sources(value, Path(directory) / "source")
+            observed = load(source).value
+        self.assertEqual(observed.pages[0].bus_entries, page.bus_entries)
+
     def test_connected_scalar_names_cannot_select_multiple_members(self) -> None:
         for split_bus in (False, True):
             for lower_case in (False, True):

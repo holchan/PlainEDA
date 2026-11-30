@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from plaineda.application import BuildControls, BuildRequest, Context, ExtractRequest
 from plaineda.application import state_directory as state_directory
+from plaineda.commands.artifacts import validation_options
 from plaineda.commands.parsing import CommandGroup as CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, table
@@ -39,6 +40,7 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     )
     validate.set_defaults(compatibility_alias="validate")
     validate.add_argument("artifact", help="Package path or footprint: reference")
+    validation_options(validate)
     inspect = commands.add_parser("inspect", help="Inspect native DRA or one canonical section")
     inspect.add_argument("artifact", help="Package path or footprint: reference")
     inspect.add_argument("--section", help="Select one resolved section")
@@ -203,7 +205,12 @@ def run(
         from plaineda.commands.artifacts import source_operation
 
         return source_operation(
-            action, Path(args.artifact), Context(resolver, workspace), args.json, domain="footprint"
+            action,
+            Path(args.artifact),
+            Context(resolver, workspace),
+            args.json,
+            portable=getattr(args, "portable", False),
+            domain="footprint",
         )
     if action == "new":
         from plaineda.application import CreateRequest, registry

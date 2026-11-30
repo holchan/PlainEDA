@@ -3,9 +3,11 @@
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
-from plaineda.analysis.interpolation import linear
+from plaineda.analysis.interpolation import linear_rational
+from plaineda.analysis.quantities import decimal_from_rational
 from plaineda.board.model import Board
 from plaineda.core.composition import field_path
 from plaineda.core.diagnostics import PlainEDAError
@@ -26,6 +28,7 @@ class MetalBinding:
     rows: tuple[tuple[Decimal, ...], ...]
     interpolation: str | None
     board_scalar: Decimal | None
+    conductivity: Fraction | None
     evaluation: Table | None
     row_indices: tuple[int, ...]
     layers: tuple[Table, ...]
@@ -64,7 +67,7 @@ def _issue(code: str, location: str, message: str) -> Table:
 
 def _evaluate(
     rows: tuple[tuple[Decimal, ...], ...], temperature: Decimal, policy: str | None
-) -> tuple[Table | None, tuple[int, ...], str]:
+) -> tuple[Table | None, tuple[int, ...], str, Fraction | None]:
     ordered = sorted((row[0], row[1], index) for index, row in enumerate(rows))
     for coordinate, sigma, index in ordered:
         if coordinate == temperature:
@@ -80,15 +83,17 @@ def _evaluate(
                 ),
                 (index,),
                 "",
+                Fraction(sigma),
             )
     if temperature < ordered[0][0] or temperature > ordered[-1][0]:
-        return None, (), "MODEL_TEMPERATURE_UNCOVERED"
+        return None, (), "MODEL_TEMPERATURE_UNCOVERED", None
     if policy is None:
-        return None, (), "INTERPOLATION_REQUIRED"
+        return None, (), "INTERPOLATION_REQUIRED", None
     upper = next(index for index, row in enumerate(ordered) if row[0] > temperature)
     lo, low_value, low_row = ordered[upper - 1]
     hi, high_value, high_row = ordered[upper]
-    value, rounded = linear(temperature, lo, hi, low_value, high_value)
+    coefficient = linear_rational(temperature, lo, hi, low_value, high_value)
+    value, rounded = decimal_from_rational(coefficient)
     return (
         _document(
             {
@@ -101,6 +106,35 @@ def _evaluate(
         ),
         (low_row, high_row),
         "",
+        coefficient,
+    )
+
+
+def _within_number_bounds(value: Fraction) -> bool:
+    """Match the bounded Analysis-number magnitude contract without Decimal rounding."""
+    magnitude = abs(value)
+    return magnitude < Fraction(10**101) and magnitude >= Fraction(1, 10**100)
+
+
+def _sheet_resistance(conductivity: Fraction, thickness: Decimal, millimeters: Decimal) -> Table:
+    """Render 1/(sigma*t) using exact decimal inputs and Analysis rounding policy."""
+    thickness_m = Fraction(thickness) * Fraction(millimeters) / 1000
+    quotient = Fraction(1, 1) / (conductivity * thickness_m)
+    if not _within_number_bounds(quotient):
+        return _document({"sheet_resistance_limitation": {"reason": "product-number-bounds"}})
+    try:
+        value, rounded = decimal_from_rational(quotient, round_terminating_over_limit=True)
+    except PlainEDAError as error:
+        if error.diagnostic.code != "INVALID_NUMBER":
+            raise
+        return _document({"sheet_resistance_limitation": {"reason": "product-number-bounds"}})
+    if not _within_number_bounds(Fraction(value)):
+        return _document({"sheet_resistance_limitation": {"reason": "product-number-bounds"}})
+    return _document(
+        {
+            "sheet_resistance": _quantity(value, "ohm/sq"),
+            "rounded": rounded,
+        }
     )
 
 
@@ -190,7 +224,7 @@ def resolve(
                     "Metal conductivity must be positive.",
                     f"{target}:{selector}.rows[index={index}]",
                 )
-        evaluation, row_indices, issue = _evaluate(model.rows, temperature, policy)
+        evaluation, row_indices, issue, conductivity = _evaluate(model.rows, temperature, policy)
         problems: list[Table] = []
         if issue:
             issue_location = (
@@ -229,6 +263,21 @@ def resolve(
                 item = item.with_field("disposition", "bound").with_field(
                     "effective_conductivity", evaluation.require("conductivity")
                 )
+                if layer.thickness is None:
+                    item = item.with_field(
+                        "sheet_resistance_limitation",
+                        Table((("reason", "missing-thickness"),)),
+                    )
+                elif layer.thickness == 0:
+                    item = item.with_field(
+                        "sheet_resistance_limitation",
+                        Table((("reason", "zero-thickness"),)),
+                    )
+                elif conductivity is not None:
+                    for name, value in _sheet_resistance(
+                        conductivity, layer.thickness, board.units.millimeters
+                    ).entries:
+                        item = item.with_field(name, value)
             layers.append(item)
         bindings.append(
             MetalBinding(
@@ -239,6 +288,7 @@ def resolve(
                 model.rows,
                 policy,
                 bulk.conductivity,
+                conductivity,
                 evaluation,
                 row_indices,
                 tuple(layers),
@@ -304,8 +354,16 @@ def semantic(bindings: tuple[MetalBinding, ...]) -> Table:
     )
 
 
-def provenance(binding: MetalBinding, owner: Path, graph: SourceGraph) -> tuple[Provenance, ...]:
-    """Locate the study temperature and original contributing model rows."""
+def provenance(
+    binding: MetalBinding,
+    owner: Path,
+    graph: SourceGraph,
+    *,
+    layer_name: str | None = None,
+    board: Board | None = None,
+    board_path: Path | None = None,
+) -> tuple[Provenance, ...]:
+    """Locate temperature, contributing model rows and optional layer inputs."""
     origins = list(explain(graph, graph.document(owner), ("temperature",), owner))
     selector = f"materials[name={canonical_json(binding.material)}].models[type=metal].rows"
     for index in binding.row_indices:
@@ -317,4 +375,34 @@ def provenance(binding: MetalBinding, owner: Path, graph: SourceGraph) -> tuple[
                 binding.source,
             )
         )
+    if layer_name is not None:
+        study_document = graph.document(owner)
+        relation = table(table(study_document.require("materials")).require(binding.board_material))
+        binding_path = _field(binding.board_material)
+        for field in ("ref", "material", "interpolation"):
+            if relation.get(field) is not None:
+                origins.extend(
+                    explain(
+                        graph,
+                        study_document,
+                        field_path(f"{binding_path}.{field}"),
+                        owner,
+                    )
+                )
+        if board is not None and board_path is not None:
+            layer = next(item for item in board.technology.layers if item.name == layer_name)
+            layer_field = f"technology.layers[name={canonical_json(layer_name)}]"
+            board_document = graph.document(board_path)
+            for field in ("material", "thickness"):
+                if field == "thickness" and layer.thickness is None:
+                    continue
+                origins.extend(
+                    explain(
+                        graph,
+                        board_document,
+                        field_path(f"{layer_field}.{field}"),
+                        board_path,
+                    )
+                )
+            origins.extend(explain(graph, board_document, ("units",), board_path))
     return tuple(dict.fromkeys(origins))

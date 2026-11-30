@@ -585,7 +585,7 @@ class SourceCloneTests(unittest.TestCase):
                     ]
                 )
 
-                def published():
+                def published(nested=nested, destination=destination, read=read):
                     if nested:
                         return load_board(destination / "board.toml").value.footprints[0].footprint
                     return read(destination)

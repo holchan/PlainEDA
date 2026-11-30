@@ -202,6 +202,21 @@ def _normalized_csets(
                 cset.family == "physical"
                 and rule.name == "vias"
                 and isinstance(rule.value, tuple)
+            ):
+                for member_index, member in enumerate(rule.value):
+                    if ":" in member:
+                        raise PlainEDAError(
+                            "NATIVE_CAPABILITY_UNAVAILABLE",
+                            f"Physical Via List member {member!r} contains Allegro's ':' "
+                            "delimiter; the DRA would interpret it as multiple padstack names.",
+                            f"csets[{index}].rules.vias[{member_index}]",
+                            "Use a padstack name without ':' for this DRA route; the authored "
+                            "list is left unchanged.",
+                        )
+            if (
+                cset.family == "physical"
+                and rule.name == "vias"
+                and isinstance(rule.value, tuple)
                 and len(rule.value) != len(set(rule.value))
             ):
                 raise PlainEDAError(

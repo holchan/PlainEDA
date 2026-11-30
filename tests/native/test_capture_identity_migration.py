@@ -9,8 +9,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from plaineda.core.document import canonical_json
 from plaineda.application import capture_bindings
+from plaineda.core.document import canonical_json
 from plaineda.schematic import engine as schematic
 from plaineda.symbol.engine import (
     build,

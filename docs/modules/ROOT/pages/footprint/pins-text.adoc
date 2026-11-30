@@ -94,7 +94,7 @@ Other via types and direct CSet assignments require additional native routes.
 Standalone Footprint text belongs to the explicitly declared text source, conventionally `text.toml`. Artwork geometry does not duplicate those authored text records.
 
 A text entity references a shared text block by its one-based native number and can carry explicit overrides according to the native capability contract.
-Text rows do not need an `id` or an `index`; source array order is sufficient for construction, while native occurrence order is not part of presentation equality. Keep an explicit `id` only when a property or constraint assignment selects that text. Legacy `id` and `index` fields remain readable and are omitted unless the key is still referenced.
+Canonical text rows omit `id` and `index`; source array order is sufficient for construction, while native occurrence order is not part of presentation equality. Legacy IDs and indices remain readable through the source codec. Property and constraint targets use complete factual text selectors and expand to temporary owner handles; canonical writing does not retain occurrence IDs for those relationships. Native build and extraction support for assignments remains bounded by the limits below.
 
 `value = ""` preserves an empty text object and its presentation.
 Removing the text record deletes the object.
@@ -158,8 +158,8 @@ Compiling a package library requires this label; an intermediate DRA working dra
 
 == Text blocks
 
-A shared text block can have an optional `name`, such as `Pin_Numbers` or `Ref_Design`, alongside its semantic source key and numeric index.
-The label is readable source, not an inferred font or an alias for the block index.
+A shared text block can have an optional `name`, such as `Pin_Numbers` or `Ref_Design`, alongside its native `number`.
+The label is readable source, not an inferred font or an alias for the block number.
 Names must be unique; independent native observation checks them through the public name getter.
 
 Text block definitions are semantic shared state.
@@ -171,7 +171,7 @@ Numbered-pin presentation and standalone text both refer to the native block num
 Legacy sources with a block `id` and zero-based `index`, and standalone text references to that ID, remain readable; writing them emits the numeric form.
 For the characterized Allegro 25.1 route, block numbers range from 1 through 128. Block 129 is rejected.
 Extraction currently emits every observed block, including intermediate defaults created to reach a higher number. A source declaring only block 128 can therefore expand to 128 block records after extraction; compact roundtrip for that case is not yet supported.
-The native reader uses `text-block:<number>` only as an internal key when no private identity catalog exists; this key is not emitted in canonical source.
+The native reader resolves text blocks by their observed native number. It derives `text-block:<number>` for internal use; canonical source emits the numeric reference.
 These five dimensions are shared by every text entity using that block.
 Unused block definitions also belong to the extracted state; current use alone cannot prove that a definition is disposable.
 

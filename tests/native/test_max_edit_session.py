@@ -16,7 +16,7 @@ from plaineda.core.values import EntityId, Units
 from plaineda.footprint import artwork_io
 from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point, artwork_from_data
 from plaineda.native.max.installation import install
-from plaineda.native.max.runtime import Runtime
+from tests.native.max_batch import Runtime
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Max session canary.")

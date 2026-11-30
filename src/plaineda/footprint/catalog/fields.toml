@@ -33,21 +33,21 @@ type = "schema-id"
 
 [[fields]]
 choices = []
-description = "Required runtime contract, separate from implementation status."
+description = "Required Allegro runtime profile. Native availability and supported operations depend on the selected profile."
 doc = "footprint/package-layout.adoc"
-example = "\"25.1-2025-s010\""
+example = "{ allegro_profile = \"25.1-2025-s010\" }"
 id = "artifact.requires"
 owner = "footprint.toml"
 states = "VALUE"
-type = "profile-reference"
+type = "profile-requirements table"
 
 [[fields]]
 choices = ["mm", "mil", "in", "um"]
-description = "Native design unit before coordinate construction."
+description = "Canonical Design units before coordinate construction. The reader accepts legacy unit only when units is absent; write units once. Native availability depends on the selected profile."
 doc = "footprint/units.adoc"
 example = "\"mm\""
-id = "design.unit"
-owner = "design.toml"
+id = "design.units"
+owner = "footprint.sources/design.toml"
 states = "VALUE"
 type = "enum"
 
@@ -57,7 +57,7 @@ description = "Decimal accuracy under the selected runtime profile."
 doc = "footprint/units.adoc"
 example = "4"
 id = "design.accuracy"
-owner = "design.toml"
+owner = "footprint.sources/design.toml"
 states = "VALUE"
 type = "integer"
 
@@ -65,19 +65,19 @@ type = "integer"
 choices = []
 description = "Valid coordinate region, set before geometry."
 doc = "footprint/units.adoc"
-example = "[-10, -10, 10, 10]"
+example = "{ min_x = -10, min_y = -9, max_x = 10, max_y = 12 }"
 id = "design.extents"
-owner = "design.toml"
+owner = "footprint.sources/design.toml"
 states = "VALUE"
-type = "ordered-box"
+type = "box table"
 
 [[fields]]
-choices = ["PACKAGE"]
-description = "Package Symbol context for the first Footprint backend."
+choices = ["PACKAGE", "SHAPE", "FLASH", "MECHANICAL", "FORMAT"]
+description = "Source Design type from the Design schema. Native availability depends on the selected runtime profile."
 doc = "footprint/units.adoc"
 example = "\"PACKAGE\""
 id = "design.design_type"
-owner = "design.toml"
+owner = "footprint.sources/design.toml"
 states = "VALUE"
 type = "enum"
 
@@ -3183,21 +3183,21 @@ type = "enum"
 
 [[fields]]
 choices = ["ARTWORK", "SHAPE", "FLASH"]
-description = "Role of this document; master artwork has one explicit owner."
+description = "Role on a documents array row in the plaineda/footprint-artwork/1 resource. A named SHAPE or FLASH master is selected by role and name."
 doc = "footprint/padstack-recipes.adoc"
 example = "\"SHAPE\""
 id = "artwork.role"
-owner = "footprint.toml"
+owner = "footprint.sources/artwork.toml documents row"
 states = "ARTWORK | SHAPE | FLASH"
 type = "enum"
 
 [[fields]]
 choices = []
-description = "Local native master name; identity remains the document ID."
+description = "Local master name on a documents array row in the plaineda/footprint-artwork/1 resource. Together with role, name selects the named SHAPE or FLASH master."
 doc = "footprint/padstack-recipes.adoc"
 example = "\"PAD_OUTLINE\""
-id = "artwork.master_name"
-owner = "footprint.toml"
+id = "artwork.name"
+owner = "footprint.sources/artwork.toml documents row"
 states = "required for masters"
 type = "string"
 

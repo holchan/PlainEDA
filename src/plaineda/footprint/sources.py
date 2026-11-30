@@ -22,6 +22,7 @@ from plaineda.core.document import (
 )
 from plaineda.core.source_clone import Relocate, Rewritten, Visit
 from plaineda.core.source_encoding import filenames
+from plaineda.core.source_graph import Snapshot
 from plaineda.core.transactions import Publication, content_digest
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint import artwork_io
@@ -594,6 +595,7 @@ class Sources:
         state: Path,
         *,
         inputs: tuple[tuple[Path, str], ...] = (),
+        project_snapshot: Snapshot | None = None,
         keep_previous: bool = False,
     ) -> Footprint:
         """Publish extracted Footprint sources with canonical-identity protection."""
@@ -602,6 +604,7 @@ class Sources:
             state,
             replace=True,
             inputs=inputs,
+            project_snapshot=project_snapshot,
             extraction_identity=True,
             keep_previous=keep_previous,
         )
@@ -613,6 +616,7 @@ class Sources:
         *,
         replace: bool,
         inputs: tuple[tuple[Path, str], ...],
+        project_snapshot: Snapshot | None = None,
         extraction_identity: bool = False,
         keep_previous: bool = True,
     ) -> Footprint:
@@ -640,6 +644,14 @@ class Sources:
                 "Every STEP model needs exactly one resolved asset.",
             )
         guarded = dict(inputs)
+        if project_snapshot is not None:
+            for path, digest in project_snapshot.publication_inputs:
+                previous = guarded.get(path)
+                if previous is not None and previous != digest:
+                    raise PlainEDAError(
+                        "INPUT_CHANGED", "A selected input changed before publication.", str(path)
+                    )
+                guarded[path] = digest
         for asset in self.assets:
             _verify_asset(asset)
             fingerprint = content_digest(asset.path)
@@ -653,6 +665,9 @@ class Sources:
             state,
             replace=replace,
             inputs=tuple(guarded.items()),
+            input_guard=(
+                project_snapshot.verify_bindings if project_snapshot is not None else None
+            ),
             keep_previous=keep_previous,
         ) as publication:
             if extraction_identity and publication.initial != "absent":

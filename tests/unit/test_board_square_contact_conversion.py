@@ -447,3 +447,379 @@ def test_uncertified_pin_keeps_the_square_contact_structural_slot(tmp_path: Path
     assert component_contact_items(board, 0)[0][4] == 1
     converted = convert_board_units(board, Units("um", 2), source_only=True).board
     assert component_contact_items(converted, 0)[0][4] == 1
+
+
+def land_via_board(
+    root: Path,
+    *,
+    net: str = "B",
+    layer: str = "TOP",
+    start: Point | None = None,
+    end: Point | None = None,
+    internal_default: bool = False,
+    antipad_first: bool | None = None,
+    blind: bool = False,
+    null_internal: bool = False,
+    shape: str = "SQUARE",
+) -> m.Board:
+    pads = tuple(
+        Pad(selector, "REGULAR", shape, D(".200"), D(".200"), point(".020"))
+        for selector in ("TOP", "DEFAULT_INTERNAL" if internal_default else "INNER", "BOTTOM")
+    )
+    if null_internal:
+        pads += (Pad("INNER", "REGULAR", "NULL", D(0), D(0), point(0)),)
+    if antipad_first is not None:
+        antipad = Pad("TOP", "ANTIPAD", "CIRCLE", D(".400"), D(".400"), point(0))
+        pads = (antipad, *pads) if antipad_first else (*pads, antipad)
+    recipe = Padstack(
+        EntityId("padstack:offset-land"),
+        "OFFSET_LAND",
+        "BBVIA" if blind else "THROUGH_VIA",
+        Drill("CIRCLE_DRILL", D(".100"), D(".100"), "PLATED", point(0)),
+        pads,
+        span_locked=blind,
+    )
+    return public(
+        m.Board(
+            EntityId("board:offset-via-land"),
+            "Offset via land",
+            Units("mm", 3),
+            technology=m.BoardTechnology(
+                layers=(m.Layer("TOP"), m.Layer("INNER"), m.Layer("BOTTOM")),
+                stackups=(m.Stackup("PRIMARY", ("TOP", "INNER", "BOTTOM")),),
+            ),
+            logical=m.BoardLogical(nets=(m.Net("A"), m.Net("B"))),
+            padstacks=(recipe,),
+            routing=m.BoardRouting(
+                routes=(
+                    m.Route(
+                        net,
+                        layer,
+                        D(".020"),
+                        (
+                            m.RouteSegment(
+                                Line(start or point(".124", ".111"), end or point(".300", ".111"))
+                            ),
+                        ),
+                    ),
+                ),
+                vias=(m.Via("A", point(0), recipe.name, "TOP", "INNER" if blind else "BOTTOM"),),
+            ),
+        ),
+        root / "source",
+    )
+
+
+@pytest.mark.parametrize("internal_default", [False, True])
+@pytest.mark.parametrize("antipad_first", [None, False, True])
+def test_offset_square_via_new_corner_contact_is_refused(
+    tmp_path: Path, internal_default: bool, antipad_first: bool | None
+) -> None:
+    layer = "INNER" if internal_default else "TOP"
+    board = land_via_board(
+        tmp_path, layer=layer, internal_default=internal_default, antipad_first=antipad_first
+    )
+    with pytest.raises(PlainEDAError) as caught:
+        convert_board_units(board, Units("mm", 2), source_only=True)
+    diagnostic = caught.value.diagnostic
+    assert diagnostic.code == "BOARD_UNIT_CONVERSION_ROUTE_COLLISION"
+    assert layer in diagnostic.message
+    assert "'A'" in diagnostic.message and "'B'" in diagnostic.message
+
+
+@pytest.mark.parametrize("layer", ["TOP", "INNER"])
+@pytest.mark.parametrize("antipad_first", [None, False, True])
+@pytest.mark.parametrize("y", [".121", ".211"])
+def test_offset_square_via_clearance_and_antipad_are_not_copper(
+    tmp_path: Path, layer: str, antipad_first: bool | None, y: str
+) -> None:
+    board = land_via_board(
+        tmp_path,
+        layer=layer,
+        internal_default=True,
+        antipad_first=antipad_first,
+        start=point(0 if y == ".211" else ".124", y),
+        end=point(".300", y),
+    )
+    result = convert_board_units(board, Units("mm", 2), source_only=True)
+    assert any(row.quantized for row in result.report)
+    assert result.board.routing.routes[0].segments[0].geometry.end == point(
+        ".30", str(D(y).quantize(D(".01")))
+    )
+
+
+@pytest.mark.parametrize("layer", ["TOP", "INNER"])
+@pytest.mark.parametrize("shape", ["SQUARE", "RECTANGLE"])
+@pytest.mark.parametrize("tangent", [False, True])
+def test_offset_via_same_net_corner_contact_must_survive(
+    tmp_path: Path, layer: str, shape: str, tangent: bool
+) -> None:
+    board = land_via_board(
+        tmp_path,
+        net="A",
+        layer=layer,
+        shape=shape,
+        internal_default=True,
+        start=point(".120", ".110") if tangent else point(".127", ".107"),
+        end=point(".301", ".110" if tangent else ".107"),
+    )
+    if tangent:
+        result = convert_board_units(board, Units("mm", 2), source_only=True)
+        assert any(row.quantized for row in result.report)
+    else:
+        with pytest.raises(PlainEDAError) as caught:
+            convert_board_units(board, Units("mm", 2), source_only=True)
+        assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
+
+
+def test_blind_via_does_not_contact_unspanned_bottom_layer(tmp_path: Path) -> None:
+    board = land_via_board(tmp_path, layer="BOTTOM", internal_default=True, blind=True)
+    result = convert_board_units(board, Units("mm", 2), source_only=True)
+    assert result.board.routing.vias[0].to_layer == "INNER"
+
+
+def test_explicit_null_internal_land_survives_exact_rescaling(tmp_path: Path) -> None:
+    board = land_via_board(
+        tmp_path,
+        layer="INNER",
+        internal_default=True,
+        null_internal=True,
+        start=point(0, ".061"),
+        end=point(".300", ".061"),
+    )
+    result = convert_board_units(board, Units("um", 1), source_only=True)
+    assert not any(row.quantized for row in result.report)
+    inner = next(pad for pad in result.board.padstacks[0].pads if pad.selector == "INNER")
+    assert inner.shape == "NULL"
+    assert result.board.routing.routes[0].segments[0].geometry.start == point(0, 61)
+    with pytest.raises(PlainEDAError) as caught:
+        convert_board_units(board, Units("mm", 2), source_only=True)
+    diagnostic = caught.value.diagnostic
+    assert diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
+    assert "index=0" in diagnostic.location
+    assert "INNER" in diagnostic.location and "INNER" in diagnostic.message
+
+
+@pytest.mark.parametrize("shape", ["CIRCLE", "RECTANGLE"])
+@pytest.mark.parametrize("clear", [False, True])
+def test_offset_via_edge_contact_uses_the_regular_land(
+    tmp_path: Path, shape: str, clear: bool
+) -> None:
+    x = ".141" if clear else ".131"
+    board = land_via_board(
+        tmp_path,
+        shape=shape,
+        start=point(x, "-.100"),
+        end=point(x, ".100"),
+        internal_default=True,
+        antipad_first=True,
+    )
+    if clear:
+        result = convert_board_units(board, Units("mm", 2), source_only=True)
+        assert result.board.routing.routes[0].segments[0].geometry.start.x == D(".14")
+    else:
+        with pytest.raises(PlainEDAError) as caught:
+            convert_board_units(board, Units("mm", 2), source_only=True)
+        assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_ROUTE_COLLISION"
+
+
+@pytest.mark.parametrize("net", ["A", "B"])
+def test_existing_foreign_net_contact_and_same_net_tangency_survive(
+    tmp_path: Path, net: str
+) -> None:
+    board = land_via_board(
+        tmp_path,
+        net=net,
+        shape="CIRCLE",
+        internal_default=True,
+        start=point(".020", ".110"),
+        end=point(".301", ".110"),
+    )
+    result = convert_board_units(board, Units("mm", 2), source_only=True)
+    assert any(row.quantized for row in result.report)
+
+
+def test_offset_circle_via_lost_same_net_contact_is_refused(tmp_path: Path) -> None:
+    board = land_via_board(
+        tmp_path,
+        net="A",
+        shape="CIRCLE",
+        internal_default=True,
+        start=point(".127", ".024"),
+        end=point(".300", ".024"),
+    )
+    with pytest.raises(PlainEDAError) as caught:
+        convert_board_units(board, Units("mm", 2), source_only=True)
+    assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
+
+
+def test_unproven_via_diagnostic_uses_via_index_not_topology_index(tmp_path: Path) -> None:
+    board = land_via_board(
+        tmp_path,
+        layer="INNER",
+        internal_default=True,
+        null_internal=True,
+        start=point(0, ".061"),
+        end=point(".300", ".061"),
+    )
+    supported = replace(
+        board.padstacks[0],
+        id=EntityId("padstack:supported"),
+        name="SUPPORTED",
+        pads=tuple(pad for pad in board.padstacks[0].pads if pad.shape != "NULL"),
+    )
+    board = public(
+        replace(
+            board,
+            padstacks=(supported, *board.padstacks),
+            routing=replace(
+                board.routing,
+                vias=(
+                    m.Via("A", point(-10, 10), supported.name, "TOP", "BOTTOM"),
+                    *board.routing.vias,
+                ),
+            ),
+        ),
+        tmp_path / "indexed-source",
+    )
+    with pytest.raises(PlainEDAError) as caught:
+        convert_board_units(board, Units("mm", 2), source_only=True)
+    assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
+    assert caught.value.diagnostic.location == "routing.vias[index=1,net=A].layers[INNER]"
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_via_internal_default_uses_the_stackup_at_its_position(
+    tmp_path: Path, inside: bool
+) -> None:
+    board = land_via_board(tmp_path, layer="INNER", internal_default=True)
+    board = public(
+        replace(
+            board,
+            technology=replace(
+                board.technology,
+                stackups=(
+                    m.Stackup("PRIMARY", ("TOP", "BOTTOM")),
+                    m.Stackup("LOCAL", ("TOP", "INNER", "BOTTOM")),
+                ),
+                zones=(m.Zone("LOCAL", Circle(point(0 if inside else 10), D(1))),),
+            ),
+        ),
+        tmp_path / "zoned-source",
+    )
+    if inside:
+        with pytest.raises(PlainEDAError) as caught:
+            convert_board_units(board, Units("mm", 2), source_only=True)
+        assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_ROUTE_COLLISION"
+        assert "INNER" in caught.value.diagnostic.message
+    else:
+        result = convert_board_units(board, Units("mm", 2), source_only=True)
+        assert any(row.quantized for row in result.report)
+
+
+@pytest.mark.parametrize("net", ["A", "B"])
+def test_unsupported_via_land_requires_quantized_proof_but_not_exact_scaling(
+    tmp_path: Path, net: str
+) -> None:
+    board = land_via_board(
+        tmp_path,
+        net=net,
+        shape="OCTAGON",
+        internal_default=True,
+        start=point(0, ".211"),
+        end=point(".300", ".211"),
+    )
+    result = convert_board_units(board, Units("um", 1), source_only=True)
+    assert not any(row.quantized for row in result.report)
+    assert all(pad.shape == "OCTAGON" for pad in result.board.padstacks[0].pads)
+    with pytest.raises(PlainEDAError) as caught:
+        convert_board_units(board, Units("mm", 2), source_only=True)
+    assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
+    assert "index=0" in caught.value.diagnostic.location
+    assert "TOP" in caught.value.diagnostic.location
+
+
+@pytest.mark.parametrize("clear", [False, True])
+def test_nonsquare_via_rectangle_uses_both_half_dimensions(tmp_path: Path, clear: bool) -> None:
+    y = ".071" if clear else ".061"
+    board = land_via_board(
+        tmp_path,
+        shape="RECTANGLE",
+        internal_default=True,
+        start=point(".124", y),
+        end=point(".300", y),
+    )
+    recipe = replace(
+        board.padstacks[0],
+        pads=tuple(replace(pad, height=D(".100")) for pad in board.padstacks[0].pads),
+    )
+    board = public(replace(board, padstacks=(recipe,)), tmp_path / "rectangle-source")
+    if clear:
+        result = convert_board_units(board, Units("mm", 2), source_only=True)
+        assert all(pad.height == D(".10") for pad in result.board.padstacks[0].pads)
+    else:
+        with pytest.raises(PlainEDAError) as caught:
+            convert_board_units(board, Units("mm", 2), source_only=True)
+        assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_ROUTE_COLLISION"
+
+
+@pytest.mark.parametrize("crosses_zone", [False, True])
+def test_quantization_cannot_silently_change_via_conductor_coverage(
+    tmp_path: Path, crosses_zone: bool
+) -> None:
+    board = land_via_board(
+        tmp_path,
+        internal_default=True,
+        start=point(".124", ".121"),
+        end=point(".300", ".121"),
+    )
+    board = public(
+        replace(
+            board,
+            technology=replace(
+                board.technology,
+                stackups=(
+                    m.Stackup("PRIMARY", ("TOP", "BOTTOM")),
+                    m.Stackup("LOCAL", ("TOP", "INNER", "BOTTOM")),
+                ),
+                zones=(m.Zone("LOCAL", Circle(point(-1), D(1))),),
+            ),
+            routing=replace(
+                board.routing,
+                vias=(
+                    replace(board.routing.vias[0], at=point(".004" if crosses_zone else "-.004")),
+                ),
+            ),
+        ),
+        tmp_path / "moving-source",
+    )
+    if crosses_zone:
+        with pytest.raises(PlainEDAError) as caught:
+            convert_board_units(board, Units("mm", 2), source_only=True)
+        assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
+        assert caught.value.diagnostic.location == "routing.vias[index=0].layers[INNER]"
+    else:
+        result = convert_board_units(board, Units("mm", 2), source_only=True)
+        assert result.board.routing.vias[0].at == point(0)
+
+
+def test_internal_land_projection_preserves_the_conductor_name(tmp_path: Path) -> None:
+    board = land_via_board(tmp_path, layer="INNER", internal_default=True)
+    board = public(
+        replace(
+            board,
+            technology=replace(
+                board.technology,
+                layers=(m.Layer("TOP"), m.Layer("inner"), m.Layer("BOTTOM")),
+                stackups=(m.Stackup("PRIMARY", ("TOP", "inner", "BOTTOM")),),
+            ),
+            routing=replace(
+                board.routing, routes=(replace(board.routing.routes[0], layer="inner"),)
+            ),
+        ),
+        tmp_path / "named-source",
+    )
+    with pytest.raises(PlainEDAError) as caught:
+        convert_board_units(board, Units("mm", 2), source_only=True)
+    assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_ROUTE_COLLISION"
+    assert "'inner'" in caught.value.diagnostic.message

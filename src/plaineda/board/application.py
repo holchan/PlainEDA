@@ -123,12 +123,14 @@ def _source_query(
             candidates = sequence(raw.get(name, ()))
             natural = next(
                 (
-                    key
+                    (key,)
                     for key in ("id", "name", "refdes")
                     if isinstance(selected, Table) and isinstance(selected.get(key), str)
                 ),
-                None,
+                (),
             )
+            if context == "constraints" and name == "csets":
+                natural = ("family", "name")
             matches: list[int] = []
             for index, candidate in enumerate(candidates):
                 resolved: Value = (
@@ -138,12 +140,8 @@ def _source_query(
                     if isinstance(candidate, Table)
                     else candidate
                 )
-                if (
-                    natural is not None
-                    and isinstance(resolved, Table)
-                    and isinstance(selected, Table)
-                ):
-                    equal = resolved.get(natural) == selected.get(natural)
+                if natural and isinstance(resolved, Table) and isinstance(selected, Table):
+                    equal = all(resolved.get(key) == selected.get(key) for key in natural)
                 else:
                     equal = selected is not None and canonical_json(
                         source.canonical_value(resolved, name, context)

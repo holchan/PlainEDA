@@ -10,6 +10,7 @@ from plaineda.core.geometry import Arc, Circle, Line, Path, Point
 from plaineda.core.values import Units, decimal_text
 from plaineda.native.allegro.artwork_plan import path_program
 from plaineda.native.allegro.artwork_plan import point as skill_point
+from plaineda.native.allegro.board import stackups
 from plaineda.native.allegro.contacts import native_point, numeric, related
 from plaineda.native.allegro.geometry_reader import read as read_geometry
 from plaineda.native.allegro.observation import NativeObject, Observation
@@ -350,6 +351,55 @@ def _read_path_drawing(
     return m.Drawing(m.MechanicalRole.DRAWING, geometry, layer, widths[0])
 
 
+def _zone_keepout(item: NativeObject, observed: Observation, units: Units) -> bool:
+    fields = item.attributes
+    raw_properties = item.properties
+    if not isinstance(raw_properties, tuple) or len(raw_properties) != 2:
+        return False
+    properties: dict[str, object] = {}
+    for pair in raw_properties:
+        if (
+            not isinstance(pair, tuple)
+            or len(pair) != 2
+            or not isinstance(pair[0], str)
+            or pair[0] in properties
+        ):
+            return False
+        properties[pair[0]] = pair[1]
+    if (
+        fields.get("layer") != "ROUTE KEEPOUT/BOTTOM"
+        or fields.get("net") is not None
+        or properties.get("FIXED_PRIVATE") is not True
+        or not isinstance(properties.get("ZONE_OUTLINE_ID"), str)
+    ):
+        return False
+    parents = related(fields.get("parentGroups"), observed)
+    if len(parents) != 1:
+        return False
+    owner = parents[0]
+    if (
+        owner.attributes.get("objType") != "group"
+        or owner.attributes.get("type") != "ZONE_GROUP"
+        or owner not in related(dict(observed.inventory).get("board_zone_index"), observed)
+        or item not in related(owner.attributes.get("groupMembers"), observed)
+    ):
+        return False
+    keepouts = tuple(
+        member
+        for member in related(owner.attributes.get("groupMembers"), observed)
+        if member.attributes.get("objType") == "shape"
+        and member.attributes.get("layer") == "ROUTE KEEPOUT/BOTTOM"
+    )
+    if keepouts != (item,):
+        return False
+    stackups.read(observed, units)
+    boundary = related(owner.attributes.get("shapeBoundary"), observed)[0]
+    return (
+        boundary.properties in (raw_properties, (raw_properties[1], raw_properties[0]))
+        and read_geometry(item, observed, units) == read_geometry(boundary, observed, units)
+    )
+
+
 def read(
     observed: Observation, units: Units, *, allow_multisegment: bool = False
 ) -> m.BoardDrawing:
@@ -396,6 +446,8 @@ def read(
             fixed = fields.get("fixed")
             if fixed is not False and fixed is not None:
                 raise unclassified("Drawing shape fixed state is not supported.")
+            if _zone_keepout(item, observed, units):
+                continue
             if item.properties is not None and item.properties != ():
                 raise unclassified("Drawing shape properties are not supported.")
             geom = read_geometry(item, observed, units)

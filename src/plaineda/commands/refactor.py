@@ -159,6 +159,19 @@ def prepare(
             "Cannot rename to or from the reserved DEFAULT CSet.",
         )
     plan = index.plan(selected, kind, old, new, scope, roots)
+    if plan.key.kind == "board-layer":
+        if plan.key.value in {"TOP", "BOTTOM"}:
+            raise PlainEDAError(
+                "INVALID_RENAME",
+                f"{plan.key.value} is a built-in Board conductor and cannot be renamed.",
+                plan.key.value,
+            )
+        if new in {"TOP", "BOTTOM"}:
+            raise PlainEDAError(
+                "REFACTOR_KEY_COLLISION",
+                "The destination key is a built-in Board conductor.",
+                new,
+            )
 
     def validate(locations: tuple[tuple[Path, Path], ...]) -> None:
         graph = resolver.source_graph(locations=locations)
@@ -166,18 +179,6 @@ def prepare(
         for path in roots:
             _collect(candidate, path, resolver)
         candidate.graph.snapshot().verify()
-        if kind == "board-layer":
-            from plaineda.board.source import load as load_board
-            from plaineda.board.validation import validate as validate_board
-            from plaineda.native.allegro.board import technology as board_technology
-
-            for path in roots:
-                if graph.resolve_table(path).get("schema") == "plaineda/board/1":
-                    board_val = load_board(path, graph=graph).value
-                    validate_board(board_val)
-                    board_technology.plan(
-                        board_val.technology, geometry=False, units=board_val.units
-                    )
 
     plan.validate(validate, state_directory(None, roots[0]))
     return plan, validate

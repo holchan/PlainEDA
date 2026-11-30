@@ -1,5 +1,6 @@
 """Exercise guarded engine workflows through a fake Capture port, without Cadence."""
 
+import shutil
 import sys
 import tomllib
 import unittest
@@ -15,6 +16,9 @@ from plaineda.capture.ports import CapturePort as PortableCapturePort
 from plaineda.capture.ports import SchematicObservation as PortableSchematicObservation
 from plaineda.capture.report import record_runtime_failure
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import Table, dumps, loads, sequence, table
+from plaineda.core.geometry import Point
+from plaineda.core.transactions import content_digest
 from plaineda.native.capture.flat import Observation as FlatObservation
 from plaineda.native.capture.port import (
     CapturePort as NativeCapturePort,
@@ -26,6 +30,9 @@ from plaineda.native.capture.port import (
 )
 from plaineda.schematic import engine as schematic
 from plaineda.symbol import engine as symbol
+from plaineda.symbol.comparison import collection as collection_state
+from plaineda.symbol.images import Bitmap, Image
+from tests.fixtures.capture_images import bitmap
 from tests.support import temporary_directory
 
 BINDINGS = capture_bindings()
@@ -67,9 +74,7 @@ class FakeCapture:
             first, *others = self.value.symbols
             mapping, *remaining = first.mappings
             position, _ = mapping.numbers[0]
-            changed_mapping = replace(
-                mapping, numbers=((position, "999"), *mapping.numbers[1:])
-            )
+            changed_mapping = replace(mapping, numbers=((position, "999"), *mapping.numbers[1:]))
             return replace(
                 self.value,
                 symbols=(replace(first, mappings=(changed_mapping, *remaining)), *others),
@@ -108,15 +113,288 @@ class FakeCapture:
 
 
 class CapturePortTests(unittest.TestCase):
+    def _assert_source_write_refused(self, expected, mutate, *, write_number=1, field=""):
+        writer = symbol.write_collection
+        writes = 0
+
+        def write(value, path):
+            nonlocal writes
+            result = writer(value, path)
+            writes += 1
+            if writes == write_number:
+                mutate(path)
+                symbol.load_collection(path)
+            return result
+
+        with temporary_directory() as root:
+            native = root / "source.olb"
+            native.write_bytes(b"original OLB")
+            destination = root / "sources"
+            symbol.write_collection(expected, destination / "collection.toml")
+            before = content_digest(destination)
+            with (
+                patch.object(symbol, "write_collection", side_effect=write),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                symbol.extract(
+                    native,
+                    destination,
+                    root / "state",
+                    FakeCapture(expected),
+                    BINDINGS.symbol_projection,
+                    replace=True,
+                    mode="normal" if write_number == 1 else "debug",
+                )
+            diagnostic = caught.exception.diagnostic
+            self.assertEqual(diagnostic.code, "CANONICAL_ROUNDTRIP_MISMATCH")
+            if field:
+                self.assertIn(field, diagnostic.location)
+            self.assertEqual(writes, write_number)
+            self.assertEqual(native.read_bytes(), b"original OLB")
+            self.assertEqual(content_digest(destination), before)
+            report = tomllib.loads(Path(diagnostic.report_path).read_text(encoding="utf-8"))
+            failed = [row["name"] for row in report["stages"] if row["status"] == "FAIL"]
+            stage = (
+                "canonical_source_validation"
+                if write_number == 1
+                else f"generation_{write_number - 1}_independent_extract"
+            )
+            self.assertEqual(failed, [stage])
+            self.assertFalse(report["canonical_source_published"])
+            return diagnostic
+
+    def test_each_symbol_source_write_preserves_the_observed_pin_selector(self):
+        expected = symbol.load_collection(
+            ROOT / "docs/examples/symbol/dual-amplifier/symbol.toml"
+        ).value
+
+        def mutate(path):
+            unit = next(path.parent.rglob("A.toml"))
+            text = unit.read_text(encoding="utf-8")
+            self.assertIn('id = "plus"', text)
+            unit.write_text(text.replace('id = "plus"', 'id = "renamed-plus"'), encoding="utf-8")
+            loaded = symbol.load_collection(path).value.symbols[0]
+            self.assertEqual(loaded.units[0].views[0].pins[0].id, "renamed-plus")
+            self.assertEqual(loaded.mappings[0].numbers[0], (0, "3"))
+
+        for write_number in (1, 2, 3):
+            with self.subTest(write_number=write_number):
+                diagnostic = self._assert_source_write_refused(
+                    expected, mutate, write_number=write_number, field="pins["
+                )
+                self.assertTrue(diagnostic.location.endswith(".id"))
+                self.assertIn("'plus' -> 'renamed-plus'", diagnostic.message)
+
+    def test_source_validation_preserves_explicit_collection_defaults(self):
+        expected = symbol.load_collection(ROOT / "docs/examples/symbol/blank/symbol.toml").value
+        expected = replace(expected, defaults=Table((("drawn_primitive", False),)))
+
+        def mutate(path):
+            document = loads(path.read_text(encoding="utf-8"))
+            path.write_text(dumps(document.without("defaults")), encoding="utf-8")
+
+        self._assert_source_write_refused(expected, mutate, field="defaults.drawn_primitive")
+
+    def test_source_write_rejects_valid_symbol_unit_and_physical_mapping_changes(self):
+        expected = symbol.load_collection(
+            ROOT / "docs/examples/symbol/dual-amplifier/symbol.toml"
+        ).value
+        first = expected.symbols[0]
+        unit, *units = first.units
+        mapping, *mappings = first.mappings
+        variants = (
+            (replace(first, id="renamed-symbol"), "symbols[0].id"),
+            (
+                replace(
+                    first,
+                    units=(replace(unit, id="renamed-A"), *units),
+                    mappings=(replace(mapping, unit="renamed-A"), *mappings),
+                ),
+                "mappings[0].unit",
+            ),
+            (
+                replace(
+                    first,
+                    mappings=(
+                        replace(mapping, numbers=((0, "33"), *mapping.numbers[1:])),
+                        *mappings,
+                    ),
+                ),
+                "numbers[0].number",
+            ),
+            (replace(first, units=tuple(reversed(first.units))), "units[0].id"),
+        )
+        writer = symbol.write_collection
+        for changed, field in variants:
+            with self.subTest(field=field):
+
+                def mutate(path, changed=changed):
+                    writer(replace(expected, symbols=(changed,)), path)
+
+                self._assert_source_write_refused(expected, mutate, field=field)
+
+    def test_native_regenerated_pin_ids_are_checked_against_their_own_source_write(self):
+        expected = symbol.load_collection(
+            ROOT / "docs/examples/symbol/dual-amplifier/symbol.toml"
+        ).value
+
+        class RegeneratingCapture(FakeCapture):
+            def observe_symbols(self, native, directory):
+                value = super().observe_symbols(native, directory)
+                first, *others = value.symbols
+                unit, *units = first.units
+                view, *views = unit.views
+                pin, *pins = view.pins
+                changed = replace(pin, id=f"native-pin-{len(self.events)}")
+                return replace(
+                    value,
+                    symbols=(
+                        replace(
+                            first,
+                            units=(
+                                replace(unit, views=(replace(view, pins=(changed, *pins)), *views)),
+                                *units,
+                            ),
+                        ),
+                        *others,
+                    ),
+                )
+
+        writer = symbol.write_collection
+        written_ids = []
+
+        def write(value, path):
+            result = writer(value, path)
+            loaded = symbol.load_collection(result).value
+            pin_id = value.symbols[0].units[0].views[0].pins[0].id
+            self.assertEqual(loaded.symbols[0].units[0].views[0].pins[0].id, pin_id)
+            self.assertEqual(loaded.symbols[0].mappings[0].numbers[0], (0, "3"))
+            written_ids.append(pin_id)
+            return result
+
+        with (
+            temporary_directory() as root,
+            patch.object(symbol, "write_collection", side_effect=write),
+        ):
+            native = root / "source.olb"
+            native.write_bytes(b"original OLB")
+            result = symbol.extract(
+                native,
+                root / "sources",
+                root / "state",
+                RegeneratingCapture(expected),
+                BINDINGS.symbol_projection,
+                mode="debug",
+            )
+            self.assertEqual(
+                symbol.load_collection(result).value.symbols[0].units[0].views[0].pins[0].id,
+                written_ids[0],
+            )
+            self.assertEqual(len(written_ids), 3)
+            self.assertEqual(len(set(written_ids)), 3)
+            self.assertEqual(native.read_bytes(), b"original OLB")
+
+    def test_published_images_preserve_bytes_placement_and_bounds_after_relocation(self):
+        expected = symbol.load_collection(ROOT / "docs/examples/symbol/blank/symbol.toml").value
+        first = expected.symbols[0]
+        unit = first.units[0]
+        images = tuple(
+            Image(Point(3, 5), (Point(-2, 1), Point(13, 17)), Bitmap.decode(content, locator))
+            for content, locator in ((bitmap(), "native-z.bmp"), (bitmap(0, 255), "native-a.bmp"))
+        )
+        view = replace(unit.views[0], images=images)
+        expected = replace(
+            expected, symbols=(replace(first, units=(replace(unit, views=(view,)),)),)
+        )
+        with temporary_directory() as root:
+            native = root / "source.olb"
+            native.write_bytes(b"original OLB")
+            source = symbol.extract(
+                native,
+                root / "sources",
+                root / "state",
+                FakeCapture(expected),
+                BINDINGS.symbol_projection,
+                mode="debug",
+            )
+            moved = root / "relocated"
+            shutil.move(source.parent, moved)
+            loaded = symbol.load_collection(moved / source.name)
+            actual = loaded.value.symbols[0].units[0].views[0].images
+            self.assertEqual(len(actual), 2)
+            for observed, published in zip(images, actual, strict=True):
+                self.assertEqual(published.asset.content, observed.asset.content)
+                self.assertEqual(published.at, observed.at)
+                self.assertEqual(published.bounds, observed.bounds)
+                self.assertNotEqual(published.asset.locator, observed.asset.locator)
+            self.assertTrue(all(item.path.is_relative_to(moved) for item in loaded.snapshot.inputs))
+            self.assertEqual(
+                collection_state(expected.symbols, expected.defaults, published=True),
+                collection_state(loaded.value.symbols, loaded.value.defaults, published=True),
+            )
+            self.assertNotEqual(
+                collection_state(expected.symbols, expected.defaults),
+                collection_state(loaded.value.symbols, loaded.value.defaults),
+            )
+
+    def test_changed_image_content_placement_bounds_and_external_assets_refuse_publication(self):
+        expected = symbol.load_collection(
+            ROOT / "docs/examples/symbol/dual-amplifier/symbol.toml"
+        ).value
+        first = expected.symbols[0]
+        unit, *units = first.units
+        view, *views = unit.views
+        image = Image(
+            Point(3, 5), (Point(-2, 1), Point(13, 17)), Bitmap.decode(bitmap(), "native.bmp")
+        )
+        expected = replace(
+            expected,
+            symbols=(
+                replace(
+                    first,
+                    units=(replace(unit, views=(replace(view, images=(image,)), *views)), *units),
+                ),
+            ),
+        )
+        for change, field in (
+            ("content", "sha256"),
+            ("anchor", ".at["),
+            ("bounds", ".bounds["),
+            ("external", ""),
+        ):
+            with self.subTest(change=change):
+
+                def mutate(path, change=change):
+                    owner = next(path.parent.rglob("A.toml"))
+                    document = loads(owner.read_text(encoding="utf-8"))
+                    row = table(sequence(document.require("images"))[0])
+                    asset = table(row.require("asset"))
+                    target = owner.parent / str(asset.require("ref"))
+                    if change == "content":
+                        content = bitmap(0, 255)
+                        target.write_bytes(content)
+                        row = row.with_field(
+                            "asset", asset.with_field("sha256", Bitmap.decode(content).digest)
+                        )
+                    elif change == "anchor":
+                        row = row.with_field("at", (4, 5))
+                    elif change == "bounds":
+                        row = row.with_field("bounds", ((-2, 1), (14, 17)))
+                    else:
+                        external = path.parent.parent / "external.bmp"
+                        external.write_bytes(image.asset.content)
+                        row = row.with_field("asset", asset.with_field("ref", external.as_posix()))
+                    owner.write_text(dumps(document.with_field("images", (row,))), encoding="utf-8")
+
+                self._assert_source_write_refused(expected, mutate, field=field)
+
     def test_symbol_engine_can_build_and_extract_through_a_fake_port(self):
         source = ROOT / "docs/examples/symbol/dual-amplifier/symbol.toml"
         expected = symbol.load_collection(source).value
         port = FakeCapture(expected)
         with temporary_directory() as root:
             native = root / "library.olb"
-            symbol.build(
-                source, native, root / "build-state", port, BINDINGS.symbol_projection
-            )
+            symbol.build(source, native, root / "build-state", port, BINDINGS.symbol_projection)
             rebuilt = symbol.extract(
                 native,
                 root / "sources",
@@ -124,6 +402,12 @@ class CapturePortTests(unittest.TestCase):
                 port,
                 BINDINGS.symbol_projection,
             )
+            loaded = symbol.load_collection(rebuilt).value.symbols[0]
+            self.assertEqual(loaded.units[0].id, "A")
+            self.assertEqual(loaded.units[0].views[0].name, "normal")
+            self.assertEqual(loaded.units[0].views[0].pins[0].id, "plus")
+            self.assertEqual(loaded.units[0].views[0].pins[0].position, 0)
+            self.assertEqual(loaded.mappings[0].numbers[0], (0, "3"))
             self.assertEqual(
                 symbol.semantic_state(
                     symbol.load_collection(rebuilt).value,
@@ -140,9 +424,7 @@ class CapturePortTests(unittest.TestCase):
         port = FakeCapture(schematic.load(source).value)
         with temporary_directory() as root:
             native = root / "design.dsn"
-            schematic.build(
-                source, native, root / "state", port, BINDINGS.schematic_projection
-            )
+            schematic.build(source, native, root / "state", port, BINDINGS.schematic_projection)
             self.assertEqual(native.read_bytes(), b"materialized DSN")
         self.assertEqual(
             port.events,

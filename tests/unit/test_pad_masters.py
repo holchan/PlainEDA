@@ -1,5 +1,6 @@
 """Named pad geometry has one owner, editable source and explicit dependencies."""
 
+import shutil
 import sys
 import tomllib
 import unittest
@@ -15,7 +16,7 @@ from plaineda.core.document import dumps, freeze, sequence, table
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId
 from plaineda.footprint import artwork_io
-from plaineda.footprint.artwork import Arc, Point
+from plaineda.footprint.artwork import Arc, Artwork, Circle, Entity, Kind, Point
 from plaineda.footprint.artwork import Path as GeometryPath
 from plaineda.footprint.contacts import NamedFigure, Padstack
 from plaineda.footprint.masters import translate
@@ -28,6 +29,63 @@ from tests.support import temporary_directory
 
 
 class PadMasterTests(unittest.TestCase):
+    def test_same_basename_master_roles_and_legacy_layers_survive_relocation(self):
+        authored = sources()
+        basename = "PDM_COMMON"
+        named_masters = tuple(replace(master, name=basename) for master in authored.masters)
+        recipe = authored.padstacks[0]
+        pads = tuple(replace(pad, detail=NamedFigure(basename)) for pad in recipe.pads)
+        layers = ("PACKAGE GEOMETRY/SILKSCREEN_TOP", "PACKAGE GEOMETRY/ASSEMBLY_TOP")
+        legacy = Artwork(
+            "artwork:legacy-mixed",
+            authored.units,
+            tuple(
+                Entity(
+                    EntityId(f"legacy:{index}"),
+                    Kind.CIRCLE,
+                    layer,
+                    Circle(Point(D(index), D(2)), D(index + 1)),
+                )
+                for index, layer in enumerate(layers)
+            ),
+        )
+        authored = replace(
+            authored,
+            masters=named_masters,
+            padstacks=(replace(recipe, pads=pads),),
+            artworks=(legacy,),
+        )
+        with temporary_directory() as root:
+            written = authored.write(root / "source", root / "state")
+            shutil.copytree(written.root, root / "relocated")
+            shutil.rmtree(written.root)
+            loaded = read(root / "relocated")
+            self.assertEqual(loaded.semantic_digest, written.semantic_digest)
+            self.assertEqual(
+                {master.kind: artwork_io.source_data(master.artwork) for master in loaded.masters},
+                {master.kind: artwork_io.source_data(master.artwork) for master in named_masters},
+            )
+            self.assertEqual(
+                {
+                    (pad.shape, pad.detail.master)
+                    for pad in Padstack.read(loaded.padstacks[0].document).pads
+                },
+                {("SHAPE", basename), ("FLASH", basename)},
+            )
+            self.assertEqual(len(loaded.artworks), 2)
+            self.assertEqual(
+                {art.layer: artwork_io.source_data(art) for _, art in loaded.artworks},
+                {art.layer: artwork_io.source_data(art) for art in artwork_io.by_layer((legacy,))},
+            )
+            for master in named_masters:
+                duplicate = replace(master, name=basename.lower())
+                invalid = replace(authored, masters=(*named_masters, duplicate))
+                before = content_digest(loaded.root)
+                with self.subTest(role=master.kind), self.assertRaises(PlainEDAError) as caught:
+                    invalid.write(loaded.root, root / "state", replace=True)
+                self.assertEqual(caught.exception.diagnostic.code, "DUPLICATE_MASTER")
+                self.assertEqual(content_digest(loaded.root), before)
+
     def test_simple_master_plan_omits_private_identity_transport(self):
         with temporary_directory() as root:
             footprint = sources().write(root / "sources", root / "state")

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.cli import main
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.workspace import (
     Mount,
     WorkspaceError,
@@ -158,8 +159,8 @@ class WorkspaceTests(unittest.TestCase):
                     (target / ".gitignore").write_bytes(custom_ignore)
                 before = self.snapshot(target)
 
-                def injection(path, *args, **kwargs):
-                    if path == target / "project":
+                def injection(path, *args, target_root=target, **kwargs):
+                    if path == target_root / "project":
                         raise OSError("simulated directory creation failure")
                     return original_mkdir(path, *args, **kwargs)
 
@@ -187,15 +188,17 @@ class WorkspaceTests(unittest.TestCase):
                     (target / ".gitignore").write_bytes(custom_ignore)
                 before = self.snapshot(target)
 
-                def fail_sync(descriptor):
-                    self.assertTrue((target / "plaineda.toml").is_file())
-                    self.assertTrue((target / ".gitignore").is_file())
-                    self.assert_authoring_directories(target)
+                def fail_sync(descriptor, target_root=target):
+                    self.assertTrue((target_root / "plaineda.toml").is_file())
+                    self.assertTrue((target_root / ".gitignore").is_file())
+                    self.assert_authoring_directories(target_root)
                     raise OSError("simulated output failure")
 
-                with patch("plaineda.core.workspace.os.fsync", side_effect=fail_sync):
-                    with self.assertRaisesRegex(OSError, "simulated output failure"):
-                        initialize_workspace(target)
+                with (
+                    patch("plaineda.core.workspace.os.fsync", side_effect=fail_sync),
+                    self.assertRaisesRegex(OSError, "simulated output failure"),
+                ):
+                    initialize_workspace(target)
                 self.assertEqual(self.snapshot(target), before)
                 self.assertEqual(parent.exists(), existing)
                 _, created = initialize_workspace(target)
@@ -296,11 +299,36 @@ class WorkspaceTests(unittest.TestCase):
             (Mount("local", "library", False), Mount("parts", "library/parts", True)),
         )
 
-    def test_new_manifest_cannot_redeclare_its_implicit_local_provider(self):
+    def test_legacy_manifest_with_local_mount_without_id_remains_readable(self):
         self.initialize()
         self.add_mount("local", "library", False)
-        with self.assertRaisesRegex(WorkspaceError, "local library provider is implicit"):
+        self.add_mount("parts", "library/parts", True)
+        manifest = self.root / "plaineda.toml"
+        before = manifest.read_bytes()
+        workspace = load_workspace(self.root)
+        self.assertIsNone(workspace.id)
+        self.assertEqual(
+            workspace.mounts,
+            (Mount("local", "library", False), Mount("parts", "library/parts", True)),
+        )
+        self.assertEqual(manifest.read_bytes(), before)
+
+    def test_manifest_validation_error_preserves_value_error_and_diagnostic_contracts(self):
+        self.initialize()
+        self.change('schema = "plaineda/workspace/1"', 'schema = "unsupported"')
+        manifest = self.root / "plaineda.toml"
+        before = manifest.read_bytes()
+        with self.assertRaises(ValueError) as caught:
             load_workspace(self.root)
+        error = caught.exception
+        self.assertIsInstance(error, WorkspaceError)
+        self.assertIsInstance(error, PlainEDAError)
+        self.assertEqual(error.diagnostic.code, "WORKSPACE_CONFIGURATION_INVALID")
+        self.assertEqual(error.diagnostic.message, "Unsupported workspace schema: 'unsupported'")
+        self.assertEqual(str(error), error.diagnostic.message)
+        self.assertEqual(error.diagnostic.location, f"{manifest}:schema")
+        self.assertEqual(error.diagnostic.remedy, "Set schema to 'plaineda/workspace/1'.")
+        self.assertEqual(manifest.read_bytes(), before)
 
     def test_existing_files_are_preserved(self):
         self.root.mkdir()
@@ -432,6 +460,95 @@ class WorkspaceTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as error:
             self.assertEqual(main(["--workspace", str(self.root), "status"]), 1)
         self.assertIn("Unsupported workspace schema", error.getvalue())
+
+    def test_status_reports_malformed_selected_manifest_without_rewriting(self):
+        self.initialize()
+        manifest = self.root / "plaineda.toml"
+        manifest.write_bytes(b"[paths\r\n")
+        before = manifest.read_bytes()
+        with contextlib.redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(main(["--workspace", str(self.root), "status"]), 1)
+        self.assertIn("Invalid TOML in workspace manifest:", error.getvalue())
+        self.assertIn("line 1", error.getvalue())
+        self.assertIn(f"At: {manifest}", error.getvalue())
+        self.assertIn("Repair the manifest TOML syntax and try again.", error.getvalue())
+        self.assertEqual(manifest.read_bytes(), before)
+
+    def test_status_json_diagnoses_workspace_selection_and_manifest_reading(self):
+        self.initialize()
+        before = (self.root / "plaineda.toml").read_bytes()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(
+                main(["--workspace", str(self.base / "Missing"), "--json", "status"]), 1
+            )
+        missing = json.loads(output.getvalue())
+        self.assertEqual(missing["error"], "SOURCE_NOT_FOUND")
+        self.assertEqual(Path(missing["location"]), self.base / "Missing" / "plaineda.toml")
+        self.assertEqual(missing["remedy"], "Select the directory containing the manifest.")
+        self.assertEqual(before, (self.root / "plaineda.toml").read_bytes())
+
+        with patch(
+            "plaineda.cli.discover_workspace", return_value=None
+        ), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["--json", "status"]), 1)
+        required = json.loads(output.getvalue())
+        self.assertEqual(required["error"], "WORKSPACE_REQUIRED")
+        self.assertEqual(required["remedy"], "Select a workspace or initialize a new one.")
+
+        manifest = self.root / "plaineda.toml"
+        manifest.unlink()
+        manifest.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["--workspace", str(self.root), "--json", "status"]), 1)
+        unreadable = json.loads(output.getvalue())
+        self.assertEqual(unreadable["error"], "WORKSPACE_READ_FAILED")
+        self.assertEqual(unreadable["location"], str(manifest))
+
+    def test_status_json_preserves_toml_parser_detail_and_field_locations(self):
+        self.initialize()
+        manifest = self.root / "plaineda.toml"
+        original = manifest.read_text(encoding="utf-8")
+        manifest.write_text("[paths\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["--workspace", str(self.root), "--json", "status"]), 1)
+        invalid_toml = json.loads(output.getvalue())
+        self.assertEqual(invalid_toml["error"], "INVALID_TOML")
+        self.assertIn("line 1", invalid_toml["message"])
+        self.assertEqual(invalid_toml["location"], str(manifest))
+
+        manifest.write_text(
+            original.replace('design = "design"', 'design = "library/private"'),
+            encoding="utf-8",
+        )
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["--workspace", str(self.root), "--json", "status"]), 1)
+        overlap = json.loads(output.getvalue())
+        self.assertEqual(overlap["error"], "WORKSPACE_CONFIGURATION_INVALID")
+        self.assertTrue(overlap["location"].endswith(":paths.design"))
+        self.assertIn("paths.library", overlap["message"])
+
+        manifest.write_text(
+            original
+            + '\n[[mounts]]\nname = "parts"\npath = "library/parts"\nread_only = true\n'
+            + '\n[[mounts]]\nname = "parts"\npath = "library/other"\nread_only = true\n',
+            encoding="utf-8",
+        )
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["--workspace", str(self.root), "--json", "status"]), 1)
+        duplicate = json.loads(output.getvalue())
+        self.assertEqual(duplicate["error"], "WORKSPACE_CONFIGURATION_INVALID")
+        self.assertTrue(duplicate["location"].endswith(":mounts[1].name"))
+        self.assertIn("Rename", duplicate["remedy"])
+
+        manifest.write_text(
+            original
+            + '\n[[mounts]]\nname = "parts"\npath = "library/parts"\nread_only = true\n',
+            encoding="utf-8",
+        )
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["--workspace", str(self.root), "--json", "status"]), 0)
+        valid = json.loads(output.getvalue())
+        self.assertEqual([mount["name"] for mount in valid["mounts"]], ["local", "parts"])
 
     def test_cli_home_does_not_wait_for_piped_input(self):
         self.initialize()

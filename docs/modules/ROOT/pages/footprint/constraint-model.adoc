@@ -67,6 +67,8 @@ Some native constraint values are ordered lists.
 The canonical model preserves order where it changes meaning.
 It cannot sort every collection merely to make output deterministic.
 
+In a Footprint Physical `vias` list, `:` is reserved by Allegro DRA as the member delimiter. A padstack name containing `:` would be read back as multiple names, so the Allegro 25.1 S010 DRA planner and comparator refuse that member at its authored list index. The source list remains intact.
+
 For genuinely unordered members, use a deterministic semantic order without losing duplicates that are meaningful under the family contract.
 Native object enumeration order is not authoritative.
 

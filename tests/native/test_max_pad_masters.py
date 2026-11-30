@@ -19,8 +19,8 @@ from plaineda.footprint.artwork import Circle, Point
 from plaineda.footprint.contacts import PadstackRef, Pin, PinText, Via
 from plaineda.footprint.package import read
 from plaineda.native.max.installation import install
-from plaineda.native.max.runtime import Runtime
 from tests.fixtures.pad_masters import sources
+from tests.native.max_batch import Runtime
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Max runtime test.")

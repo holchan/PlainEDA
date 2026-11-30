@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, load
+from plaineda.core.project import load_project, preference_snapshot
 from plaineda.core.transactions import content_digest
 from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Point
@@ -25,10 +26,334 @@ from plaineda.native.allegro.extraction import extract
 from plaineda.native.allegro.observation import Observation
 from plaineda.native.allegro.source_reader import Decoded
 from tests.fixtures.pad_masters import sources
-from tests.support import temporary_directory
+from tests.support import directory_junction, temporary_directory
 
 
 class NativeExtractionTests(unittest.TestCase):
+    def test_explicit_grid_ignores_later_project_edit(self):
+        with temporary_directory() as root:
+            original = root / "original.dra"
+            original.write_bytes(b"unchanged native input")
+            project_path = root / "project.toml"
+            project_path.write_text(
+                'schema = "plaineda/project/1"\nname = "Grid"\naccuracy = 3\n',
+                encoding="utf-8",
+            )
+            selected = load_project(project_path)
+            snapshot = preference_snapshot(selected, unit="mm", accuracy=4)
+            self.assertIsNone(snapshot)
+            state = root / "state"
+            published = root / "published"
+            report_path = root / "reports/explicit.toml"
+            decoded = Decoded(
+                Sources.empty(EntityId("footprint:explicit-grid"), "Explicit grid", Units("mm", 4)),
+                (),
+                (),
+            )
+            observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+            changed = False
+
+            def edit_project_during_observation(*_args, **_kwargs):
+                nonlocal changed
+                if not changed:
+                    project_path.write_text(
+                        'schema = "plaineda/project/1"\nname = "Edited"\naccuracy = 3\n',
+                        encoding="utf-8",
+                    )
+                    changed = True
+                return observed
+
+            with (
+                patch(
+                    "plaineda.native.allegro.extraction.observe",
+                    side_effect=edit_project_during_observation,
+                ),
+                patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                patch("plaineda.native.allegro.extraction.capture", return_value=()),
+                patch(
+                    "plaineda.native.allegro.extraction.preservation.audit",
+                    return_value=SimpleNamespace(
+                        document=lambda: Table(), require=lambda diagnostics="": None
+                    ),
+                ),
+                patch("plaineda.native.allegro.extraction._require_certified_target"),
+            ):
+                result = extract(
+                    original,
+                    published,
+                    state,
+                    Mock(),
+                    unit="mm",
+                    accuracy=4,
+                    project_unit=selected.units,
+                    project_accuracy=selected.accuracy,
+                    project_snapshot=snapshot,
+                    report_output=report_path,
+                )
+
+            self.assertEqual(result.units, Units("mm", 4))
+            self.assertEqual(read_footprint(published).units, Units("mm", 4))
+            report = load(report_path)
+            self.assertEqual(report.require("operation_status"), "SUCCEEDED")
+            self.assertEqual(report.require("requested_target_units"), "mm")
+            self.assertEqual(report.require("requested_target_accuracy"), 4)
+
+    def test_debug_publication_rolls_back_when_project_alias_retargets_after_replace(self):
+        with temporary_directory() as root:
+            first_target = root / "project-one"
+            second_target = root / "project-two"
+            first_target.mkdir()
+            second_target.mkdir()
+            project_text = (
+                'schema = "plaineda/project/1"\nname = "Grid"\naccuracy = 4\n'
+            )
+            (first_target / "project.toml").write_text(project_text, encoding="utf-8")
+            (second_target / "project.toml").write_text(project_text, encoding="utf-8")
+            alias = root / "selected-project"
+
+            def link(target: Path) -> None:
+                if sys.platform == "win32":
+                    directory_junction(alias, target)
+                else:
+                    alias.symlink_to(target, target_is_directory=True)
+
+            def unlink() -> None:
+                if alias.is_junction():
+                    alias.rmdir()
+                elif alias.is_symlink():
+                    alias.unlink()
+
+            link(first_target)
+            try:
+                selected = load_project(alias / "project.toml")
+                original = root / "input.dra"
+                original.write_bytes(b"unchanged native input")
+                state = root / "state"
+                published = root / "published"
+                previous = dataclass_replace(sources(), name="Previous generation")
+                previous.write(published, state)
+                previous_digest = content_digest(published)
+                decoded = Decoded(sources(), (), ())
+                observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+                runtime = Mock()
+
+                class Audit:
+                    def document(self):
+                        return Table()
+
+                    def require(self, diagnostics=""):
+                        return None
+
+                def fake_build(package, destination, proof_state, runtime, **kwargs):
+                    return SimpleNamespace(output=destination)
+
+                real_replace = os.replace
+                retargeted = False
+
+                def replace_and_retarget(source, destination):
+                    nonlocal retargeted
+                    result = real_replace(source, destination)
+                    if Path(destination) == published.absolute() and not retargeted:
+                        unlink()
+                        link(second_target)
+                        retargeted = True
+                    return result
+
+                with (
+                    patch("plaineda.native.allegro.extraction.observe", return_value=observed),
+                    patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                    patch("plaineda.native.allegro.extraction.capture", return_value=()),
+                    patch(
+                        "plaineda.native.allegro.extraction.preservation.audit",
+                        return_value=Audit(),
+                    ),
+                    patch("plaineda.native.allegro.extraction._require_certified_target"),
+                    patch("plaineda.native.allegro.extraction.build", side_effect=fake_build),
+                    patch("plaineda.native.allegro.extraction.verify", return_value=()),
+                    patch("plaineda.native.allegro.extraction.verification_report"),
+                    patch(
+                        "plaineda.core.transactions.os.replace",
+                        side_effect=replace_and_retarget,
+                    ),
+                    self.assertRaises(PlainEDAError) as caught,
+                ):
+                    extract(
+                        original,
+                        published,
+                        state,
+                        runtime,
+                        mode="debug",
+                        project_accuracy=selected.accuracy,
+                        project_snapshot=selected.snapshot,
+                    )
+
+                self.assertTrue(retargeted)
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+                self.assertEqual(
+                    caught.exception.diagnostic.location,
+                    str((alias / "project.toml").absolute()),
+                )
+                self.assertEqual(content_digest(published), previous_digest)
+                self.assertEqual(original.read_bytes(), b"unchanged native input")
+                report = load(next((state / "extraction-reports").glob("*.toml")))
+                self.assertEqual(report.require("operation_status"), "REFUSED")
+                self.assertEqual(report.require("error_code"), "INPUT_CHANGED")
+                self.assertEqual(
+                    report.require("error_location"),
+                    str((alias / "project.toml").absolute()),
+                )
+            finally:
+                unlink()
+
+    def test_project_preference_snapshot_guards_extraction_and_retry_uses_new_grid(self):
+        with temporary_directory() as root:
+            original = root / "original.dra"
+            original.write_bytes(b"unchanged native input")
+            project_path = root / "project.toml"
+            project_path.write_text(
+                'schema = "plaineda/project/1"\nname = "Grid"\naccuracy = 3\n',
+                encoding="utf-8",
+            )
+            selected = load_project(project_path)
+            state = root / "state"
+            published = root / "published"
+            report_path = root / "reports/stale.toml"
+            decoded = Decoded(
+                Sources.empty(EntityId("footprint:grid-test"), "Grid test", Units("mm", 4)),
+                (),
+                (),
+            )
+            observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+            runtime = Mock()
+            changed = False
+
+            def change_project_during_observation(*_args, **_kwargs):
+                nonlocal changed
+                if not changed:
+                    project_path.write_text(
+                        'schema = "plaineda/project/1"\nname = "Grid"\naccuracy = 4\n',
+                        encoding="utf-8",
+                    )
+                    changed = True
+                return observed
+
+            with (
+                patch(
+                    "plaineda.native.allegro.extraction.observe",
+                    side_effect=change_project_during_observation,
+                ),
+                patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                patch("plaineda.native.allegro.extraction.capture", return_value=()),
+                patch(
+                    "plaineda.native.allegro.extraction.preservation.audit",
+                    return_value=SimpleNamespace(
+                        document=lambda: Table(), require=lambda diagnostics="": None
+                    ),
+                ),
+                patch("plaineda.native.allegro.extraction._require_certified_target"),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                extract(
+                    original,
+                    published,
+                    state,
+                    runtime,
+                    unit="mm",
+                    project_accuracy=selected.accuracy,
+                    project_snapshot=selected.snapshot,
+                    report_output=report_path,
+                )
+
+            self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertEqual(caught.exception.diagnostic.location, str(project_path.resolve()))
+            self.assertEqual(original.read_bytes(), b"unchanged native input")
+            self.assertFalse(published.exists())
+            stale_report = load(report_path)
+            self.assertEqual(stale_report.require("operation_status"), "REFUSED")
+            self.assertEqual(stale_report.require("requested_target_accuracy"), 3)
+            self.assertEqual(stale_report.require("error_code"), "INPUT_CHANGED")
+            self.assertEqual(stale_report.require("error_location"), str(project_path.resolve()))
+
+            retry = load_project(project_path)
+            success_report = root / "reports/retry.toml"
+            with (
+                patch("plaineda.native.allegro.extraction.observe", return_value=observed),
+                patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                patch("plaineda.native.allegro.extraction.capture", return_value=()),
+                patch(
+                    "plaineda.native.allegro.extraction.preservation.audit",
+                    return_value=SimpleNamespace(
+                        document=lambda: Table(), require=lambda diagnostics="": None
+                    ),
+                ),
+                patch("plaineda.native.allegro.extraction._require_certified_target"),
+            ):
+                result = extract(
+                    original,
+                    published,
+                    state,
+                    runtime,
+                    unit="mm",
+                    project_accuracy=retry.accuracy,
+                    project_snapshot=retry.snapshot,
+                    report_output=success_report,
+                )
+            self.assertEqual(result.units, Units("mm", 4))
+            self.assertEqual(read_footprint(published).units, Units("mm", 4))
+            self.assertEqual(original.read_bytes(), b"unchanged native input")
+            successful_report = load(success_report)
+            self.assertEqual(successful_report.require("operation_status"), "SUCCEEDED")
+            self.assertEqual(successful_report.require("requested_target_units"), "mm")
+            self.assertEqual(successful_report.require("requested_target_accuracy"), 4)
+
+            # A Project with no accuracy still supplies a guarded preference read:
+            # adding the previously absent setting during observation must abort.
+            project_path.write_text(
+                'schema = "plaineda/project/1"\nname = "Grid"\n', encoding="utf-8"
+            )
+            sparse = load_project(project_path)
+            absent_report = root / "reports/absent.toml"
+            absent_destination = root / "absent-published"
+            changed = False
+
+            def add_accuracy_during_observation(*_args, **_kwargs):
+                nonlocal changed
+                if not changed:
+                    project_path.write_text(
+                        'schema = "plaineda/project/1"\nname = "Grid"\naccuracy = 4\n',
+                        encoding="utf-8",
+                    )
+                    changed = True
+                return observed
+
+            with (
+                patch(
+                    "plaineda.native.allegro.extraction.observe",
+                    side_effect=add_accuracy_during_observation,
+                ),
+                patch("plaineda.native.allegro.extraction._decode", return_value=decoded),
+                patch("plaineda.native.allegro.extraction.capture", return_value=()),
+                patch(
+                    "plaineda.native.allegro.extraction.preservation.audit",
+                    return_value=SimpleNamespace(
+                        document=lambda: Table(), require=lambda diagnostics="": None
+                    ),
+                ),
+                patch("plaineda.native.allegro.extraction._require_certified_target"),
+                self.assertRaises(PlainEDAError) as absent_caught,
+            ):
+                extract(
+                    original,
+                    absent_destination,
+                    state,
+                    runtime,
+                    unit="mm",
+                    project_snapshot=sparse.snapshot,
+                    report_output=absent_report,
+                )
+            self.assertEqual(absent_caught.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertFalse(absent_destination.exists())
+
     def _run_fake_normal_extraction(
         self,
         original: Path,

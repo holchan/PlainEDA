@@ -506,14 +506,30 @@ def rendered_outputs() -> dict[str, str]:
         "|Operation |Supported scope |Profile |Limitation",
     ]
     for row in implementation.get("support", []):
-        if "execution" in row:
+        operation = row["operation"]
+        if "feature" in row:
+            from plaineda.board.capabilities import Feature
+            from plaineda.native.allegro.board.port import PROFILE
+
+            gate = PROFILE.gate(Feature(row["feature"]))
+            scope = gate.reason
+            profile = PROFILE.name
+            limitation = ""
+        elif "execution" in row:
+            scope = row["scope"]
+            profile = row["profile"]
             limitation = "; ".join(implementation["execution"][row["execution"]]["limitations"])
         else:
+            scope = row["scope"]
+            profile = row["profile"]
             limitation = row["limitation"]
+        operation_cell = f"|`{operation}`"
+        if "feature" in row:
+            operation_cell = f"|[[{operation}]]`{operation}`"
         lines += [
-            f"|`{row['operation']}`",
-            f"|{cell(row['scope'])}",
-            f"|{cell(row['profile'])}",
+            operation_cell,
+            f"|{cell(scope)}",
+            f"|{cell(profile)}",
             f"|{cell(limitation)}",
         ]
     lines += ["|===", ""]

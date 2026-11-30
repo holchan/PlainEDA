@@ -3,7 +3,8 @@
 from decimal import Context, Decimal, localcontext
 
 from plaineda.core.document import Table, Value, canonical_json, sequence, table
-from plaineda.symbol.model import Symbol, data
+from plaineda.symbol.images import state as image_state
+from plaineda.symbol.model import Symbol, data, unit_data, view_data
 
 
 def normalize_graphic_rows(rows: tuple[Value, ...]) -> tuple[Table, ...]:
@@ -94,7 +95,7 @@ def unit_state(document: Table) -> Table:
     )
 
 
-def state(value: Symbol) -> Table:
+def state(value: Symbol, *, published: bool = False) -> Table:
     document = data(value)
     # Omitted device designators can acquire meaning from declaration order.
     if all(mapping.designator for mapping in value.mappings):
@@ -102,18 +103,33 @@ def state(value: Symbol) -> Table:
             "mappings", tuple(sorted(sequence(document.require("mappings")), key=canonical_json))
         )
     return document.with_field(
-        "units", tuple(unit_state(table(raw)) for raw in sequence(document.require("units")))
+        "units",
+        tuple(
+            unit_state(
+                unit_data(unit).with_field(
+                    "views",
+                    tuple(
+                        view_data(view).with_field(
+                            "images",
+                            tuple(image_state(image, published=published) for image in view.images),
+                        )
+                        for view in unit.views
+                    ),
+                )
+            )
+            for unit in value.units
+        ),
     )
 
 
-def collection(symbols: tuple[Symbol, ...], defaults: Table) -> Table:
+def collection(symbols: tuple[Symbol, ...], defaults: Table, *, published: bool = False) -> Table:
     return Table(
         (
             ("defaults", defaults),
             (
                 "symbols",
                 tuple(
-                    state(symbol)
+                    state(symbol, published=published)
                     for symbol in sorted(symbols, key=lambda item: (str(item.role), item.name))
                 ),
             ),

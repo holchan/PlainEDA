@@ -134,6 +134,27 @@ def resolve(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
                 key, raw_binding, path, board, graph, temperature, evaluation_frequencies
             )
         )
+    layer_frequency_issues: list[Table] = []
+    for layer in board.technology.layers:
+        if layer.frequency is None:
+            continue
+        origins = explain(
+            graph,
+            graph.document(board_path),
+            ("technology", f"layers[name={canonical_json(layer.name)}]", "frequency"),
+            board_path,
+        )
+        owner = origins[-1]
+        layer_frequency_issues.append(
+            readiness_issue(
+                Path(owner.source),
+                "MATERIAL_LAYER_PRECEDENCE_UNDEFINED",
+                ".".join(owner.field),
+                f"Board layer {layer.name!r} has a frequency setting "
+                "with no defined model precedence.",
+                "Resolve the layer setting explicitly before physical analysis.",
+            )
+        )
     return BoardNetworkStudy(
         path.resolve(),
         board_path.resolve(),
@@ -147,6 +168,7 @@ def resolve(path: Path, graph: SourceGraph) -> BoardNetworkStudy:
         sweep_stop,
         sampling,
         "unverified",
+        tuple(layer_frequency_issues),
     )
 
 
@@ -202,7 +224,7 @@ def experiment(study: BoardNetworkStudy) -> Table:
 
 
 def inspection(study: BoardNetworkStudy) -> tuple[Table, list[Table]]:
-    issues: list[Table] = []
+    issues: list[Table] = list(study.layer_frequency_issues)
 
     def issue(code: str, field: str, message: str, remedy: str) -> None:
         issues.append(readiness_issue(study.path, code, field, message, remedy))
@@ -239,14 +261,6 @@ def inspection(study: BoardNetworkStudy) -> tuple[Table, list[Table]]:
                 f"the study requests {study_temperature}.",
                 "Bind a characterization matching the study temperature.",
             )
-        for layer in binding.layers:
-            if layer.get("frequency") is not None:
-                issue(
-                    "MATERIAL_LAYER_PRECEDENCE_UNDEFINED",
-                    "materials." + binding.board_material,
-                    "The Board layer frequency setting has no defined model precedence.",
-                    "Resolve the layer setting explicitly before physical analysis.",
-                )
         bindings.append(
             (
                 binding.board_material,

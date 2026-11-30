@@ -77,6 +77,15 @@ class Provider:
 
 
 @dataclass(frozen=True)
+class LibraryBinding:
+    """Identify one explicit declaration independently of its target source."""
+
+    index: Path
+    identity: str
+    target: Path
+
+
+@dataclass(frozen=True)
 class Resolver:
     providers: tuple[Provider, ...]
 
@@ -131,13 +140,16 @@ class Resolver:
         return cls(combined)
 
     def artifact(self, reference: Reference, graph: SourceGraph | None = None) -> Path:
+        return self.binding(reference, graph).target
+
+    def binding(self, reference: Reference, graph: SourceGraph | None = None) -> LibraryBinding:
+        """Select the declaration and its source on the same operation graph."""
         from plaineda.core.library import Index
 
         selected = tuple(
             provider
             for provider in self.providers
-            if not reference.provider
-            or provider.name.casefold() == reference.provider.casefold()
+            if not reference.provider or provider.name.casefold() == reference.provider.casefold()
         )
         if reference.provider and not selected:
             raise PlainEDAError(
@@ -147,7 +159,7 @@ class Resolver:
                 remedy="Select this provider with --library NAME=PATH or update the reference.",
             )
         relative = reference.path.value
-        matches: list[Path] = []
+        matches: list[LibraryBinding] = []
         for provider in selected:
             index = provider.root / "plaineda-library.toml"
             selected_index = graph.physical(index) if graph is not None else index
@@ -175,7 +187,9 @@ class Resolver:
                         raise PlainEDAError(
                             "REFERENCE_NOT_FOUND", "Declared artifact is missing.", str(candidate)
                         )
-                    matches.append(candidate)
+                    matches.append(
+                        LibraryBinding(selected_index.resolve(), entry.identity, candidate)
+                    )
                     if graph is not None:
                         graph.record(str(graph.physical(index)), str(candidate), "library")
         if not matches:

@@ -4,7 +4,7 @@ import json
 import re
 from decimal import Decimal, DecimalException
 from pathlib import Path
-from typing import NoReturn, cast
+from typing import NoReturn
 
 from plaineda.analysis.circuit import (
     parse_circuit,
@@ -14,6 +14,7 @@ from plaineda.analysis.circuit import (
     validate_vectors,
 )
 from plaineda.analysis.model import VoltageVector
+from plaineda.analysis.quantities import scale_bounded_decimal
 from plaineda.core.diagnostics import PlainEDAError
 
 _TIME = re.compile(
@@ -36,12 +37,8 @@ def _time_value(token: str, line: int, path: Path) -> tuple[str, Decimal]:
     number, suffix = match.groups()
     unit = suffix.lower().rstrip("s") + "s"
     try:
-        value = Decimal(number)
-        if len(value.as_tuple().digits) > 128 or abs(value.adjusted()) > 100:
-            _fail(path, line, "time literal out of range")
-        sign, digits, exp = value.as_tuple()
-        seconds = Decimal((sign, digits, cast(int, exp) + _FACTORS[unit]))
-    except DecimalException:
+        seconds = scale_bounded_decimal(Decimal(number), _FACTORS[unit])
+    except (PlainEDAError, DecimalException):
         _fail(path, line, "time literal out of range")
     return f"{number} {unit}", seconds
 

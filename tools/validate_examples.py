@@ -20,8 +20,7 @@ from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.properties import Assignment, Definition, validate_assignments
 from plaineda.schematic.source import load as load_schematic
 from plaineda.schematic.source import load_page
-from plaineda.symbol.source import load_collection
-from plaineda.symbol.source import unit_source_state
+from plaineda.symbol.source import load_collection, unit_source_state
 
 ROOT = Path(__file__).resolve().parents[1]
 

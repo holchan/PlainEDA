@@ -22,11 +22,15 @@ class Entry:
     locator: str
 
     def __post_init__(self) -> None:
-        if (
-            Reference.parse(self.identity).section
-            or not self.locator
-            or any(ord(char) < 32 for char in self.locator)
-        ):
+        reference = Reference.parse(self.identity)
+        if reference.provider:
+            expected = reference.domain + ":" + reference.path.value
+            raise PlainEDAError(
+                "INVALID_LIBRARY",
+                f"Library entry {self.identity!r} must use the unqualified ID {expected!r}.",
+                self.identity,
+            )
+        if reference.section or not self.locator or any(ord(char) < 32 for char in self.locator):
             raise PlainEDAError("INVALID_LIBRARY", "Select a complete identity and file locator.")
 
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from plaineda.application import Context, registry
 from plaineda.cli import main
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.resolution import Resolver
 from tests.support import temporary_directory
 
@@ -66,6 +67,164 @@ class ThermalDensityTests(unittest.TestCase):
     @staticmethod
     def block_rows(power_map):
         return {row["name"]: row for row in power_map["blocks"]}
+
+    def test_total_watts_and_readings_are_exact_across_orders_and_contexts(self):
+        for powers, total, precisions in (
+            (("6.51", "6.51", "0.08"), "13.10", (3, 28)),
+            (
+                ("6.000000000000000000000000001",) * 2
+                + ("0.000000000000000000000000008",),
+                "12.00000000000000000000000001",
+                (28,),
+            ),
+        ):
+            blocks = [
+                (name, (2 * index, 0), (1, 1), power)
+                for index, (name, power) in enumerate(zip(("a", "b", "c"), powers, strict=True))
+            ]
+            self.write_map("mm", "W", blocks)
+            expected = self.inspection()
+            expected_digest = self.digest()
+            for order in (blocks, [blocks[0], blocks[2], blocks[1]]):
+                self.write_map("mm", "W", order)
+                for precision in precisions:
+                    for trapped in (False, True):
+                        with (
+                            self.subTest(powers=powers, precision=precision, trapped=trapped),
+                            localcontext() as context,
+                        ):
+                            context.prec = precision
+                            context.traps[Inexact] = trapped
+                            context.traps[Rounded] = trapped
+                            context.flags[Inexact] = trapped
+                            context.flags[Rounded] = trapped
+                            flags = context.flags.copy()
+                            result = self.inspection()
+                            self.assertEqual(result["total_power"], Decimal(total))
+                            self.assertEqual(
+                                {
+                                    name: row["power"]
+                                    for name, row in self.block_rows(result).items()
+                                },
+                                {name: Decimal(power) for name, _, _, power in blocks},
+                            )
+                            self.assertEqual(result, expected)
+                            self.assertEqual(self.digest(), expected_digest)
+                            self.assertEqual(context.flags, flags)
+
+    def test_exact_bounds_refuse_overlap_and_project_shared_edges(self):
+        for precision in (3, 28):
+            for second_x in ("13.01", "13.02"):
+                self.write_map(
+                    "mm", "W",
+                    [
+                        ("first", ("6.51", 0), ("6.51", 1), "1"),
+                        ("second", (second_x, 0), (1, 1), "1"),
+                    ],
+                )
+                with self.subTest(precision=precision, second_x=second_x), localcontext() as ctx:
+                    ctx.prec = precision
+                    ctx.traps[Inexact] = True
+                    ctx.traps[Rounded] = True
+                    flags = ctx.flags.copy()
+                    if second_x == "13.01":
+                        with self.assertRaises(PlainEDAError) as caught:
+                            self.load()
+                        diagnostic = caught.exception.diagnostic
+                        self.assertEqual(diagnostic.code, "POWER_BLOCK_OVERLAP")
+                        self.assertEqual(
+                            diagnostic.location, f"{self.power_map}:blocks[1].origin"
+                        )
+                    else:
+                        self.cli("validate", "--portable", self.study)
+                        rows = self.block_rows(self.inspection())
+                        shared = [Decimal("10"), Decimal("18.02")]
+                        self.assertEqual(rows["first"]["corners"][1], shared)
+                        self.assertEqual(rows["second"]["corners"][0], shared)
+                        self.assertEqual(rows["first"]["area"], Decimal("6.51"))
+                        self.assertEqual(
+                            rows["first"]["center"], [Decimal("9.5"), Decimal("14.765")]
+                        )
+                    self.assertEqual(ctx.flags, flags)
+
+    def test_watts_ignore_caller_exponent_limits_and_preserve_flags(self):
+        self.write_map(
+            "mm", "W",
+            [("large", (0, 0), (1, 1), "1e10"), ("small", (2, 0), (1, 1), "1")],
+        )
+        with localcontext() as context:
+            context.Emax = 9
+            context.Emin = -9
+            context.prec = 3
+            context.traps[Inexact] = True
+            context.traps[Rounded] = True
+            flags = context.flags.copy()
+            self.assertEqual(self.inspection()["total_power"], Decimal("10000000001"))
+            self.assertEqual(context.flags, flags)
+
+    def test_total_power_overflow_is_located_at_map_blocks(self):
+        self.write_map(
+            "mm", "W",
+            [("a", (0, 0), (1, 1), "9e100"), ("b", (2, 0), (1, 1), "9e100")],
+        )
+        with self.assertRaises(PlainEDAError) as caught:
+            self.load()
+        diagnostic = caught.exception.diagnostic
+        self.assertEqual(diagnostic.code, "INVALID_NUMBER")
+        self.assertEqual(diagnostic.location, f"{self.power_map}:blocks")
+        self.assertIn("total power", diagnostic.message)
+
+    def test_length_power_area_and_centers_normalize_exactly_in_all_map_units(self):
+        expected_digest = None
+        for unit, size in (
+            ("mm", ("25.4", "2.54")),
+            ("cm", ("2.54", "0.254")),
+            ("um", (25400, 2540)),
+            ("mil", (1000, 100)),
+            ("in", (1, "0.1")),
+        ):
+            self.write_map(unit, "mW", [("core", (0, 0), size, "64516")])
+            with self.subTest(unit=unit), localcontext() as context:
+                context.prec = 3
+                context.traps[Inexact] = True
+                context.traps[Rounded] = True
+                flags = context.flags.copy()
+                result = self.inspection()
+                row = self.block_rows(result)["core"]
+                self.assertEqual(row["power"], Decimal("64.516"))
+                self.assertEqual(row["area"], Decimal("64.516"))
+                self.assertEqual(row["density"], Decimal(1))
+                self.assertEqual(row["center"], [Decimal("8.73"), Decimal("17.7")])
+                digest = self.digest()
+                if expected_digest is None:
+                    expected_digest = digest
+                self.assertEqual(digest, expected_digest)
+                self.assertEqual(context.flags, flags)
+
+        self.write_map("mm", "uW", [("tiny", (0, 0), (1, 1), "1e-10")])
+        with localcontext() as context:
+            context.prec = 3
+            context.Emin = -9
+            context.traps[Inexact] = True
+            context.traps[Rounded] = True
+            flags = context.flags.copy()
+            self.assertEqual(self.inspection()["total_power"], Decimal("1e-16"))
+            self.assertEqual(context.flags, flags)
+
+    def test_invalid_individual_values_keep_their_field_diagnostics(self):
+        for unit, origin, size, power, field in (
+            ("mm", (0, 0), ("0.1", 1), "9e100", "power"),
+            ("cm", ("1e100", 0), (1, 1), "1", "origin"),
+            ("cm", (0, 0), ("1e100", 1), "1", "size"),
+            ("mm", (0, 0), ("1e60", "1e60"), "1", "size"),
+            ("mm", ("9" * 100 + "6", 0), (1, 1), "1", "origin"),
+        ):
+            self.write_map(unit, "W", [("invalid", origin, size, power)])
+            with self.subTest(field=field, size=size), self.assertRaises(PlainEDAError) as caught:
+                self.load()
+            diagnostic = caught.exception.diagnostic
+            self.assertEqual(diagnostic.code, "INVALID_NUMBER")
+            self.assertEqual(diagnostic.location, f"{self.power_map}:blocks[0].{field}")
 
     def test_repeating_densities_rank_exactly_under_caller_contexts_and_reordering(self):
         higher = "1." + "0" * 59 + "1"

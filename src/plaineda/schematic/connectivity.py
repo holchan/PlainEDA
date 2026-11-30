@@ -168,9 +168,10 @@ def resolve_pins(
 def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
     """Split exact paths at same-class electrical contacts and BusEntry terminals."""
     definitions = {symbol.id: symbol for symbol in symbols}
-    entry_points = {p for entry in page.bus_entries for p in (entry.start, entry.end)}
-    # A BusEntry physically meets one scalar and one bus conductor at its terminals.
-    cuts: dict[bool, set[Point]] = {False: set(entry_points), True: set(entry_points)}
+    cuts: dict[bool, set[Point]] = {
+        False: {entry.end for entry in page.bus_entries},
+        True: {entry.start for entry in page.bus_entries},
+    }
     for wire in page.wires:
         cuts[wire.bus].update((*wire.points, *wire.junctions))
     for instance in page.instances:
@@ -567,12 +568,12 @@ def compile(schematic: Schematic) -> Connectivity:
             scalar = [
                 node
                 for node, wire in wires.items()
-                if not wire.bus and (on_wire(wire, entry.start) or on_wire(wire, entry.end))
+                if not wire.bus and on_wire(wire, entry.end)
             ]
             bus_nodes = [
                 node
                 for node, wire in wires.items()
-                if wire.bus and (on_wire(wire, entry.start) or on_wire(wire, entry.end))
+                if wire.bus and on_wire(wire, entry.start)
             ]
             bus_entries.append((tuple(scalar), tuple(bus_nodes), f"{page.id}/bus_entries[{index}]"))
 
@@ -800,24 +801,24 @@ def compile(schematic: Schematic) -> Connectivity:
                     )
 
     for scalar_nodes, bus_nodes, location in bus_entries:
-        for scalar_node in scalar_nodes:
-            matches = [
-                (bus_node, name, member)
-                for bus_node in bus_nodes
-                for name, member in entry_members.get(
-                    bus_root_by_node.get(bus_node, ()), {}
-                ).items()
-                if name in scalar_names[scalar_node]
-            ]
-            if len({member for _, _, member in matches}) > 1:
-                raise PlainEDAError(
-                    "BUS_MEMBER_AMBIGUOUS",
-                    "A scalar entry maps to multiple bus members.",
-                    location,
-                )
-            bus_entry_links.extend(
-                (scalar_node, (bus_node,), name) for bus_node, name, _ in matches
+        matches = [
+            (scalar_node, bus_node, name, member)
+            for scalar_node in scalar_nodes
+            for bus_node in bus_nodes
+            for name, member in entry_members.get(
+                bus_root_by_node.get(bus_node, ()), {}
+            ).items()
+            if name in scalar_names[scalar_node]
+        ]
+        if len({(bus_root_by_node[bus_node], member) for _, bus_node, _, member in matches}) > 1:
+            raise PlainEDAError(
+                "BUS_MEMBER_AMBIGUOUS",
+                "A scalar entry maps to multiple bus members.",
+                location,
             )
+        bus_entry_links.extend(
+            (scalar_node, (bus_node,), name) for scalar_node, bus_node, name, _ in matches
+        )
 
     for scalar_node, bus_nodes, name in bus_entry_links:
         for bus_node in bus_nodes:

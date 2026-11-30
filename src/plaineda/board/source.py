@@ -17,7 +17,7 @@ from typing import cast
 from plaineda.board import model as m
 from plaineda.board._codec import decode, encode, physical_route, sort_rows
 from plaineda.board.capabilities import Feature
-from plaineda.core.constraints import cset_from_document
+from plaineda.core.constraints import cset_from_document, csets_document
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, digest, dumps, freeze, sequence, table, text
 from plaineda.core.geometry import Circle, Geometry, Line, Point
@@ -95,7 +95,7 @@ def _section_encoded(
             ),
         )
     if isinstance(value, m.BoardConstraints) and value.csets:
-        document = document.with_field("csets", tuple(cset.document() for cset in value.csets))
+        document = document.with_field("csets", csets_document(value.csets).require("csets"))
     if isinstance(value, m.BoardConstraints) and value.regions:
         regions: list[Value] = []
         for raw_region, model_region in zip(
@@ -521,7 +521,7 @@ def canonical_value(value: Value, context: str = "", owner: str = "") -> Value:
             or context == "layers"
             and owner == "stackups"
             or context == "csets"
-            and owner == "constraints"
+            and owner in {"constraints", ""}
             or context == "layers"
             and owner == "csets"
             or context == "names"

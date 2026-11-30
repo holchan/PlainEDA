@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from plaineda.application import capture_bindings
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
 from plaineda.core.geometry import Point
@@ -91,6 +92,7 @@ class NativeCapturePortTests(unittest.TestCase):
                     destination,
                     root / "state",
                     ChangedMappingCapture(),
+                    capture_bindings().symbol_projection,
                     replace=True,
                 )
             self.assertEqual(caught.exception.diagnostic.code, "BUILD_PLAN_MISMATCH")

@@ -37,6 +37,7 @@ For Footprint extraction, `--unit` and `--accuracy` override the observed native
 A Project selected with `--project PATH` can supply `units` and `accuracy` independently.
 When no Project is selected explicitly, a resolved Workspace uses its sole top-level Project TOML from the configured `project` directory; multiple files are ambiguous.
 Each explicit flag overrides only its dimension, and an omitted dimension keeps the observed native value when the Project does not supply it.
+Footprint extraction captures the selected Project file and path binding with its preferences. If either grid dimension is omitted, publication checks that the Project bytes and selected path are unchanged; editing the Project or retargeting its directory alias refuses extraction with `INPUT_CHANGED` at the changed input. With both `--unit` and `--accuracy` supplied, the Project is still validated at selection, but its preferences are not an extraction input.
 
 PlainEDA Policy A quantizes values to the selected grid with `ROUND_HALF_EVEN`.
 An exactly representable result is unchanged.

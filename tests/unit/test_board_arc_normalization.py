@@ -1,25 +1,31 @@
 """Arc partitioning preserves exact Board route geometry and sweep multiplicity."""
 
+import json
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
 from decimal import Decimal as D
+from decimal import localcontext
+from io import StringIO
 
 from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.board._codec import mergeable
 from plaineda.board.comparison import compare
 from plaineda.board.routing import normalize
+from plaineda.cli import main
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Arc, Point
+from plaineda.core.document import Table
+from plaineda.core.geometry import Arc, Line, Point
 from tests.support import temporary_directory
 
 
 class BoardArcNormalizationTests(unittest.TestCase):
-    def _board(self, routes: tuple[m.Route, ...]) -> m.Board:
+    def _board(self, routes: tuple[m.Route, ...], extra_nets: tuple[str, ...] = ()) -> m.Board:
         board = source.from_data(source.blank())
         return replace(
             board,
-            logical=m.BoardLogical((m.Net("N"),)),
+            logical=m.BoardLogical((m.Net("N"), *(m.Net(name) for name in extra_nets))),
             routing=m.BoardRouting(routes),
         )
 
@@ -28,12 +34,14 @@ class BoardArcNormalizationTests(unittest.TestCase):
         horizontal = (Point(D("6"), D("13")), Point(D("16"), D("13")))
         vertical = (Point(D("11"), D("8")), Point(D("11"), D("18")))
 
-        def circle(diameter: tuple[Point, Point], clockwise: bool) -> m.Board:
+        def circle(
+            center: Point, diameter: tuple[Point, Point], clockwise: bool, width: D = D("0.2")
+        ) -> m.Board:
             first, second = diameter
             route = m.Route(
                 "N",
                 "TOP",
-                D("0.2"),
+                width,
                 (
                     m.RouteSegment(Arc(first, second, center, clockwise)),
                     m.RouteSegment(Arc(second, first, center, clockwise)),
@@ -41,25 +49,105 @@ class BoardArcNormalizationTests(unittest.TestCase):
             )
             return self._board((route,))
 
-        expected = circle(horizontal, False)
-        candidates = (circle(vertical, False), circle(horizontal, True), circle(vertical, True))
+        expected = circle(center, horizontal, False)
+        candidates = (
+            circle(center, vertical, False),
+            circle(center, horizontal, True),
+            circle(center, vertical, True),
+        )
         for candidate in candidates:
             with self.subTest(candidate=candidate.routing.routes[0].segments[0].geometry):
                 self.assertEqual(source.data(expected), source.data(candidate))
                 self.assertEqual(compare(expected, candidate), ())
+
+        quarters = tuple(
+            Point(D(x), D(y))
+            for x, y in ((16, 13), (11, 18), (6, 13), (11, 8))
+        )
+        quarter_route = m.Route(
+            "N",
+            "TOP",
+            D("0.2"),
+            tuple(
+                m.RouteSegment(Arc(quarters[index], quarters[(index + 1) % 4], center))
+                for index in range(4)
+            ),
+        )
+        quarter_board = self._board((quarter_route,))
+        self.assertEqual(source.data(expected), source.data(quarter_board))
+        self.assertEqual(compare(expected, quarter_board), ())
+        quarter_paths = self._board(
+            tuple(
+                m.Route(
+                    "N",
+                    "TOP",
+                    D("0.2"),
+                    (m.RouteSegment(Arc(quarters[index], quarters[(index + 1) % 4], center)),),
+                )
+                for index in range(4)
+            )
+        )
+        self.assertEqual(source.data(expected), source.data(quarter_paths))
+        self.assertEqual(compare(expected, quarter_paths), ())
+
+        for changed in (
+            circle(
+                Point(D("11.001"), D("13")),
+                (Point(D("6.001"), D("13")), Point(D("16.001"), D("13"))),
+                False,
+            ),
+            circle(center, (Point(D("5"), D("13")), Point(D("17"), D("13"))), False),
+            circle(center, horizontal, False, D("0.3")),
+        ):
+            self.assertNotEqual(source.data(expected), source.data(changed))
         with temporary_directory() as root:
             horizontal_path = source.write_source(expected, root / "horizontal" / "board.toml")
             vertical_path = source.write_source(
-                circle(vertical, False), root / "vertical" / "board.toml"
+                circle(center, vertical, False), root / "vertical" / "board.toml"
             )
+            validation_digests = []
+            for path in (horizontal_path, vertical_path):
+                output = StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(["--json", "validate", str(path)]), 0)
+                validation_digests.append(json.loads(output.getvalue())["semantic_digest"])
+            self.assertEqual(validation_digests[0], validation_digests[1])
             self.assertEqual(
                 source.load(horizontal_path).semantic_digest,
                 source.load(vertical_path).semantic_digest,
+            )
+            self.assertEqual(source.load(horizontal_path).semantic_digest, validation_digests[0])
+            loaded = source.load(horizontal_path).value
+            loaded_route = loaded.routing.routes[0]
+            self.assertTrue(
+                all(isinstance(segment.geometry, Arc) for segment in loaded_route.segments)
+            )
+            self.assertTrue(
+                all(segment.geometry.center == center for segment in loaded_route.segments)
+            )
+            self.assertEqual(loaded_route.width, D("0.2"))
+            self.assertEqual(
+                {point for segment in loaded_route.segments for point in (
+                    segment.geometry.start, segment.geometry.end
+                )},
+                set(horizontal),
             )
             self.assertNotEqual(
                 (horizontal_path.parent / "board.sources" / "routing.toml").read_bytes(),
                 (vertical_path.parent / "board.sources" / "routing.toml").read_bytes(),
             )
+            for arguments in (
+                ["diff", str(horizontal_path), str(vertical_path)],
+                ["--json", "diff", str(horizontal_path), str(vertical_path)],
+            ):
+                output = StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(arguments), 0)
+                rendered = output.getvalue()
+                if "--json" in arguments:
+                    self.assertTrue(json.loads(rendered)["equivalent"])
+                else:
+                    self.assertEqual(rendered, "Semantically equivalent\n")
 
     def test_circular_projection_keeps_exact_radius_and_rejects_extra_turns(self):
         center = Point(D("11"), D("13"))
@@ -87,6 +175,132 @@ class BoardArcNormalizationTests(unittest.TestCase):
         )
         doubled = self._board((route, route))
         self.assertNotEqual(source.data(board), source.data(doubled))
+
+        single_semicircle = self._board(
+            (m.Route("N", "TOP", D("0.2"), (m.RouteSegment(Arc(*diameter, center)),)),)
+        )
+        out_and_back = self._board(
+            (
+                m.Route(
+                    "N",
+                    "TOP",
+                    D("0.2"),
+                    (
+                        m.RouteSegment(Arc(diameter[0], diameter[1], center, False)),
+                        m.RouteSegment(Arc(diameter[1], diameter[0], center, True)),
+                    ),
+                ),
+            )
+        )
+        self.assertNotEqual(source.data(board), source.data(single_semicircle))
+        self.assertNotEqual(source.data(board), source.data(out_and_back))
+        twice_traced = replace(
+            route,
+            segments=route.segments + route.segments,
+        )
+        self.assertNotEqual(source.data(board), source.data(self._board((twice_traced,))))
+        transition = replace(
+            route,
+            segments=(replace(route.segments[0], width=D("0.3")), route.segments[1]),
+        )
+        self.assertNotEqual(source.data(board), source.data(self._board((transition,))))
+
+        large_radius = D("12345678901234567890123456789")
+        large_circle = m.Route(
+            "N",
+            "TOP",
+            D("0.2"),
+            (
+                m.RouteSegment(
+                    Arc(
+                        Point(large_radius, D(0)),
+                        Point(large_radius.copy_negate(), D(0)),
+                        Point(D(0), D(0)),
+                    )
+                ),
+                m.RouteSegment(
+                    Arc(
+                        Point(large_radius.copy_negate(), D(0)),
+                        Point(large_radius, D(0)),
+                        Point(D(0), D(0)),
+                    )
+                ),
+            ),
+        )
+        with localcontext() as context:
+            context.prec = 2
+            large_data = source.data(self._board((large_circle,)))
+        self.assertEqual(
+            large_data.require("routing").require("routes")[0].require("radius_squared"),
+            D("152415787532388367504953515625361987875019051998750190521"),
+        )
+
+    def test_branch_junction_at_circle_endpoint_stays_observable(self):
+        center = Point(D("11"), D("13"))
+        left, right = Point(D("6"), D("13")), Point(D("16"), D("13"))
+        circle = m.Route(
+            "N",
+            "TOP",
+            D("0.2"),
+            (
+                m.RouteSegment(Arc(left, right, center)),
+                m.RouteSegment(Arc(right, left, center)),
+            ),
+        )
+        branch = m.Route(
+            "N",
+            "TOP",
+            D("0.2"),
+            (m.RouteSegment(Line(left, Point(D("2"), D("13")))),),
+        )
+        board = self._board((circle, branch))
+        routes = source.data(board).require("routing").require("routes")
+        self.assertEqual(len(routes), 2)
+        self.assertTrue(all(isinstance(item, Table) for item in routes))
+        self.assertTrue(all(item.get("radius_squared") is None for item in routes))
+        self.assertNotEqual(compare(self._board((circle,)), board), ())
+
+        top = Point(D("11"), D("18"))
+        mid_arc_branch = replace(
+            branch,
+            segments=(m.RouteSegment(Line(top, Point(D("11"), D("20")))),),
+        )
+        interior_junction = self._board((circle, mid_arc_branch))
+        projected = source.data(interior_junction).require("routing").require("routes")
+        self.assertTrue(all(isinstance(item, Table) for item in projected))
+        self.assertTrue(all(item.get("radius_squared") is None for item in projected))
+        self.assertTrue(compare(self._board((circle,)), interior_junction))
+
+    def test_unrelated_route_junction_does_not_anchor_an_isolated_circle(self):
+        center = Point(D("11"), D("13"))
+        left, right = Point(D("6"), D("13")), Point(D("16"), D("13"))
+        circle = m.Route(
+            "N",
+            "TOP",
+            D("0.2"),
+            (
+                m.RouteSegment(Arc(left, right, center)),
+                m.RouteSegment(Arc(right, left, center)),
+            ),
+        )
+        branches = tuple(
+            m.Route(
+                "OTHER",
+                "BOTTOM",
+                D("0.2"),
+                (m.RouteSegment(Line(left, Point(D(x), D(y)))),),
+            )
+            for x, y in ((2, 13), (6, 18), (6, 8))
+        )
+        projected = source.data(
+            self._board((circle, *branches), extra_nets=("OTHER",))
+        ).require("routing").require("routes")
+        self.assertTrue(
+            any(
+                isinstance(item, Table) and item.get("radius_squared") == D("25")
+                for item in projected
+            )
+        )
 
     def test_translated_arc_partition_has_one_canonical_source(self):
         center = Point(D("100000000000000000000"), D("100000000000000000000"))

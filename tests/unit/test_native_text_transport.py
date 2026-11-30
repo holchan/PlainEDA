@@ -17,10 +17,9 @@ from plaineda.footprint.constraints import Constraints
 from plaineda.footprint.constraints import Definition as ConstraintDefinition
 from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Assignment, Definition
-from plaineda.footprint.text import Text
+from plaineda.footprint.text import Text, TextReference, matching_text_ids
 from plaineda.native.allegro.contacts import related
 from plaineda.native.allegro.identity_requirements import constraint_state
-from plaineda.native.allegro.metadata import Catalog
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.property_owners import assignments as property_assignments
 from plaineda.native.allegro.text import plan, verify
@@ -50,40 +49,6 @@ class NativeTextTransportTests(unittest.TestCase):
 
         keyed = "\n".join(plan((self.owner,), (self.block,), self.units, frozenset({"text:owner"})))
         self.assertIn('(setarray pedaEntities "text:owner" pedaObject)', keyed)
-
-    def test_catalog_never_persists_text_occurrence_ids(self):
-        base = replace(
-            sources(self.units),
-            masters=(),
-            padstacks=(),
-            artworks=(),
-            texts=(self.owner,),
-            text_blocks=(self.block,),
-        )
-        with temporary_directory() as root:
-            plain = base.write(root / "plain", root / "state")
-            self.assertEqual(Catalog.from_footprint(plain).texts, ())
-
-            property_source = replace(
-                base,
-                definitions=(Definition("REVIEW", "STRING", ("texts",), False, "", None, None),),
-                assignments=(Assignment(self.owner.id.value, "REVIEW", "visible"),),
-            )
-            property_package = property_source.write(root / "property", root / "state")
-            self.assertEqual(Catalog.from_footprint(property_package).texts, ())
-
-            constraint = ConstraintDefinition(
-                EntityId("constraint:physical"), "Physical", "PHYSICAL"
-            )
-            constraint_source = replace(
-                base,
-                constraints=Constraints(
-                    (constraint,),
-                    (ConstraintAssignment(self.owner.id.value, constraint.id),),
-                ),
-            )
-            constraint_package = constraint_source.write(root / "constraint", root / "state")
-            self.assertEqual(Catalog.from_footprint(constraint_package).texts, ())
 
     def test_structured_text_selectors_expand_only_to_ephemeral_owner_handles(self):
         duplicate = replace(self.owner, id=EntityId("text:duplicate"), index=1)
@@ -126,6 +91,29 @@ class NativeTextTransportTests(unittest.TestCase):
                     for row in package.section("text").require("texts")
                 )
             )
+
+    def test_text_selectors_follow_facts_and_reject_stale_or_identity_only_targets(self):
+        blocks = {self.block.id: self.block.index + 1}
+        reference = TextReference.for_text(self.owner, blocks)
+        renamed = replace(self.owner, id=EntityId("text:renamed"), index=9)
+        self.assertEqual(matching_text_ids(reference.key, (renamed,), blocks), (renamed.id.value,))
+        self.assertIsNone(reference.facts.get("id"))
+        self.assertIsNone(reference.facts.get("index"))
+        for changed in (
+            replace(renamed, value="CHANGED"),
+            replace(renamed, position=Point(D(1), D("2.0001"))),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(PlainEDAError) as caught:
+                matching_text_ids(reference.key, (changed,), blocks)
+            self.assertEqual(caught.exception.diagnostic.code, "TEXT_REFERENCE_NOT_FOUND")
+        for field, value in (("id", self.owner.id.value), ("index", 0)):
+            with self.subTest(field=field), self.assertRaises(PlainEDAError) as caught:
+                TextReference.from_document(
+                    reference.document().with_field(
+                        "text", reference.facts.with_field(field, value)
+                    )
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "INVALID_TEXT_REFERENCE")
 
     def test_verifier_binds_only_explicitly_keyed_text_owners(self):
         native = tuple(

@@ -311,15 +311,50 @@ class AnalysisDeckTests(unittest.TestCase):
         self.registry.build(BuildRequest(study, output), self.context)
         self.assertTrue(output.read_bytes().endswith(b".END"))
 
-    def test_extreme_zero_exponents_remain_located_refusals(self) -> None:
+    def test_zero_print_start_normalizes_without_exponent_bounds(self) -> None:
         for literal in ("0e999999999", "0e-999999999"):
             with self.subTest(literal=literal):
-                self.native.write_bytes(RAW.replace(b" 0 25n", (" " + literal + " 25n").encode()))
+                raw = RAW.replace(b" 0 25n", (" " + literal + " 25n").encode())
+                manifest, _ = recover_deck(raw, self.native)
+                self.assertIn(b'maximum_step = "25 ns"', manifest)
+
+    def test_recovery_bounds_transient_operands_in_seconds_before_publication(self) -> None:
+        raw = RAW.replace(b".tran 125n 8u 0 25n skipbp", b".TRAN 50ns 5us 0 10ns SKIPBP")
+        for operand, literal in (
+            (b"50ns", b"1e-100ps"),
+            (b"5us", b"1e113ps"),
+            (b"10ns", b"1e-100ps"),
+            (b"10ns", b"1e-112s"),
+            (b"10ns", (b"1" * 129) + b"e-100ps"),
+        ):
+            with self.subTest(operand=operand, literal=literal):
+                self.native.write_bytes(raw.replace(operand, literal))
                 with self.assertRaises(PlainEDAError) as caught:
                     self.extract()
+                self.assertEqual(caught.exception.diagnostic.code, "CIRCUIT_DECK_INVALID")
                 self.assertEqual(caught.exception.diagnostic.location, f"{self.native}:line 5")
                 self.assertIn("out of range", caught.exception.diagnostic.message)
                 self.assertFalse((self.root / "recovered").exists())
+
+        for stop, expected in (("5us", "5e-6"), ("1e112ps", "1e100")):
+            with self.subTest(stop=stop):
+                self.native.write_bytes(
+                    raw.replace(b"10ns", b"1e-88PS").replace(b"5us", stop.encode())
+                )
+                study = self.registry.extract(
+                    ExtractRequest(self.native, self.root / stop), self.context
+                ).path
+                self.cli("validate", "--portable", study)
+                graph = self.context.resolver.source_graph(portable=True)
+                resolved = application.resolve_study(
+                    self.context.resolver.select(study, graph), graph
+                )
+                self.assertEqual(resolved.maximum_step.value, Decimal("1e-100"))
+                self.assertEqual(resolved.stop.value, Decimal(expected))
+                self.assertIn('maximum_step = "1e-88 ps"', study.read_text())
+                output = study.parent / "bounded.cir"
+                self.registry.build(BuildRequest(study, output), self.context)
+                self.assertIn(f".TRAN 50ns {stop} 0 1e-88ps SKIPBP".encode(), output.read_bytes())
 
     def test_source_vector_edge_whitespace_normalizes_on_first_build(self) -> None:
         study = self.extract()

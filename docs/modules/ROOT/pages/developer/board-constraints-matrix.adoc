@@ -67,7 +67,7 @@ physical = "POWER"
 These are two explicit associations: VCORE directly names `POWER` (0.20 mm)
 and its class names `CLASS_POWER` (0.30 mm). They do not establish an effective
 value or a precedence rule. The full example also selects Spacing and SameNet
-CSets. See the xref:domains/board.adoc#_class_class_relations[generic CSet example]
+CSets. See the xref:domains/board.adoc#class-class-relations[generic CSet example]
 for those additional associations in `docs/examples/board/generic-csets/board.toml`.
 
 The independent typed `constraints.sets` and `constraints.assignments` fields
