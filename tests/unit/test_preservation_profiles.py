@@ -75,6 +75,23 @@ class PreservationProfileTests(unittest.TestCase):
                     quickview_json_reconstruction=proof,
                     source_digest="source-snapshot",
                 )
+                unknown = replace(attachment, name="AuthoredPayload")
+                unknown_observed = replace(
+                    observed,
+                    inventory=tuple(
+                        (name, ("_QuickViewJson", unknown.name) if name == "attachments" else value)
+                        for name, value in observed.inventory
+                    ),
+                )
+                with_unknown = preservation.audit(
+                    unknown_observed,
+                    decoded,
+                    observed,
+                    (attachment, unknown),
+                    (),
+                    quickview_json_reconstruction=proof,
+                    source_digest="source-snapshot",
+                )
         accepted_row = next(
             row for row in accepted.surfaces if row.name == "attachment._QuickViewJson"
         )
@@ -83,6 +100,17 @@ class PreservationProfileTests(unittest.TestCase):
         )
         self.assertIs(accepted_row.classification, preservation.Classification.DERIVED)
         self.assertIs(rejected_row.classification, preservation.Classification.UNSUPPORTED)
+        unknown_rows = {row.name: row for row in with_unknown.surfaces}
+        self.assertIs(
+            unknown_rows["attachment._QuickViewJson"].classification,
+            preservation.Classification.DERIVED,
+        )
+        self.assertIs(
+            unknown_rows["attachment.AuthoredPayload"].classification,
+            preservation.Classification.UNSUPPORTED,
+        )
+        with self.assertRaises(PlainEDAError):
+            with_unknown.require()
 
     def test_last_save_provenance_has_bounded_complete_vendor_grammar(self):
         for payload in (
