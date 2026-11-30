@@ -428,6 +428,202 @@ class DcContinuityTests(unittest.TestCase):
         reordered, _ = self.inspect()
         self.assertEqual(reordered["continuity"], original["continuity"])
 
+    def test_bottom_mounted_terminals_connect_and_keep_foreign_contact_guards(self):
+        original_board = FIXTURE / "board-return-connectivity" / "board.toml"
+        original_copper = FIXTURE / "board-return-connectivity" / "copper.toml"
+        shutil.copyfile(original_board, self.package / "board.toml")
+        shutil.copyfile(original_copper, self.package / "copper.toml")
+
+        def mirror_board(document):
+            for component in document["placement"]["components"]:
+                component["side"] = "bottom"
+                component["rotation"] = D("270")
+            document["routing"]["routes"][0]["layer"] = "BOTTOM"
+
+        self.edit("board.toml", mirror_board)
+        self.edit(
+            "copper.toml",
+            lambda document: [
+                shape.update(layer="TOP") for shape in document["shapes"] if shape["net"] == "GND"
+            ],
+        )
+        doc, _ = self.inspect()
+        expected_return = [
+            "J1.2",
+            "routing.vias[index=0]",
+            "copper.shapes[index=0]",
+            "copper.shapes[index=1]",
+            "copper.shapes[index=2]",
+            "routing.vias[index=1]",
+            "J2.2",
+        ]
+        for key in ("supply_path", "return_path"):
+            self.assertEqual(doc["continuity"][key]["status"], "connected")
+        self.assertEqual(doc["continuity"]["return_path"]["path"], expected_return)
+        self.assertEqual(
+            [item["layer"] for item in doc["continuity"]["return_path"]["terminals"]],
+            ["BOTTOM", "BOTTOM"],
+        )
+        self.assertEqual(
+            [item["vias"] for item in doc["continuity"]["return_path"]["terminals"]],
+            [["routing.vias[index=0]"], ["routing.vias[index=1]"]],
+        )
+        self.assertTrue(
+            all(
+                not item["top_vias"] and item["landings"][0]["layer"] == "TOP"
+                for item in doc["continuity"]["return_path"]["terminals"]
+            )
+        )
+
+        def reverse_contacts(document):
+            source, sink = document["source"], document["sink"]
+            document["source"] = {
+                "positive": sink["positive"],
+                "negative": sink["negative"],
+                "voltage": source["voltage"],
+            }
+            document["sink"] = {
+                "positive": source["positive"],
+                "negative": source["negative"],
+                "current": sink["current"],
+            }
+
+        self.edit("study.toml", reverse_contacts)
+        reversed_doc, _ = self.inspect()
+        self.assertEqual(reversed_doc["continuity"]["return_path"]["path"], expected_return[::-1])
+
+        shutil.copyfile(original_board, self.package / "board.toml")
+        shutil.copyfile(original_copper, self.package / "copper.toml")
+        self.edit("copper.toml", lambda document: document["shapes"][2].update(net="SIGNAL"))
+        top_control, _ = self.inspect()
+        top_conflict = top_control["continuity"]["return_path"]
+        self.assertEqual(
+            (top_conflict["status"], top_conflict["reason"]),
+            ("conflict", "distinct-net-contact"),
+        )
+
+        def mirror_copper(document):
+            for shape in document["shapes"]:
+                if shape["net"] == "GND":
+                    shape["layer"] = "TOP"
+            document["shapes"][2]["layer"] = "TOP"
+
+        self.edit("board.toml", mirror_board)
+        self.edit("copper.toml", mirror_copper)
+        self.edit("copper.toml", lambda document: document["shapes"][2].update(net="SIGNAL"))
+        mirrored_conflict, _ = self.inspect()
+        bottom_conflict = mirrored_conflict["continuity"]["return_path"]
+        self.assertEqual(
+            (bottom_conflict["status"], bottom_conflict["reason"]),
+            ("conflict", "distinct-net-contact"),
+        )
+        self.assertEqual(bottom_conflict["pairs"], top_conflict["pairs"])
+
+    def test_plated_barrel_is_required_between_top_and_bottom_pads(self):
+        shutil.copyfile(
+            FIXTURE / "board-return-connectivity" / "board.toml", self.package / "board.toml"
+        )
+        shutil.copyfile(
+            FIXTURE / "board-return-connectivity" / "copper.toml", self.package / "copper.toml"
+        )
+
+        def place_second_on_bottom(document):
+            second = document["placement"]["components"][1]
+            second["at"] = list(document["placement"]["components"][0]["at"])
+            second["side"] = "bottom"
+            second["rotation"] = D("270")
+            document["routing"]["routes"] = []
+            document["routing"]["vias"] = [document["routing"]["vias"][0]]
+            document["routing"]["vias"][0]["at"] = [D("2"), D("6.9")]
+
+        self.edit("board.toml", place_second_on_bottom)
+        self.edit("copper.toml", lambda document: document.update(shapes=[]))
+        connected, _ = self.inspect()
+        rail = connected["continuity"]["return_path"]
+        self.assertEqual(
+            (rail["status"], rail["path"]),
+            (
+                "connected",
+                ["J1.2", "routing.vias[index=0]", "J2.2"],
+            ),
+        )
+        self.assertEqual([item["layer"] for item in rail["terminals"]], ["TOP", "BOTTOM"])
+        self.assertEqual(
+            [item["vias"] for item in rail["terminals"]],
+            [["routing.vias[index=0]"], ["routing.vias[index=0]"]],
+        )
+        self.assertEqual(
+            [item["top_vias"] for item in rail["terminals"]], [["routing.vias[index=0]"], []]
+        )
+
+        self.edit("through.toml", lambda document: document["drill"].update(plating="NON_PLATED"))
+        separated, _ = self.inspect()
+        rail = separated["continuity"]["return_path"]
+        self.assertEqual((rail["status"], rail["reason"]), ("separated", "no-conducting-barrel"))
+        self.assertEqual(
+            [item["vias"] for item in rail["terminals"]],
+            [["routing.vias[index=0]"], ["routing.vias[index=0]"]],
+        )
+        self.assertTrue(
+            any(issue["code"] == "RETURN_PATH_OPEN" for issue in separated["readiness"]["issues"])
+        )
+
+    def test_bottom_coplanar_gap_and_layer_discontinuity_diagnostics(self):
+        def bottom_mount(document):
+            for component in document["placement"]["components"]:
+                component["side"] = "bottom"
+                component["rotation"] = D("270")
+
+        self.edit("board.toml", bottom_mount)
+
+        def separated_rectangles(document, second_left):
+            document["shapes"] = [
+                {
+                    "net": "GND",
+                    "layer": "BOTTOM",
+                    "boundary": rectangle("1.4", "6.4", "12.1", "7.4"),
+                },
+                {
+                    "net": "GND",
+                    "layer": "BOTTOM",
+                    "boundary": rectangle(second_left, "6.4", "22.6", "7.4"),
+                },
+            ]
+
+        for left, status, reason in (
+            ("12.1001", "separated", "coplanar-gap"),
+            ("12.1", "unverified", "contact-unresolved"),
+            ("12.0999", "connected", None),
+        ):
+            with self.subTest(left=left):
+                self.edit(
+                    "copper.toml",
+                    lambda document, left=left: separated_rectangles(document, left),
+                )
+                doc, _ = self.inspect()
+                rail = doc["continuity"]["return_path"]
+                self.assertEqual((rail["status"], rail.get("reason")), (status, reason))
+
+        self.edit("copper.toml", lambda document: separated_rectangles(document, "11.9"))
+        self.edit("copper.toml", lambda document: document["shapes"][1].update(layer="TOP"))
+        one_layer_break, _ = self.inspect()
+        rail = one_layer_break["continuity"]["return_path"]
+        self.assertEqual((rail["status"], rail["reason"]), ("separated", "layer-discontinuity"))
+        self.assertEqual(len(rail["fields"]), 1)
+        self.assertIn("copper.shapes[index=1]", rail["fields"])
+
+        def move_second_connector_to_top(document):
+            second = document["placement"]["components"][1]
+            second.pop("side", None)
+            second["rotation"] = D("90")
+
+        self.edit("board.toml", move_second_connector_to_top)
+        two_layer_breaks, _ = self.inspect()
+        rail = two_layer_breaks["continuity"]["return_path"]
+        self.assertEqual((rail["status"], rail["reason"]), ("separated", "layer-discontinuity"))
+        self.assertEqual(len(rail["fields"]), 2)
+        self.assertEqual(rail["fields"], ["copper.shapes[index=0]", "copper.shapes[index=1]"])
+
     def test_single_capture_and_stale_input_guard(self):
         consumed = []
         original = SourceGraph.read_bytes

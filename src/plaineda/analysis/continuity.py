@@ -391,7 +391,9 @@ def _contact_path_document(
                 raise _ReturnContinuityUnavailable("unsupported-span", (field,))
             if {via.from_layer, via.to_layer} != {"TOP", "BOTTOM"}:
                 raise _ReturnContinuityUnavailable("unsupported-span", (field,))
-        metals = list(_return_pin_metals(board))
+        pin_metals = _return_pin_metals(board)
+        terminal_layers = {metal.owner: metal.layer for metal in pin_metals}
+        metals = list(pin_metals)
         via_owners: set[str] = set()
         plated_vias: set[str] = set()
         via_nets: dict[str, str] = {}
@@ -536,63 +538,88 @@ def _contact_path_document(
         upper, upper_pieces, upper_by_owner, upper_collisions = _return_graph(
             all_metals, frozenset(via_owners), frozenset(plated_vias), definite=False
         )
-        start_pieces = lower_by_owner.get((contacts[0].authored, "TOP"), ())
-        end_pieces = lower_by_owner.get((contacts[1].authored, "TOP"), ())
+        start_layer = terminal_layers.get(contacts[0].authored)
+        end_layer = terminal_layers.get(contacts[1].authored)
+        if start_layer is None or end_layer is None:
+            return unavailable(
+                "unsupported-terminal-layer",
+                *(
+                    contact.authored
+                    for contact, layer in zip(contacts, (start_layer, end_layer), strict=True)
+                    if layer is None
+                ),
+            )
+        start_key = (contacts[0].authored, start_layer)
+        end_key = (contacts[1].authored, end_layer)
+        start_pieces = lower_by_owner.get(start_key, ())
+        end_pieces = lower_by_owner.get(end_key, ())
         if not start_pieces or not end_pieces:
             return unavailable(
                 "unsupported-terminal-layer",
                 *(
                     contact.authored
-                    for contact in contacts
-                    if not lower_by_owner.get((contact.authored, "TOP"))
+                    for contact, pieces in zip(contacts, (start_pieces, end_pieces), strict=True)
+                    if not pieces
                 ),
             )
 
         def terminal(
             contact: BoardContact,
             pieces: tuple[_ReturnPiece, ...],
-            by_owner: dict[tuple[str, str], tuple[int, ...]],
         ) -> dict[str, object]:
-            top_vias: set[str] = set()
+            layer = terminal_layers[contact.authored]
+            opposite_layer = "BOTTOM" if layer == "TOP" else "TOP"
+            direct_vias: set[str] = set()
             landings: list[dict[str, str]] = []
             for via_owner in sorted(via_owners):
                 if via_nets[via_owner] != contact.net:
                     continue
-                via_top = by_owner.get((via_owner, "TOP"), ())
+                via_on_layer = lower_by_owner.get((via_owner, layer), ())
                 if any(
                     _return_box_contact(piece.box, lower_pieces[v].box, boundary=False)
                     for piece in pieces
-                    for v in via_top
+                    for v in via_on_layer
                 ):
-                    top_vias.add(via_owner)
+                    direct_vias.add(via_owner)
                     if via_owner not in plated_vias:
                         continue
                     for shape_index in range(len(board.copper.shapes)):
                         owner = shape_field(shape_index)
                         shape = board.copper.shapes[shape_index]
-                        if shape.layer != "BOTTOM" or shape.net != contact.net:
+                        if shape.layer != opposite_layer or shape.net != contact.net:
                             continue
-                        shape_bottom = by_owner.get((owner, "BOTTOM"), ())
+                        shape_opposite = lower_by_owner.get((owner, opposite_layer), ())
                         if any(
                             _return_box_contact(
                                 lower_pieces[v].box, lower_pieces[s].box, boundary=False
                             )
-                            for v in by_owner.get((via_owner, "BOTTOM"), ())
-                            for s in shape_bottom
+                            for v in lower_by_owner.get((via_owner, opposite_layer), ())
+                            for s in shape_opposite
                         ):
-                            landings.append({"via": via_owner, "layer": "BOTTOM", "shape": owner})
+                            landings.append(
+                                {"via": via_owner, "layer": opposite_layer, "shape": owner}
+                            )
+            vias = sorted(direct_vias)
             return {
                 "contact": contact.authored,
-                "top_vias": sorted(top_vias),
+                "layer": layer,
+                "vias": vias,
+                "top_vias": vias if layer == "TOP" else [],
                 "landings": sorted(landings, key=lambda item: (item["via"], item["shape"])),
             }
 
         terminals = [
-            terminal(contacts[0], tuple(lower_pieces[i] for i in start_pieces), lower_by_owner),
-            terminal(contacts[1], tuple(lower_pieces[i] for i in end_pieces), lower_by_owner),
+            terminal(
+                contacts[0],
+                tuple(lower_pieces[i] for i in start_pieces),
+            ),
+            terminal(
+                contacts[1],
+                tuple(lower_pieces[i] for i in end_pieces),
+            ),
         ]
-        upper_starts = upper_by_owner[(contacts[0].authored, "TOP")]
-        upper_ends = upper_by_owner[(contacts[1].authored, "TOP")]
+        upper_starts = upper_by_owner.get(start_key, ())
+        upper_ends = upper_by_owner.get(end_key, ())
         lower_route = _return_path(lower, start_pieces, end_pieces)
         upper_route = _return_path(upper, upper_starts, upper_ends)
         lower_component = _return_reachable(lower, start_pieces + end_pieces)
@@ -690,14 +717,21 @@ def _contact_path_document(
                     next(metal for metal in metals if metal.owner == contact.authored)
                     for contact in contacts
                 )
-                aligned = any(
-                    _return_box_contact(terminal_metals[0].box, left.box, boundary=False)
-                    and _return_box_contact(terminal_metals[1].box, right.box, boundary=False)
-                    for left, right in ((first, second), (second, first))
-                )
+                first_matches_start = _return_box_contact(
+                    terminal_metals[0].box, first.box, boundary=False
+                ) and _return_box_contact(terminal_metals[1].box, second.box, boundary=False)
+                second_matches_start = _return_box_contact(
+                    terminal_metals[0].box, second.box, boundary=False
+                ) and _return_box_contact(terminal_metals[1].box, first.box, boundary=False)
+                aligned = first_matches_start or second_matches_start
                 if aligned:
+                    terminal_shapes = (
+                        ((first, start_layer), (second, end_layer))
+                        if first_matches_start
+                        else ((second, start_layer), (first, end_layer))
+                    )
                     fields = tuple(sorted(metal.owner for metal in rail_shapes))
-                    if first.layer == second.layer == "TOP":
+                    if first.layer == second.layer == start_layer == end_layer:
                         return table(
                             freeze(
                                 {
@@ -709,27 +743,28 @@ def _contact_path_document(
                             )
                         )
                     if _return_box_contact(first.box, second.box, boundary=False):
+                        displaced = tuple(
+                            sorted(
+                                metal.owner
+                                for metal, terminal_layer in terminal_shapes
+                                if metal.layer != terminal_layer
+                            )
+                        )
+                        if not displaced and start_layer != end_layer:
+                            displaced = tuple(sorted(metal.owner for metal in rail_shapes))
                         return table(
                             freeze(
                                 {
                                     **result,
                                     "status": "separated",
                                     "reason": "layer-discontinuity",
-                                    "fields": tuple(
-                                        sorted(
-                                            metal.owner
-                                            for metal in rail_shapes
-                                            if metal.layer != "TOP"
-                                        )
-                                    ),
+                                    "fields": displaced,
                                 }
                             )
                         )
-        if any(not item["top_vias"] for item in terminals):
+        if any(not item["vias"] for item in terminals):
             reason = "no-pad-via-contact"
-        elif any(
-            not plated_vias.intersection(cast(list[str], item["top_vias"])) for item in terminals
-        ):
+        elif any(not plated_vias.intersection(cast(list[str], item["vias"])) for item in terminals):
             reason = "no-conducting-barrel"
         elif any(not item["landings"] for item in terminals):
             reason = "no-via-shape-contact"

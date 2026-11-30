@@ -427,12 +427,15 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
             for raw_terminal in sequence(terminal_value):
                 terminal = table(raw_terminal)
                 contact = str(terminal.require("contact"))
-                top_vias = tuple(str(owner) for owner in sequence(terminal.require("top_vias")))
+                layer = str(terminal.require("layer"))
+                vias = tuple(str(owner) for owner in sequence(terminal.require("vias")))
                 landings = tuple(
                     table(raw_landing) for raw_landing in sequence(terminal.require("landings"))
                 )
-                if top_vias:
-                    contact_details.append(contact + " TOP via " + ", ".join(top_vias))
+                if vias:
+                    contact_details.append(contact + " " + layer + " via " + ", ".join(vias))
+                else:
+                    contact_details.append(contact + " " + layer + " terminal")
                 for landing in landings:
                     contact_details.append(
                         contact

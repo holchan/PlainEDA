@@ -146,6 +146,12 @@ A `connected` rail includes a conducting `path` through canonical Board selector
 traversal order. These selectors address the inspected Board, including after source-row
 reordering. Reversing source and sink reverses traversal; exchanging both polarities
 exchanges supply and return. Other statuses carry no conducting witness.
+Terminal reports include the placed `layer`, sorted same-net `vias` directly overlapping
+the pad on that layer, the derived TOP-only `top_vias` compatibility field, and `landings`
+for opposite-layer copper reached through plated vias. With both coupon connectors on
+BOTTOM at 270 degrees, `return_path` remains connected through J1.2, the first via, the
+three TOP shapes, the second via and J2.2; both terminal reports name BOTTOM and their
+opposite-layer landings name TOP.
 Definite foreign-net contact reports `conflict` and the colliding owner pairs;
 possible contact remains unverified. Boundary-only contact identifies uncertain owners.
 
@@ -475,8 +481,12 @@ It adds no authored fields and does not change ownership of the Board, Footprint
 `connected` includes a traversable `path` of contact names and resolved Board selectors.
 Reversing the study ports reverses traversal.
 `separated` retains both terminal reports and a reason locating the missing pad-to-via contact, conducting barrel, via-to-shape contact or inter-island connection.
-Each terminal reports its directly contacting same-net TOP vias and BOTTOM shape landings through plated barrels.
-A TOP copper bypass can establish a path independently of those BOTTOM landings.
+Each terminal reports its placed `layer` and sorted `vias` whose same-net lands directly overlap its pad on that layer after definite drill subtraction.
+The compatibility field `top_vias` contains those vias on TOP and is empty on BOTTOM.
+`landings` records copper shapes reached on the opposite layer through each directly contacting plated via.
+A copper bypass can establish a path independently of those opposite-layer landings.
+With both coupon connectors mounted on BOTTOM at 270 degrees, the return terminals report `layer = "BOTTOM"` and their directly contacting BOTTOM vias, while the corresponding `landings` identify TOP shapes.
+The return path still traverses J1.2, the first via, the three TOP shapes in order, the second via and J2.2.
 Certified foreign-net overlaps in a terminal's return component produce `conflict`, with contacting owner `pairs`.
 Only `connected` carries a conducting path.
 
