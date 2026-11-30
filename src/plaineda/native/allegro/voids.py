@@ -17,6 +17,19 @@ from plaineda.native.allegro.observation import NativeObject, Observation
 from plaineda.native.allegro.skill import string
 
 
+def requires_shape_kind(owner: Entity, entities: tuple[Entity, ...]) -> bool:
+    """Identify the characterized rectangle/void pair that loses rectangle identity."""
+    return (
+        owner.kind is Kind.RECTANGLE
+        and owner.filled
+        and owner.layer == "ETCH/TOP"
+        and any(
+            child.kind is Kind.VOID and child.owner is owner and isinstance(child.geometry, Circle)
+            for child in entities
+        )
+    )
+
+
 def circle_path(circle: Circle, width: Decimal, units: Units) -> list[str]:
     location = (
         f"(list {analytic_point(circle.center, units)} {analytic_literal(circle.radius, units)})"
