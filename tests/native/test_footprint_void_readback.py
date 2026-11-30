@@ -63,8 +63,8 @@ def artwork(
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_NATIVE_TESTS") == "1", "Opt-in Allegro gate.")
 class FootprintVoidReadbackTests(unittest.TestCase):
-    def test_rectangle_void_paired_controls_pending_native_acceptance(self):
-        """Pending: independently reopen the explicit rectangle and SHAPE controls."""
+    def test_rectangle_void_paired_controls(self):
+        """Independently reopen the explicit rectangle and SHAPE controls."""
         points = tuple(Point(D(x), D(y)) for x, y in ((0, 0), (2, 0), (2, 2), (0, 2)))
         boundary = Boundary(tuple(Line(points[i], points[(i + 1) % 4]) for i in range(4)), True)
         rectangle = Entity(None, Kind.RECTANGLE, "ETCH/TOP", boundary, filled=True)

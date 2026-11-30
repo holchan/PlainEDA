@@ -141,7 +141,7 @@ Implementation-specific behavior:
 
 == `SEMANTIC_MISMATCH_AFTER_REOPEN`
 
-* `geometry.rectangle`: Preserve native rectangle identity independently from a rectangular true shape. xref:footprint/geometry.adoc[Contract]
+* `geometry.rectangle`: Preserve native rectangle identity independently from a rectangular true shape. Offline build preflight refuses a filled ETCH/TOP RECTANGLE with a directly owned circular void at the supplying owner kind: Allegro 25.1 S010 characterization persists that region as SHAPE. Author SHAPE explicitly to retain the void. In this scope, an unvoided RECTANGLE and an explicitly authored voided SHAPE retain kind, fill, boundary and direct void ownership after independent reopen. This does not qualify broader rectangle/void combinations. xref:footprint/geometry.adoc[Contract]
 * `geometry.true_shape`: Force true-shape identity where close would otherwise canonicalize a rectangle. xref:footprint/geometry.adoc[Contract]
 * `geometry.path_members`: Compare the complete persisted member and segment state. xref:footprint/comparator.adoc[Contract]
 * `xsection.material_order`: Apply material before dielectric/electrical overrides. xref:footprint/layers-xsection.adoc[Contract]
