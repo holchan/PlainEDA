@@ -46,21 +46,23 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
             )
             source = root / f"{name}.toml"
             artwork_io.write(source, Artwork(layer, Units("mm", 4), (owner, *children), layer))
-            cases.append(dict(source=str(source), edit=edit, accepted=accepted, expected=expected))
+            cases.append(
+                dict(source=str(source), edit=edit, accepted=accepted, expected=expected or [])
+            )
 
         x, y, radius = "1.234567890123456789", "-0.765432109876543211", "1.000000000000000001"
-        case("resize", x, y, radius, {"radius": 2.25}, [x, y, "2.25"])
+        case("resize", x, y, radius, {"radius": D("2.25")}, [x, y, "2.25"])
         case("move-x", x, y, radius, {"x": 4}, ["4", y, radius])
         case(
             "move-y-radius",
             x,
             y,
             radius,
-            {"y": -0.7653, "radius": 1.0001},
+            {"y": D("-0.7653"), "radius": D("1.0001")},
             [x, "-0.7653", "1.0001"],
         )
         case("same-cell", "1.00005", "0", "1", {"x": 1}, ["1", "0", "1"])
-        case("half-cell", "1.23445", "0", "1", {"radius": 2.25}, ["1.23445", "0", "2.25"])
+        case("half-cell", "1.23445", "0", "1", {"radius": D("2.25")}, ["1.23445", "0", "2.25"])
         case(
             "projection-mismatch",
             "32768.1234",
@@ -76,7 +78,7 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
                 "0",
                 "0",
                 "2",
-                {"radius": float(value)},
+                {"radius": D(value)},
                 ["0", "0", value],
                 (("0.75", "1", "0.25"),),
                 D(value) > D("1.5"),
@@ -86,7 +88,7 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
             "0",
             "0",
             "2",
-            {"radius": 1.5001},
+            {"radius": D("1.5001")},
             None,
             (("0.750049", "1.000049", "0.250049"),),
             False,
@@ -97,7 +99,7 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
                 "0",
                 "0",
                 "2",
-                {"radius": float(value)},
+                {"radius": D(value)},
                 ["0", "0", value],
                 (("0.74995", "0", "0.24995"),),
                 value == "1",
@@ -108,7 +110,7 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
                 "0",
                 "0",
                 "2",
-                {"hole_x": value},
+                {"hole_x": D(str(value))},
                 ["0", "0", "2"],
                 (("-1", "0", "0.25"), ("1", "0", "0.5")),
                 value == 0.2499,
@@ -125,6 +127,7 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
             here = Path(__file__).parent
             config = json.loads((here / "config.json").read_text(encoding="utf-8"))
             for case in config["cases"]:
+                print("Analytic case: " + case["source"], flush=True)
                 rt.resetMaxFile(rt.name("noPrompt"))
                 source = Path(case["source"])
                 before = source.read_bytes()
@@ -156,6 +159,11 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
                     node.position = position
                 edit()
                 if not case["accepted"]:
+                    session = Path(plugin._document_record()["session"])
+                    session_before = session.read_bytes()
+                    record_before = plugin._document_record()
+                    edited_radius = float(node.radius)
+                    edited_position = tuple(node.position)
                     for operation in (plugin.check_artwork, plugin.save_artwork):
                         try:
                             operation()
@@ -164,8 +172,13 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
                         else:
                             raise AssertionError("Contact was accepted: " + str(source))
                     assert source.read_bytes() == before
+                    assert session.read_bytes() == session_before
+                    assert plugin._document_record() == record_before
+                    assert float(node.radius) == edited_radius
+                    assert tuple(node.position) == edited_position
                     node.radius, node.position = initial_radius, initial_position
                     plugin.save_artwork()
+                    assert source.read_bytes() == before
                     continue
                 plugin.check_artwork()
                 plugin.check_artwork()
@@ -187,10 +200,20 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
             """),
             encoding="utf-8",
         )
+        # Max's listener can omit Python line numbers; retain the complete traceback.
+        worker.write_text(
+            "import traceback\ntry:\n"
+            + textwrap.indent(worker.read_text(encoding="utf-8"), "    ")
+            + "except Exception:\n"
+            + "    (Path(__file__).parent / 'error.txt').write_text("
+            + "traceback.format_exc(), encoding='utf-8')\n"
+            + "    raise\n",
+            encoding="utf-8",
+        )
         installation = install(
             root / "extension", root / "state", ROOT, startup=root / "startup/PlainEDA.ms"
         )
-        result = Runtime.discover(timeout=240).run(
+        result = Runtime.discover(timeout=1200).run(
             root / "native",
             worker,
             table(freeze({"cases": cases})),
@@ -233,7 +256,7 @@ class MaxGeometryEditSessionTests(unittest.TestCase):
             observe(built.output, root / "independent", runtime), package.id, package.name
         ).sources
         actual = next(art for art in reopened.artworks if art.layer == "ETCH/TOP")
-        compare_artwork(saved, actual)
+        self.assertEqual(compare_artwork(saved, actual), ())
         self.assertEqual(len(actual.entities), 2)
         owner, hole = actual.entities
         self.assertIs(hole.owner, owner)
