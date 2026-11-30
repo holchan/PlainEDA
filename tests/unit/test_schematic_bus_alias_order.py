@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from decimal import Decimal, getcontext
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from plaineda import application
+from plaineda import application, cli
 from plaineda.board import model as bm
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
@@ -18,6 +21,8 @@ from plaineda.schematic.engine import load, write_sources
 from plaineda.schematic.model import (
     Alias,
     BusEntry,
+    Connection,
+    ConnectionRole,
     Instance,
     OccurrenceOverride,
     Page,
@@ -26,7 +31,7 @@ from plaineda.schematic.model import (
     Wire,
     wire_selector,
 )
-from plaineda.symbol.model import PhysicalMapping, Pin, Symbol, Unit, View
+from plaineda.symbol.model import PhysicalMapping, Pin, Role, Symbol, Unit, View
 from tests.fixtures.board_component import component_board
 from tests.unit.test_project_cross_domain import write_project
 
@@ -107,6 +112,279 @@ def repeated() -> Schematic:
             OccurrenceOverride(("top", "X2", "middle", "Y", "leaf", "R1"), reference="R2"),
         ),
     )
+
+
+def page_local_bus() -> Schematic:
+    part = Symbol(
+        "test-point",
+        "Test point with unused contact",
+        (
+            Unit(
+                "main",
+                (
+                    View(
+                        "normal",
+                        pins=(
+                            Pin("contact", "CONTACT", 0, p(0, 0), p(0, 0)),
+                            Pin("unused", "UNUSED", 1, p(0, 80), p(0, 80)),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        mappings=(PhysicalMapping("main", ((0, "1"), (1, "2"))),),
+        footprint="R0402",
+    )
+    port = Symbol(
+        "link-port",
+        "Link port",
+        (
+            Unit(
+                "main",
+                (View("normal", pins=(Pin("bus", "LINK[1..0]", 0, p(0, 0), p(0, 0), bus=True),)),),
+            ),
+        ),
+        role=Role.PORT,
+    )
+    connection = Connection(ConnectionRole.PORT, "LINK[1..0]", port.id, p(0, 0))
+    return Schematic(
+        "page-local-bus",
+        "Page-local bus",
+        (
+            Page(
+                "A",
+                "A",
+                instances=(Instance("TP1", part.id, "main", p(0, 20)),),
+                wires=(
+                    Wire((p(0, 0), p(40, 0)), name="SENSE[1..0]", bus=True),
+                    Wire((p(0, 20), p(30, 20)), name="SENSE0"),
+                ),
+                connections=(connection,),
+            ),
+            Page(
+                "B",
+                "B",
+                instances=(
+                    Instance("TP2", part.id, "main", p(0, 20)),
+                    Instance("TP3", part.id, "main", p(0, 40)),
+                ),
+                wires=(
+                    Wire((p(0, 0), p(40, 0)), bus=True),
+                    Wire(
+                        (p(0, 20), p(30, 20)), name="SENSE0", aliases=(Alias("MONITOR", p(0, 20)),)
+                    ),
+                    Wire((p(0, 40), p(30, 40)), name="LINK0"),
+                ),
+                connections=(connection,),
+            ),
+        ),
+        symbols=(part, port),
+    )
+
+
+class PageLocalBusTests(unittest.TestCase):
+    def test_public_page_local_partition_and_project_controls(self):
+        value = page_local_bus()
+        a, b = value.pages
+        cases = (
+            ("initial", value, False),
+            ("reversed-pages", replace(value, pages=(b, a)), False),
+            (
+                "A-alias-range",
+                replace(
+                    value,
+                    pages=(
+                        replace(
+                            a,
+                            wires=(
+                                replace(
+                                    a.wires[0], name="", aliases=(Alias("SENSE[1..0]", p(0, -10)),)
+                                ),
+                                *a.wires[1:],
+                            ),
+                        ),
+                        b,
+                    ),
+                ),
+                False,
+            ),
+            (
+                "B-casefold-alias",
+                replace(
+                    value,
+                    pages=(
+                        a,
+                        replace(
+                            b,
+                            wires=(
+                                replace(b.wires[0], aliases=(Alias("sense[1..0]", p(0, -10)),)),
+                                *b.wires[1:],
+                            ),
+                        ),
+                    ),
+                ),
+                True,
+            ),
+            (
+                "explicit-entry",
+                replace(value, pages=(a, replace(b, bus_entries=(BusEntry(p(10, 0), p(10, 20)),)))),
+                True,
+            ),
+            (
+                "one-unit-entry-miss",
+                replace(value, pages=(a, replace(b, bus_entries=(BusEntry(p(10, 0), p(10, 19)),)))),
+                False,
+            ),
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = component_board(root / "fixture", count=3)
+            base = replace(
+                base,
+                placement=replace(
+                    base.placement,
+                    components=tuple(
+                        replace(component, refdes=f"TP{index}")
+                        for index, component in enumerate(base.placement.components, 1)
+                    ),
+                ),
+            )
+            for label, candidate, joined in cases:
+                with self.subTest(case=label):
+                    source = write_sources(candidate, root / label / "written")
+                    reopened = load(source).value
+                    result = compile(reopened)
+                    self.assertIsNotNone(result.flat)
+                    contact_nets = {
+                        frozenset(f"{pin.instance}.{pin.number}" for pin in net.pins): net.names
+                        for net in result.flat.nets
+                        if net.names
+                    }
+                    self.assertEqual(
+                        set(contact_nets),
+                        (
+                            {frozenset(("TP1.1", "TP2.1", "TP3.1"))}
+                            if joined
+                            else {frozenset(("TP1.1", "TP3.1")), frozenset(("TP2.1",))}
+                        ),
+                    )
+                    for names in contact_nets.values():
+                        self.assertIn("SENSE0", names)
+                    self.assertNotEqual(
+                        result.port_nets[(reopened.root, "link0")],
+                        result.port_nets[(reopened.root, "link1")],
+                    )
+                    for page in ("A", "B"):
+                        for index, member in enumerate(("link1", "link0")):
+                            self.assertEqual(
+                                result.bus_wire_nets[(page, wire_selector(0), index)],
+                                result.port_nets[(reopened.root, member)],
+                            )
+                    for board_joined in (False, True):
+                        nets = (
+                            (bm.Net("LINK0", ("TP1.1", "TP2.1", "TP3.1")),)
+                            if board_joined
+                            else (
+                                bm.Net("LINK0", ("TP1.1", "TP3.1")),
+                                bm.Net("MONITOR", ("TP2.1",)),
+                            )
+                        )
+                        project = write_project(
+                            root / label / str(board_joined),
+                            reopened,
+                            replace(base, logical=bm.BoardLogical(nets)),
+                        )
+                        output = StringIO()
+                        with redirect_stdout(output), redirect_stderr(StringIO()):
+                            status = cli.main(["--json", "validate", str(project), "--portable"])
+                        response = json.loads(output.getvalue())
+                        with self.subTest(board_joined=board_joined):
+                            if board_joined == joined:
+                                self.assertEqual(status, 0, response)
+                                self.assertTrue(response["valid"])
+                                self.assertEqual(response["components"], 3)
+                                self.assertEqual(response["nets"], 1 if joined else 2)
+                            else:
+                                self.assertEqual(status, 1, response)
+                                self.assertEqual(response["error"], "PROJECT_CONNECTIVITY_MISMATCH")
+
+    def test_connector_and_global_pin_expressions_keep_their_page(self):
+        value = page_local_bus()
+        a, b = value.pages
+        unnamed = replace(a, wires=(replace(a.wires[0], name=""), *a.wires[1:]))
+        for owner in ("connector", "global-pin", "ordinary-pin"):
+            with self.subTest(owner=owner), TemporaryDirectory() as directory:
+                candidate = replace(value, pages=(unnamed, b))
+                if owner == "connector":
+                    page = replace(
+                        unnamed,
+                        connections=(
+                            *a.connections,
+                            Connection(
+                                ConnectionRole.PORT,
+                                "SENSE[1..0]",
+                                "link-port",
+                                p(0, 0),
+                            ),
+                        ),
+                    )
+                else:
+                    bus_part = Symbol(
+                        "bus-part",
+                        "Bus part",
+                        (
+                            Unit(
+                                "main",
+                                (
+                                    View(
+                                        "normal",
+                                        pins=(
+                                            Pin(
+                                                "bus",
+                                                "SENSE[1..0]",
+                                                0,
+                                                p(0, 0),
+                                                p(0, 0),
+                                                bus=True,
+                                                global_=owner == "global-pin",
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+                    candidate = replace(candidate, symbols=(*value.symbols, bus_part))
+                    page = replace(
+                        unnamed,
+                        instances=(
+                            *a.instances,
+                            Instance("BUS", bus_part.id, "main", p(0, 0)),
+                        ),
+                    )
+                candidate = replace(candidate, pages=(page, b))
+                reopened = load(write_sources(candidate, Path(directory) / "source")).value
+                result = compile(reopened)
+                self.assertIsNotNone(result.flat)
+                contacts = {
+                    frozenset(pin.instance for pin in net.pins if pin.number == "1")
+                    for net in result.flat.nets
+                    if any(pin.number == "1" for pin in net.pins)
+                }
+                self.assertEqual(
+                    contacts,
+                    (
+                        {frozenset(("TP1",)), frozenset(("TP2",)), frozenset(("TP3",))}
+                        if owner == "ordinary-pin"
+                        else {frozenset(("TP1", "TP3")), frozenset(("TP2",))}
+                    ),
+                )
+                if owner != "connector":
+                    for index, member in enumerate(("link1", "link0")):
+                        self.assertEqual(
+                            result.bus_pin_nets[("A", "BUS", "bus", index)],
+                            result.port_nets[(reopened.root, member)],
+                        )
 
 
 class BusAliasOrderTests(unittest.TestCase):
