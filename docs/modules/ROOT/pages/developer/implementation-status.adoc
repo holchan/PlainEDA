@@ -135,7 +135,7 @@ Source validity alone does not establish native support; unsupported required se
 |Not reported
 |Only the named scope is supported; other required semantics remain refused.
 |[[ordinary-artwork-layer-key]]`ordinary-artwork-layer-key`
-|Three layer scopes with circles and an empty drawing; independent native readback after a move and relocated source-only reconstruction. QuickViewJson source-only reconstruction and an ordinary-save byte comparison are implemented; current-implementation mixed Package Geometry/ETCH and sampled shaped-pin public gates remain pending. Historical preview refusals do not qualify this route. Guarded Max Save/Reload and independent same-layer sources are separate checks. Preview grammar, geometry, palette, fill alpha and multiplicity remain exact; unknown or incomplete previews refuse
+|Three layer scopes with circles and an empty drawing; independent native readback after a move and relocated source-only reconstruction. The mixed Package Geometry/ETCH gate passes source-only reconstruction and ordinary-save byte comparison with assembly and ETCH ownership. The sampled shaped-pin public gate remains pending. Historical preview refusals do not qualify this route. Guarded Max Save/Reload and independent same-layer sources are separate checks. Preview grammar, geometry, palette, fill alpha and multiplicity remain exact; unknown or incomplete previews refuse
 |Not reported
 |Preview grammar, geometry, palette, fill alpha and multiplicity remain exact.
 |[[artwork-duplicate-void-owner-gen2]]`artwork-duplicate-void-owner-gen2`
