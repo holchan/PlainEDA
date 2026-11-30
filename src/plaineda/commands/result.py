@@ -23,6 +23,9 @@ def parser(sub: CommandGroup) -> argparse.ArgumentParser:
     result.add_argument("report", type=Path)
     result.add_argument("quantity", nargs="?")
     result.add_argument("--at", dest="at")
+    result.add_argument(
+        "--line", help="Positive physical data line in an AC Print quantity's table"
+    )
     result.add_argument("--at-hz", dest="at_hz", help=argparse.SUPPRESS)
     result.add_argument("--at-s", help="Exact stored time in seconds (CSDF only)")
     result.add_argument("--voltage", nargs=2, metavar=("POSITIVE", "NEGATIVE"))
@@ -54,7 +57,8 @@ def _show_coordinates(series: tuple[CoordinateSeries, ...], raw: bytes, *, machi
             quantities = ", ".join(group.get("quantities", ()))
             print(f"{group['kind']} {quantities}".rstrip() + f" (line {group['heading_line']})")
             for record in group["records"]:
-                print(f"  {record['value']} {group['unit']}  (line {record['line']})")
+                coordinate = record["token"] if group["kind"] == "ac-print" else record["value"]
+                print(f"  {coordinate} {group['unit']}  (line {record['line']})")
     return 0
 
 
@@ -119,6 +123,7 @@ def run(args: argparse.Namespace) -> int:
                 args.at_hz,
                 args.voltage,
                 args.input_impedance,
+                args.line,
             )
         )
     ):
@@ -139,6 +144,13 @@ def run(args: argparse.Namespace) -> int:
             or re.match(rb"#H[ \t]*(?:\r|\n|$)", raw.lstrip()) is not None
         )
         if csdf:
+            if args.line is not None:
+                raise PlainEDAError(
+                    "RESULT_QUERY_INVALID",
+                    "Data-line selection requires one AC Print quantity.",
+                    str(args.report),
+                    "Use --line with an AC Print report and a saved quantity.",
+                )
             if args.input_impedance is not None:
                 raise PlainEDAError(
                     "RESULT_QUERY_INVALID",
@@ -215,6 +227,34 @@ def run(args: argparse.Namespace) -> int:
         report = declared_network or (
             touchstone_readback.read(raw) if touchstone else pspice_readback.read(raw)
         )
+        if args.line is not None:
+            if (
+                not isinstance(report, pspice_readback.Report)
+                or args.quantity is None
+                or args.input_impedance is not None
+                or args.at is not None
+                or args.at_hz is not None
+                or re.fullmatch(r"[0-9]+", args.line) is None
+                or not args.line.strip("0")
+            ):
+                raise PlainEDAError(
+                    "RESULT_QUERY_INVALID",
+                    "Supply one AC Print quantity and a positive integer data line alone.",
+                    str(args.report),
+                    "Use --coordinates, then QUANTITY --line N from that quantity's table.",
+                )
+            # A physical line cannot exceed the captured byte count; bound conversion too.
+            digits = args.line.lstrip("0")
+            line = int(digits) if len(digits) <= len(str(len(raw))) else len(raw) + 1
+            selected = report.query_line(args.quantity, line)
+            if args.json:
+                print(canonical_json(selected.document()))
+            else:
+                print(
+                    f"{selected.quantity}: {selected.value} {selected.unit} "
+                    f"at {selected.at_hz} Hz (data line {selected.data_line})"
+                )
+            return 0
         if args.input_impedance is not None and (
             not touchstone or args.quantity is not None or args.input_impedance not in (1, 2)
         ):

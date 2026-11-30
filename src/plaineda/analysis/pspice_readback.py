@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from decimal import (
     ROUND_HALF_EVEN,
@@ -204,8 +204,8 @@ def read_table(body: Lines, requests: tuple[PrintRequest, ...], fallback: int) -
         if len(values) != 3 or not all(PRINTED.fullmatch(value) for value in values):
             raise ReportError(n, "expected three four-significant-digit Print values")
         frequency = Decimal(values[0])
-        if frequency <= previous:
-            raise ReportError(n, "frequencies must be positive and strictly increasing")
+        if frequency <= 0 or frequency < previous:
+            raise ReportError(n, "frequencies must be positive and nondecreasing")
         if not PRINTED_FREQUENCY.fullmatch(values[0]):
             raise ReportError(n, "expected a normalized four-significant-digit frequency")
         for name, token in zip(names, values[1:], strict=True):
@@ -245,6 +245,12 @@ def check_grid(rows: tuple[PrintRow, ...], sweep: Sweep) -> None:
             lower, upper = frequency_interval(row.frequency)
             if not lower <= ideal <= upper:
                 raise ReportError(row.line, "printed frequency disagrees with DEC grid")
+        last = sweep.start * Decimal(10) ** (Decimal(len(rows) - 1) / sweep.density)
+        following = sweep.start * Decimal(10) ** (Decimal(len(rows)) / sweep.density)
+        if last > sweep.stop or following <= sweep.stop:
+            raise ReportError(
+                sweep.line, "incomplete DEC sweep row count or different sweep endpoint"
+            )
         lower, upper = frequency_interval(rows[-1].frequency)
         if not lower <= sweep.stop <= upper:
             raise ReportError(sweep.line, "missing or different sweep endpoint")
@@ -338,8 +344,7 @@ class Report:
             )
         )
 
-    def query(self, name: str, hz: Decimal) -> StoredSample:
-        """Select an exact printed coordinate; refuse unsaved quantities and interpolation."""
+    def _source(self, name: str) -> Table:
         candidates = [t for t in self.tables if name in t.columns]
         if not candidates:
             raise ReportError(
@@ -348,6 +353,11 @@ class Report:
                 "RESULT_QUANTITY_UNAVAILABLE",
                 "Select an inventoried quantity or obtain a new report saving the quantity.",
             )
+        return candidates[0]
+
+    def query(self, name: str, hz: Decimal) -> StoredSample:
+        """Select a unique printed coordinate; refuse ambiguity and interpolation."""
+        source = self._source(name)
         if (
             not hz.is_finite()
             or hz <= 0
@@ -360,7 +370,6 @@ class Report:
                 "RESULT_FREQUENCY_UNAVAILABLE",
                 "Select a positive stored frequency.",
             )
-        source = candidates[0]
         grid = tuple(row.frequency for row in source.rows)
         pos = bisect_left(grid, hz)
         if pos == len(grid) or grid[pos] != hz:
@@ -371,7 +380,38 @@ class Report:
                 "RESULT_FREQUENCY_UNAVAILABLE",
                 "Select an adjacent printed frequency or obtain a report saving that point.",
             )
-        row = source.rows[pos]
+        end = bisect_right(grid, hz)
+        if end - pos > 1:
+            lines = ", ".join(str(row.line) for row in source.rows[pos:end])
+            raise ReportError(
+                source.rows[pos].line,
+                f"frequency ambiguous for {name}, matching data lines: {lines}",
+                "RESULT_FREQUENCY_AMBIGUOUS",
+                "Use --line with one matching data line from the requested quantity's table.",
+            )
+        return self._sample(name, source, source.rows[pos])
+
+    def query_line(self, name: str, line: int) -> StoredSample:
+        """Select a positive physical data line in the requested quantity's table."""
+        if type(line) is not int or line <= 0:
+            raise ReportError(
+                self.sweep.line,
+                "expected a positive integer data line",
+                "RESULT_QUERY_INVALID",
+                "Use --coordinates, then --line with a data line in the quantity's table.",
+            )
+        source = self._source(name)
+        for row in source.rows:
+            if row.line == line:
+                return self._sample(name, source, row)
+        raise ReportError(
+            line,
+            f"line is not a data row for {name}",
+            "RESULT_QUERY_INVALID",
+            "Use --coordinates, then --line with a data line in the requested quantity's table.",
+        )
+
+    def _sample(self, name: str, source: Table, row: PrintRow) -> StoredSample:
         col = source.columns.index(name) + 1
         return StoredSample(
             self,
@@ -493,4 +533,5 @@ def read(raw: bytes) -> Report:
     if tuple(row.frequency for row in first.rows) != tuple(row.frequency for row in second.rows):
         raise ReportError(second.heading, "AC tables have different frequency coordinates")
     check_grid(first.rows, sweep)
+    check_grid(second.rows, sweep)
     return Report(raw, identity, str(temperature), sweep, tuple(tables.values()))

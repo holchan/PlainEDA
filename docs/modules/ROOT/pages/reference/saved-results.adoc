@@ -86,7 +86,8 @@ temperature and match the ordered expressions in two echoed Print requests.
 The noise page supplies no saved AC quantities.
 The echoed `.AC DEC` directive owns the frequency grid and both endpoints,
 including a single-frequency sweep whose endpoints are equal.
-Tables must have identical positive, strictly increasing printed coordinates.
+Tables must have identical positive, nondecreasing printed coordinates, including
+multiplicity, with one row per nominal DEC point in the closed sweep range.
 Both tables require normalized scientific frequency tokens with one nonzero digit
 before the decimal point and three digits after it, such as `1.000E+03`.
 Each DEC grid point and the final sweep endpoint must lie within the inclusive
@@ -122,6 +123,16 @@ For example, a saved `VP(OUT)` token `-7.234E+01` has unit `deg`.
 `--at` takes a positive finite decimal or scientific frequency separated by
 ASCII spaces from `Hz`, `kHz`, `MHz` or `GHz`; conversion is exact and case-sensitive.
 Lookup compares the normalized query to the printed coordinate exactly.
+Repeated printed frequencies retain every row, even when measured values coincide.
+If several rows match, `RESULT_FREQUENCY_AMBIGUOUS` lists all matching data lines
+in the requested quantity's table. List `--coordinates`, then select one of those
+one-based physical lines with `plaineda result REPORT 'VP(OUT)' --line N`.
+Line queries retain the original frequency token and name the data line in human output.
+`--line` requires a positive integer, one AC Print quantity and no competing selector;
+a heading or a data line from another quantity's table returns `RESULT_QUERY_INVALID`.
+The Python report API provides `query(name, hz)` for a unique printed frequency
+as a `Decimal` and `query_line(name, line)` for a physical data line as an integer
+(booleans are refused). Both return the same stored sample and provenance.
 There is no interpolation, recomputation or implicit nearest-point selection.
 For a printed axis containing `1.000E+03` and `1.023E+03`, a request for
 `1001 Hz` returns `RESULT_FREQUENCY_UNAVAILABLE` and those adjacent tokens.
