@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from plaineda.cli import main
-from plaineda.core.composition import field_path
+from plaineda.core.composition import field_path, lookup
 from plaineda.core.document import dumps
 from plaineda.core.provenance import explain
 from plaineda.core.source_graph import SourceGraph
@@ -28,6 +28,156 @@ def invoke(*arguments):
 
 
 class ProvenanceTests(unittest.TestCase):
+    def test_public_composed_vector_and_coordinates_share_assignment_origin(self):
+        base = ROOT / "tests/fixtures/analysis/em-ports/geometry/launch.toml"
+        with temporary_directory() as root:
+            shutil.copyfile(base, root / "base.toml")
+            owner = root / "geometry.toml"
+            composing_source = str(owner.resolve())
+            for vector, expected_z in (
+                ("[10000,1000,1400]", 1.4),
+                ("[10000,1000,1200]", 1.2),
+            ):
+                owner.write_text(
+                    'schema="plaineda/composition/1"\n'
+                    'compose=[{source="base.toml"},'
+                    f'{{set={{"conductors.SIG.max"={vector}}}}}]\n',
+                    encoding="utf-8",
+                )
+                status, whole = invoke("why", str(owner), "conductors.SIG.max")
+                self.assertEqual(status, 0, whole)
+                status, z = invoke("why", str(owner), "conductors.SIG.max[index=2]")
+                self.assertEqual(status, 0, z)
+                status, x = invoke("why", str(owner), "conductors.SIG.max[index=0]")
+                self.assertEqual(status, 0, x)
+
+                self.assertEqual(whole["value"], [10, 1, expected_z])
+                self.assertEqual(z["value"], expected_z)
+                self.assertEqual(x["value"], 10)
+                whole_edit = whole["origins"][-1]
+                self.assertEqual(
+                    (
+                        whole_edit["category"],
+                        whole_edit["source"],
+                        whole_edit["field"],
+                        whole_edit["operation"],
+                    ),
+                    ("compose-edit", composing_source, "conductors.SIG.max", 1),
+                )
+                for reading in (z, x):
+                    self.assertEqual(reading["origins"][-1], whole_edit)
+
+            status, reference = invoke("why", str(owner), "conductors.REF.max[index=2]")
+            self.assertEqual(status, 0, reference)
+            self.assertFalse(
+                any(
+                    origin.get("category") == "compose-edit"
+                    for origin in reference["origins"]
+                )
+            )
+            self.assertTrue(
+                any(
+                    origin.get("category") == "compose-source"
+                    and origin.get("field") == "conductors.REF.max[index=2]"
+                    and origin.get("source") == str((root / "base.toml").resolve())
+                    for origin in reference["origins"]
+                ),
+                reference,
+            )
+            status, missing = invoke("why", str(owner), "conductors.SIG.max[index=3]")
+            self.assertEqual(status, 1)
+            self.assertEqual(missing["error"], "FIELD_NOT_FOUND")
+
+    def test_default_of_collection_applies_to_selected_member(self):
+        with temporary_directory() as root:
+            (root / "blank.toml").write_text("max=[4,5,6]\n", encoding="utf-8")
+            (root / "base.toml").write_text("max=[1,2,3]\n", encoding="utf-8")
+            owner = root / "compose.toml"
+            owner.write_text(
+                'schema="plaineda/composition/1"\n'
+                'blank={ref="blank.toml"}\n'
+                'compose=[{source="base.toml"},{default=["max"]}]\n',
+                encoding="utf-8",
+            )
+            graph = SourceGraph()
+            resolved = graph.resolve_table(owner, owner=owner)
+            document = graph.document(owner)
+
+            whole_path = field_path("max")
+            member_path = field_path("max[index=2]")
+            whole_origins = explain(graph, document, whole_path, owner)
+            member_origins = explain(graph, document, member_path, owner)
+            whole_default = tuple(
+                origin for origin in whole_origins if origin.category == "default/derived"
+            )
+            member_default = tuple(
+                origin for origin in member_origins if origin.category == "default/derived"
+            )
+            self.assertEqual(lookup(resolved, whole_path), (4, 5, 6))
+            self.assertEqual(lookup(resolved, member_path), 6)
+            self.assertEqual(member_default, whole_default)
+            self.assertEqual(len(member_default), 1)
+            self.assertEqual(member_default[0].field, ("max",))
+            self.assertEqual(member_default[0].operation, 1)
+
+    def test_collection_member_edit_keeps_sibling_and_literal_key_histories_separate(self):
+        with temporary_directory() as root:
+            (root / "base.toml").write_text(
+                'rows=[{id="A",power=1},{id="0",power=2}]\n'
+                '"rows[0]"=8\n',
+                encoding="utf-8",
+            )
+            owner = root / "compose.toml"
+            owner.write_text(
+                'schema="plaineda/composition/1"\n'
+                'compose=[{source="base.toml"},'
+                '{set={"rows[id=A].power"=9}}]\n',
+                encoding="utf-8",
+            )
+            graph = SourceGraph()
+            resolved = graph.resolve_table(owner, owner=owner)
+            document = graph.document(owner)
+
+            whole_path = field_path("rows")
+            changed_path = field_path("rows[id=A].power")
+            sibling_path = field_path("rows[0].power")
+            literal_path = field_path('"rows[0]"')
+            whole_origins = explain(graph, document, whole_path, owner)
+            changed_origins = explain(graph, document, changed_path, owner)
+            sibling_origins = explain(graph, document, sibling_path, owner)
+            literal_origins = explain(graph, document, literal_path, owner)
+            edit = next(
+                origin for origin in whole_origins if origin.category == "compose-edit"
+            )
+
+            self.assertEqual(lookup(resolved, changed_path), 9)
+            self.assertEqual(lookup(resolved, sibling_path), 2)
+            self.assertEqual(lookup(resolved, literal_path), 8)
+            self.assertEqual(edit.field, ("rows[id=A]", "power"))
+            self.assertEqual(edit.operation, 1)
+            self.assertIn(edit, changed_origins)
+            self.assertFalse(
+                any(origin.category == "compose-edit" for origin in sibling_origins)
+            )
+            self.assertFalse(
+                any(origin.category == "compose-edit" for origin in literal_origins)
+            )
+            self.assertTrue(
+                all(
+                    Path(origin.source) == (root / "base.toml").resolve()
+                    for origin in sibling_origins
+                ),
+                sibling_origins,
+            )
+            self.assertTrue(sibling_origins)
+            for origin in sibling_origins:
+                self.assertEqual(origin.field[-1], "power")
+                self.assertIn(origin.field[0], {"rows[0]", "rows[id=0]"})
+            self.assertTrue(
+                any(origin.field == literal_path for origin in literal_origins),
+                literal_origins,
+            )
+
     def test_nested_composition_uses_declaring_owner_for_relative_source(self):
         from plaineda.core.document import load
         from plaineda.core.source_graph import source

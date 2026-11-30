@@ -864,22 +864,21 @@ class AuditRounds29To35Tests(unittest.TestCase):
         self.assertTrue(all(not net.pins for net in compiled_mixed.nets if net.bus_members))
 
         empty_port = Symbol("ep", "EP", (Unit("main", (View("normal", ()),)),), role=Role.PORT)
-        bad_conn_sch = Schematic(
-            "s",
-            "S",
-            (
-                Page(
-                    "p",
-                    "P",
-                    (),
-                    (),
-                    (Connection(ConnectionRole.PORT, "SIG", "ep", Point(D(0), D(0))),),
+        with self.assertRaises(PlainEDAError) as caught:
+            Schematic(
+                "s",
+                "S",
+                (
+                    Page(
+                        "p",
+                        "P",
+                        (),
+                        (),
+                        (Connection(ConnectionRole.PORT, "SIG", "ep", Point(D(0), D(0))),),
+                    ),
                 ),
-            ),
-            (empty_port,),
-        )
-        with temporary_directory() as tmp, self.assertRaises(PlainEDAError) as caught:
-            write_schematic_sources(bad_conn_sch, tmp / "sch.toml")
+                (empty_port,),
+            )
         self.assertEqual(caught.exception.diagnostic.code, "CONNECTION_INTERFACE_UNSUPPORTED")
 
     def test_a30_01_a33_01_a34_01_project_casefold_bus_hierarchy_and_member_overrides(self):

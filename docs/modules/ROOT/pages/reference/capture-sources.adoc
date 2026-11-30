@@ -102,6 +102,16 @@ The member ordinal and electrical net name still come from the effective bus ran
 connectivity. Reordering these sparse records does not change their result, and an override
 belongs only to the occurrence named by its path.
 
+Capture matches each primitive terminal by its occurrence path, selected-view pin position
+and electrical member token. A scalar has an empty member token. A bus uses the exact token
+from the instance's effective range: renaming `D[1..0]` to `RENAMED[3..0]` selects
+`RENAMED3`, `RENAMED2`, `RENAMED1` and `RENAMED0` in ordinal order.
+An occurrence override giving ordinal 3 the display name `AUX` and physical number `7`
+still identifies electrical member `RENAMED0`. The display name, physical number and
+NoConnect state are verified independently of that member identity.
+Flat pin IDs retain collision suffixes; a scalar whose literal key is `data/member-0`
+remains a scalar even when a bus member receives `data/member-0#1`.
+
 == Ownership and identity
 
 Logical Unit keys, pin keys, Page keys and instance keys remain distinct from source locators, content digests and native handles.

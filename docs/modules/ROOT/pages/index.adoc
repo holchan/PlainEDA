@@ -63,7 +63,9 @@ Changes made there return to PlainEDA through a deliberate extraction and review
 |===
 
 xref:domains/project.adoc[Project] is optional orchestration around selected designs.
-xref:domains/analysis.adoc[Analysis] remains a separate integration boundary.
+For Analysis, run `python plaineda.py reference analysis --schema plaineda/analysis/1` to see
+the study kinds, then use a concrete section such as
+`python plaineda.py reference analysis --schema board-dc-drop` while opening a study.
 All domains share identity, resolution, transactions, and diagnostics through the same core.
 
 == Find your route

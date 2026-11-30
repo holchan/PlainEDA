@@ -254,10 +254,22 @@ class SourceEncodingTests(unittest.TestCase):
                                         "after": new,
                                         "before_present": True,
                                         "after_present": True,
+                                        "before_field": field,
+                                        "after_field": field,
                                     }
-                                    for path, old, new in (
-                                        ("conductors.SIG.max[0]", 10, 11),
-                                        ('conductors."SIG.".max[0]', 20, 22),
+                                    for path, old, new, field in (
+                                        (
+                                            "conductors.SIG.max[0]",
+                                            10,
+                                            11,
+                                            "conductors.SIG.max[index=0]",
+                                        ),
+                                        (
+                                            'conductors."SIG.".max[0]',
+                                            20,
+                                            22,
+                                            'conductors."SIG.".max[index=0]',
+                                        ),
                                     )
                                 ],
                             },
@@ -265,6 +277,10 @@ class SourceEncodingTests(unittest.TestCase):
                     else:
                         self.assertIn("conductors.SIG.max[0]: 10 -> 11", output.getvalue())
                         self.assertIn('conductors."SIG.".max[0]: 20 -> 22', output.getvalue())
+                        self.assertIn("before why: conductors.SIG.max[index=0]", output.getvalue())
+                        self.assertIn(
+                            'after why: conductors."SIG.".max[index=0]', output.getvalue()
+                        )
                     output = StringIO()
                     with redirect_stdout(output):
                         code = main(["diff", str(before), str(reordered), *flags])
@@ -275,6 +291,138 @@ class SourceEncodingTests(unittest.TestCase):
                         )
                     else:
                         self.assertEqual(output.getvalue(), "Semantically equivalent\n")
+
+    def test_port_geometry_diff_queries_conductor_bounds_on_each_operand(self):
+        from pathlib import Path
+
+        from plaineda.application import Context, registry
+
+        fixture = (
+            Path(__file__).resolve().parents[1] / "fixtures/analysis/em-ports/geometry/launch.toml"
+        )
+        original = fixture.read_text(encoding="utf-8")
+        with temporary_directory() as root:
+            for conductor, key in (("SIG", "SIG"), ("SIG.", '"SIG."')):
+                with self.subTest(conductor=conductor):
+                    before_text = original.replace("[conductors.SIG]", f"[conductors.{key}]")
+                    after_text = before_text.replace(
+                        "max = [10000, 1000, 1200]", "max = [10000, 1000, 1400]"
+                    )
+                    before = root / f"{conductor.replace('.', 'dot')}-before.toml"
+                    after = root / f"{conductor.replace('.', 'dot')}-after.toml"
+                    before.write_text(before_text, encoding="utf-8")
+                    after.write_text(after_text, encoding="utf-8")
+                    field = f"conductors.{key}.max[index=2]"
+
+                    _, _, changes = registry().diff(before, after, Context(EMPTY_RESOLVER))
+                    self.assertEqual(len(changes), 1)
+                    self.assertEqual(changes[0].before_field, field)
+                    self.assertEqual(changes[0].after_field, field)
+
+                    output = StringIO()
+                    with redirect_stdout(output):
+                        code = main(["diff", str(before), str(after), "--json"])
+                    self.assertEqual(code, 2, output.getvalue())
+                    change = json.loads(output.getvalue())["changes"][0]
+                    self.assertEqual(change["before_field"], field)
+                    self.assertEqual(change["after_field"], field)
+                    self.assertEqual(change["path"], f"conductors.{key}.max[2]")
+
+                    for source, selected, expected in (
+                        (before, change["before_field"], 1.2),
+                        (after, change["after_field"], 1.4),
+                    ):
+                        why = StringIO()
+                        with redirect_stdout(why):
+                            code = main(["why", str(source), selected, "--json"])
+                        self.assertEqual(code, 0, why.getvalue())
+                        self.assertEqual(json.loads(why.getvalue())["value"], expected)
+
+    def test_port_geometry_face_queries_follow_authored_order_and_duplicates(self):
+        from pathlib import Path
+
+        fixture = (
+            Path(__file__).resolve().parents[1] / "fixtures/analysis/em-ports/geometry/launch.toml"
+        )
+        original = fixture.read_text(encoding="utf-8")
+        first_face = "  { min = [0, -1000, 0], max = [0, 1000, 1000] },"
+        second_face = "  { min = [10000, -1000, 0], max = [10000, 1000, 1000] },"
+        changed_first = "  { min = [0, -1000, 0], max = [0, 800, 1000] },"
+        original_faces = f"faces = [\n{first_face}\n{second_face}\n]"
+        reversed_faces = f"faces = [\n{second_face}\n{changed_first}\n]"
+        with temporary_directory() as root:
+            before = root / "before.toml"
+            after = root / "after.toml"
+            reversed = root / "reversed.toml"
+            reordered = root / "reordered.toml"
+            changed = original.replace(
+                original_faces, f"faces = [\n{changed_first}\n{second_face}\n]"
+            )
+            reversed.write_text(original.replace(original_faces, reversed_faces), encoding="utf-8")
+            before.write_text(original, encoding="utf-8")
+            after.write_text(changed, encoding="utf-8")
+            reordered.write_text(
+                original.replace(original_faces, f"faces = [\n{second_face}\n{first_face}\n]"),
+                encoding="utf-8",
+            )
+
+            output = StringIO()
+            with redirect_stdout(output):
+                code = main(["diff", str(before), str(reversed), "--json"])
+            self.assertEqual(code, 2, output.getvalue())
+            change = json.loads(output.getvalue())["changes"][0]
+            self.assertEqual(change["path"], "sheets.launch.faces[0].max[1]")
+            self.assertEqual(change["before_field"], "sheets.launch.faces[index=0].max[index=1]")
+            self.assertEqual(change["after_field"], "sheets.launch.faces[index=1].max[index=1]")
+
+            for source, selected, expected in (
+                (before, change["before_field"], 1),
+                (reversed, change["after_field"], 0.8),
+            ):
+                why = StringIO()
+                with redirect_stdout(why):
+                    code = main(["why", str(source), selected, "--json"])
+                self.assertEqual(code, 0, why.getvalue())
+                reading = json.loads(why.getvalue())
+                self.assertEqual(reading["value"], expected)
+                self.assertEqual(Path(reading["origins"][0]["source"]), source)
+                self.assertEqual(reading["origins"][0]["field"], selected)
+
+            output = StringIO()
+            with redirect_stdout(output):
+                code = main(["diff", str(reversed), str(before), "--json"])
+            self.assertEqual(code, 2, output.getvalue())
+            reverse_change = json.loads(output.getvalue())["changes"][0]
+            self.assertEqual(reverse_change["before_field"], change["after_field"])
+            self.assertEqual(reverse_change["after_field"], change["before_field"])
+
+            output = StringIO()
+            with redirect_stdout(output):
+                code = main(["diff", str(before), str(reordered), "--json"])
+            self.assertEqual(code, 0, output.getvalue())
+            self.assertEqual(json.loads(output.getvalue()), {"equivalent": True, "changes": []})
+
+            duplicate_text = original.replace(
+                f"{second_face}\n]", f"{second_face}\n{second_face}\n]"
+            )
+            duplicate = root / "duplicate.toml"
+            duplicate.write_text(duplicate_text, encoding="utf-8")
+            output = StringIO()
+            with redirect_stdout(output):
+                code = main(["diff", str(before), str(duplicate), "--json"])
+            self.assertEqual(code, 2, output.getvalue())
+            added = json.loads(output.getvalue())["changes"][0]
+            self.assertEqual(added["path"], "sheets.launch.faces[2]")
+            self.assertNotIn("before_field", added)
+            self.assertEqual(added["after_field"], "sheets.launch.faces[index=2]")
+
+            output = StringIO()
+            with redirect_stdout(output):
+                code = main(["diff", str(duplicate), str(before), "--json"])
+            self.assertEqual(code, 2, output.getvalue())
+            removed = json.loads(output.getvalue())["changes"][0]
+            self.assertEqual(removed["before_field"], "sheets.launch.faces[index=2]")
+            self.assertNotIn("after_field", removed)
 
 
 if __name__ == "__main__":

@@ -44,6 +44,36 @@ With both `--unit` and `--accuracy` supplied, conversion still validates the sel
 `--workspace` and `--project` are independent options and can be supplied together.
 Workspace settings continue to supply storage paths and library mounts; Project does not define paths.
 
+== Tracing declared dependencies
+
+Select a Project manifest to inspect its declared source closure:
+
+[source,shell]
+----
+plaineda graph project.toml
+plaineda refs project.toml --json
+----
+
+Both design relationships are shared references. `graph` shows their declaring owners;
+`refs` labels the shared references and the dependencies reached through each design.
+Only declared inputs are read, including consulted library indexes. Unrelated files beside
+the Project are excluded. JSON reports `domain = "project"`, `snapshot_digest`, per-file
+`inputs` with digests, and `edges`. It does not report an assembly `valid` verdict,
+component count or net count.
+
+A preferences-only Project has only its manifest as an input. Declaring just one design
+adds that design's dependency closure. Two valid designs can be traced even when their
+components or connectivity disagree; use `validate` to check their agreement.
+A forwarding `ref = "../assembly/project.toml"` selects the declaring Project, whose
+directory still determines relative child locators. Both files remain guarded inputs.
+Missing or malformed dependencies identify the failed file.
+
+Python callers can use `plaineda.project.sources.load(path, graph)` to obtain the typed
+optional designs, their selected paths and a verified `snapshot`.
+`plaineda.application.registry().dependencies(path, context)` exposes the same dependency
+snapshot used by the commands. Calling `snapshot.verify()` after editing a captured input
+refuses with `INPUT_CHANGED`. Reading Project preferences alone does not open its designs.
+
 == Validating Schematic and Board relationships
 
 Both `schematic` and `board` must be declared before cross-domain validation can run.

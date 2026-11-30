@@ -6,6 +6,9 @@ from fractions import Fraction
 from pathlib import Path
 from typing import NoReturn
 
+from plaineda.core.comparison import Change
+from plaineda.core.comparison import compare as compare_documents
+from plaineda.core.composition import field_part, field_path, selector_parts
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, format_key, freeze, table
 from plaineda.core.values import decimal_from_fraction
@@ -152,33 +155,98 @@ def parse(document: Table, path: Path) -> PortGeometry:
     return PortGeometry(path, document, conductors, tuple(faces))
 
 
+def _box_document(value: Box) -> Table:
+    return table(
+        freeze(
+            {
+                "min": tuple(map(decimal_from_fraction, value.low)),
+                "max": tuple(map(decimal_from_fraction, value.high)),
+            }
+        )
+    )
+
+
+def _canonical_face_ordinals(faces: tuple[Box, ...]) -> tuple[int, ...]:
+    return tuple(
+        index
+        for index, _ in sorted(
+            enumerate(faces), key=lambda item: canonical_json(_box_document(item[1]))
+        )
+    )
+
+
+def _face_documents(faces: tuple[Box, ...], *, sort_faces: bool) -> tuple[Table, ...]:
+    order = _canonical_face_ordinals(faces) if sort_faces else tuple(range(len(faces)))
+    return tuple(_box_document(faces[index]) for index in order)
+
+
 def document(geometry: PortGeometry, *, sort_faces: bool = True) -> Table:
     """Normalize a standalone neighborhood independently of face order and units."""
-
-    def box(value: Box) -> Table:
-        return table(
-            freeze(
-                {
-                    "min": tuple(map(decimal_from_fraction, value.low)),
-                    "max": tuple(map(decimal_from_fraction, value.high)),
-                }
-            )
-        )
 
     return table(
         freeze(
             {
                 "schema": SCHEMA,
                 "length_unit": "mm",
-                "conductors": {name: box(value) for name, value in geometry.conductors},
+                "conductors": {name: _box_document(value) for name, value in geometry.conductors},
                 "sheets": {
-                    name: {
-                        "faces": tuple(sorted(map(box, faces), key=canonical_json))
-                        if sort_faces
-                        else tuple(map(box, faces))
-                    }
+                    name: {"faces": _face_documents(faces, sort_faces=sort_faces)}
                     for name, faces in geometry.sheets
                 },
             }
         )
     )
+
+
+def compare(
+    before: Table,
+    after: Table,
+    before_inspection: Table,
+    after_inspection: Table,
+    before_path: Path,
+    after_path: Path,
+) -> tuple[Change, ...]:
+    """Compare normalized geometry and bind each changed side to its authored inspection row."""
+    left = parse(before_inspection, before_path)
+    right = parse(after_inspection, after_path)
+    left_faces = {name: _canonical_face_ordinals(faces) for name, faces in left.sheets}
+    right_faces = {name: _canonical_face_ordinals(faces) for name, faces in right.sheets}
+
+    def selected_path(path: str, face_orders: dict[str, tuple[int, ...]]) -> str | None:
+        parts = tuple(field_part(item) for item in field_path(path))
+        fields = tuple(name for name, _ in parts)
+        if len(parts) == 3 and fields[0] == "conductors" and fields[2] in {"min", "max"}:
+            _, selector = parts[2]
+            _, explicit, selected = selector_parts(selector) if selector else ("", False, "")
+            if not selector or explicit or not selected.isdecimal():
+                return None
+            return f"conductors.{format_key(fields[1])}.{fields[2]}[index={selected}]"
+        if len(parts) not in {3, 4} or fields[0] != "sheets" or fields[2] != "faces":
+            return None
+        _, face_selector = parts[2]
+        _, explicit, selected = selector_parts(face_selector) if face_selector else ("", False, "")
+        if not face_selector or explicit or not selected.isdecimal():
+            return None
+        canonical_index = int(selected)
+        authored = face_orders.get(fields[1], ())
+        if canonical_index >= len(authored):
+            return None
+        query = f"sheets.{format_key(fields[1])}.faces[index={authored[canonical_index]}]"
+        if len(parts) == 3:
+            return query
+        if fields[3] not in {"min", "max"}:
+            return None
+        _, coordinate_selector = parts[3]
+        _, coordinate_explicit, coordinate = (
+            selector_parts(coordinate_selector) if coordinate_selector else ("", False, "")
+        )
+        if not coordinate_selector or coordinate_explicit or not coordinate.isdecimal():
+            return None
+        return f"{query}.{fields[3]}[index={coordinate}]"
+
+    changes: list[Change] = []
+    for change in compare_documents(before, after):
+        before_field = selected_path(change.path, left_faces) if change.before is not None else None
+        after_field = selected_path(change.path, right_faces) if change.after is not None else None
+        changes.append(Change(change.path, change.before, change.after, before_field, after_field))
+    return tuple(changes)

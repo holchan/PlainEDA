@@ -43,6 +43,12 @@ def load_project(path: Path, graph: SourceGraph | None = None) -> Project:
         )
     try:
         selected, parsed, snapshot = _read_project_document(path, graph)
+    except PlainEDAError as exc:
+        if exc.diagnostic.code != "INVALID_TOML":
+            raise
+        raise PlainEDAError(
+            "PROJECT_READ_FAILED", exc.diagnostic.message, exc.diagnostic.location
+        ) from exc
     except (OSError, tomllib.TOMLDecodeError, UnicodeError, ValueError) as exc:
         raise PlainEDAError(
             "PROJECT_READ_FAILED", f"Cannot read Project TOML: {exc}", str(selected)
@@ -80,8 +86,17 @@ def _read_project_document(
 ) -> tuple[Path, dict[str, object], Snapshot]:
     selected = graph.physical(path)
     with graph.scope() as scope:
-        payload = graph.read_bytes(path)
-        parsed = tomllib.loads(payload.decode("utf-8"))
+        document = graph.resolve_table(path)
+        selected = graph.owner(document, selected)
+        parsed: dict[str, object] = dict(document.entries)
+        if document.get("schema") == SCHEMA and any(
+            edge.relationship == "compose" for edge in scope.edges
+        ):
+            raise PlainEDAError(
+                "COMPOSITION_SCOPE_UNSUPPORTED",
+                "A Project selects a complete declaration through a Ref, without composition.",
+                str(selected),
+            )
     snapshot = graph.snapshot(scope)
     return selected, parsed, snapshot
 

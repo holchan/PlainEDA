@@ -188,7 +188,7 @@ def _return_graph(
     dict[int, set[int]],
     tuple[_ReturnPiece, ...],
     dict[tuple[str, str], tuple[int, ...]],
-    tuple[tuple[str, str], ...],
+    tuple[tuple[int, int], ...],
 ]:
     pieces: list[_ReturnPiece] = []
     by_owner_layer: dict[tuple[str, str], list[int]] = defaultdict(list)
@@ -198,7 +198,7 @@ def _return_graph(
             pieces.append(_ReturnPiece(metal, box, index))
             by_owner_layer[(metal.owner, metal.layer)].append(piece_index)
     graph: dict[int, set[int]] = defaultdict(set)
-    collisions: list[tuple[str, str]] = []
+    collisions: list[tuple[int, int]] = []
     for first_index, first in enumerate(pieces):
         for second_index in range(first_index + 1, len(pieces)):
             second = pieces[second_index]
@@ -210,11 +210,10 @@ def _return_graph(
                 if left <= right and bottom <= top and (left < right or bottom < top):
                     _return_link(graph, first_index, second_index)
             elif touching:
-                pair = tuple(sorted((first.metal.owner, second.metal.owner)))
                 if first.metal.net == second.metal.net:
                     _return_link(graph, first_index, second_index)
                 else:
-                    collisions.append((pair[0], pair[1]))
+                    collisions.append((first_index, second_index))
     for owner in sorted(via_owners & plated_vias):
         layers = [key for key in by_owner_layer if key[0] == owner]
         if len(layers) != 2:
@@ -600,12 +599,22 @@ def _contact_path_document(
         upper_component = _return_reachable(upper, upper_starts + upper_ends)
 
         def relevant(
-            collisions: tuple[tuple[str, str], ...],
+            collisions: tuple[tuple[int, int], ...],
             component: set[int],
             pieces: tuple[_ReturnPiece, ...],
         ) -> tuple[tuple[str, str], ...]:
-            owners = {pieces[index].metal.owner for index in component}
-            return tuple(pair for pair in collisions if pair[0] in owners or pair[1] in owners)
+            return tuple(
+                sorted(
+                    {
+                        (
+                            min(pieces[first].metal.owner, pieces[second].metal.owner),
+                            max(pieces[first].metal.owner, pieces[second].metal.owner),
+                        )
+                        for first, second in collisions
+                        if first in component or second in component
+                    }
+                )
+            )
 
         definite_conflicts = relevant(lower_collisions, lower_component, lower_pieces)
         if definite_conflicts:

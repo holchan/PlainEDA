@@ -2,7 +2,11 @@
 
 import contextlib
 import io
+import json
+import re
 import shlex
+import shutil
+import subprocess
 import sys
 import tomllib
 import unittest
@@ -22,7 +26,7 @@ from jsonschema import Draft202012Validator
 from repo import source_files
 from validate_examples import load, schemas, semantic_errors, validate
 
-from plaineda.cli import command_interface
+from plaineda.cli import command_interface, main
 from plaineda.core.workspace import initialize_workspace
 from plaineda.schematic.engine import load as load_schematic
 from plaineda.symbol.engine import load_collection
@@ -56,16 +60,62 @@ class RepositoryTests(unittest.TestCase):
     def test_complete_examples(self):
         self.assertEqual(validate(), [])
 
-    def test_power_map_example_requires_a_checked_study(self):
+    def test_power_maps_validate_independently_and_studies_check_bindings(self):
         with temporary_directory() as root:
-            target = root / "docs/examples/unbound.toml"
-            target.parent.mkdir(parents=True)
-            target.write_text('schema = "plaineda/power-map/1"\n', encoding="utf-8")
-            with patch("validate_examples.ROOT", root):
-                self.assertEqual(
-                    validate(canonical=False),
-                    [f"Power map has no checked study owner: {target.relative_to(root)}"],
+            def isolated_root(name: str, *, copy_example: bool = False) -> tuple[Path, Path]:
+                isolated = root / name
+                examples = isolated / "docs/examples/analysis/thermal-power-map"
+                examples.mkdir(parents=True)
+                schema_source = ROOT / "src/plaineda/footprint/schemas/v1"
+                schema_target = isolated / "src/plaineda/footprint/schemas/v1"
+                shutil.copytree(schema_source, schema_target)
+                if copy_example:
+                    shutil.rmtree(examples)
+                    shutil.copytree(
+                        ROOT / "docs/examples/analysis/thermal-power-map", examples
+                    )
+                else:
+                    shutil.copy(
+                        ROOT / "docs/examples/analysis/thermal-power-map/power-map.toml",
+                        examples / "power-map.toml",
+                    )
+                return isolated, examples / "power-map.toml"
+
+            standalone_root, standalone_map = isolated_root("standalone")
+            original = standalone_map.read_text(encoding="utf-8")
+            with patch("validate_examples.ROOT", standalone_root):
+                self.assertEqual(validate(canonical=False), [])
+
+                overlapping = original.replace(
+                    'name = "core"\norigin = [0, 0]',
+                    'name = "core"\norigin = [-500, 0]',
                 )
+                self.assertNotEqual(overlapping, original)
+                standalone_map.write_text(overlapping, encoding="utf-8")
+                errors = validate(canonical=False)
+                self.assertEqual(len(errors), 1, "\n".join(errors))
+                self.assertIn("POWER_BLOCK_OVERLAP", errors[0])
+                self.assertIn(str(standalone_map), errors[0])
+                self.assertIn("blocks[1].origin", errors[0])
+
+                mismatched = original.replace(
+                    'footprint = "six-contact"', 'footprint = "other-footprint"'
+                )
+                self.assertNotEqual(mismatched, original)
+                standalone_map.write_text(mismatched, encoding="utf-8")
+                self.assertEqual(validate(canonical=False), [])
+
+            complete_root, complete_map = isolated_root("complete", copy_example=True)
+            complete_map.write_text(mismatched, encoding="utf-8")
+            with patch("validate_examples.ROOT", complete_root):
+                errors = validate(canonical=False)
+                self.assertEqual(len(errors), 1, "\n".join(errors))
+                self.assertIn("REFERENCE_ID_MISMATCH", errors[0])
+                self.assertIn(str(complete_map), errors[0])
+                self.assertIn(":footprint", errors[0])
+
+                complete_map.write_text(original, encoding="utf-8")
+                self.assertEqual(validate(canonical=False), [])
 
     def test_catalog_accepts_only_the_migrated_catalog_in_a_fresh_directory(self):
         with temporary_directory() as root:
@@ -133,26 +183,189 @@ class RepositoryTests(unittest.TestCase):
             '[[support]]\noperation = "board-class-class-spacing-owner"\n'
             'feature = "board.class-class-spacing"\n'
         )
-        catalog = tomllib.loads(document)
         read = generate_reference.read
-        with patch.object(generate_reference, "read", side_effect=lambda name: (
-            catalog if name == "tools/catalog/implementation.toml" else read(name)
-        )):
-            outputs = rendered_outputs()
-        page = outputs["../developer/implementation-status.adoc"]
-        self.assertIn("|`example`\n|scope\n|profile\n|limitation", page)
-        self.assertIn(
-            "|`footprint-dra-build`\n|Footprint scope\n|Fixture runtime\n|Host required", page
+        header, *rows = document.split("[[support]]\n")
+        with temporary_directory() as root:
+            catalog = root / "implementation.toml"
+            target = root / "implementation-status.adoc"
+            for selected, limitation in (
+                (rows, "limitation"),
+                (list(reversed(rows)), "limitation"),
+                (list(reversed(rows)), "changed | inline boundary"),
+            ):
+                with self.subTest(limitation=limitation):
+                    catalog.write_text(
+                        (header + "".join("[[support]]\n" + row for row in selected)).replace(
+                            'limitation = "limitation"', f'limitation = "{limitation}"'
+                        ),
+                        encoding="utf-8",
+                    )
+                    with patch.object(generate_reference, "read", side_effect=lambda name: (
+                        tomllib.loads(catalog.read_text(encoding="utf-8"))
+                        if name == "tools/catalog/implementation.toml" else read(name)
+                    )):
+                        target.write_text(
+                            rendered_outputs()["../developer/implementation-status.adoc"],
+                            encoding="utf-8",
+                        )
+                    page = target.read_text(encoding="utf-8")
+                    expected_order = [row["operation"] for row in tomllib.loads(
+                        catalog.read_text(encoding="utf-8")
+                    )["support"]]
+                    self.assertEqual(re.findall(r"\|\[\[([^\]]+)\]\]", page), expected_order)
+                    expected = {
+                        "example": ("scope", "profile", generate_reference.cell(limitation)),
+                        "footprint-dra-build": (
+                            "Footprint scope", "Fixture runtime", "Host required",
+                        ),
+                        "board-class-class-spacing-owner": (
+                            generate_reference.cell(PROFILE.gate(Feature.CLASS_CLASS_SPACING).reason),
+                            generate_reference.cell(PROFILE.name), "",
+                        ),
+                    }
+                    for operation, cells in expected.items():
+                        self.assertEqual(page.count(f"[[{operation}]]"), 1)
+                        row = page.split(f"|[[{operation}]]", 1)[1].splitlines()[:4]
+                        self.assertEqual(row, [f"`{operation}`", *("|" + cell for cell in cells)])
+
+    def test_workflow_navigation_targets_catalog_operations_and_owned_references(self):
+        pages = ROOT / "docs/modules/ROOT/pages"
+        guide = (pages / "developer/support.adoc").read_text(encoding="utf-8")
+        profiles = rendered_outputs()["../developer/implementation-status.adoc"]
+        self.assertTrue(guide.startswith("= Choose a supported workflow\n"))
+        self.assertTrue(profiles.startswith("= Operation profiles\n"))
+        catalog = generate_reference.read("tools/catalog/implementation.toml")
+        self.assertEqual(
+            re.findall(r"\|\[\[([^\]]+)\]\]", profiles),
+            [row["operation"] for row in catalog["support"]],
         )
+        for operation in (
+            "footprint-dra-build", "board-static-copper-arcs", "board-class-class-spacing-owner",
+        ):
+            target = f"developer/implementation-status.adoc#{operation}"
+            self.assertIn(f"xref:{target}[", guide)
+            self.assertEqual(profiles.count(f"[[{operation}]]"), 1)
+        board = (pages / "domains/board.adoc").read_text(encoding="utf-8")
         self.assertIn(
-            "|[[board-class-class-spacing-owner]]`board-class-class-spacing-owner`\n"
-            f"|{generate_reference.cell(PROFILE.gate(Feature.CLASS_CLASS_SPACING).reason)}\n"
-            f"|{generate_reference.cell(PROFILE.name)}\n|", page,
+            "xref:developer/implementation-status.adoc#board-class-class-spacing-owner[", board,
         )
-        positions = [page.index(value) for value in (
-            "|`example`", "|`footprint-dra-build`", "|[[board-class-class-spacing-owner]]",
-        )]
-        self.assertEqual(positions, sorted(positions))
+        for target in re.findall(r"xref:([^\[#]+)(?:#[^\[]+)?\[", guide):
+            self.assertTrue((pages / target).is_file(), target)
+        for target in ("footprint/max-extension.adoc", "reference/saved-results.adoc"):
+            self.assertIn(f"xref:{target}[", guide)
+        nav = (pages.parent / "nav.adoc").read_text(encoding="utf-8")
+        for name in ("support", "implementation-status"):
+            self.assertIn(f"xref:developer/{name}.adoc[]", nav)
+        for section in (
+            "Choose a workflow", "Read native evidence", "Saved AC Print readback",
+            "Stored two-port readback",
+        ):
+            self.assertIn(f"\n== {section}\n", guide)
+
+    def test_workflow_board_inspection_example_and_nearby_refusal(self):
+        path = ROOT / "docs/modules/ROOT/pages/developer/support.adoc"
+        guide = path.read_text(encoding="utf-8")
+        command = "python plaineda.py --json inspect docs/examples/board/blank/board.toml"
+        self.assertIn(command, guide)
+        self.assertIn("`native_capabilities.preflight.status`", guide)
+        arguments = shlex.split(command)[2:]
+        for example, expected in (("blank", "supported"), ("rigid-flex", "unsupported")):
+            with self.subTest(example=example):
+                stream = io.StringIO()
+                with contextlib.redirect_stdout(stream):
+                    source = arguments[-1].replace("/blank/", f"/{example}/")
+                    status = main([*arguments[:-1], source])
+                self.assertEqual(status, 0, stream.getvalue())
+                preflight = json.loads(stream.getvalue())["native_capabilities"]["preflight"]
+                self.assertEqual(preflight["status"], expected)
+                if expected == "unsupported":
+                    self.assertEqual(preflight["code"], "BOARD_NATIVE_STACKUP_UNCLASSIFIED")
+                    self.assertEqual(preflight["location"], "technology.stackups")
+
+    def test_rendered_workflow_links_land_on_operation_rows(self):
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node and the documentation toolchain are required for rendering")
+        script = r"""
+        const fs = require('node:fs')
+        const path = require('node:path')
+        const { createRequire } = require('node:module')
+        const localRequire = createRequire(path.resolve('tools/package.json'))
+        let ContentCatalog, loadAsciiDoc
+        try {
+          ContentCatalog = localRequire('@antora/content-classifier/content-catalog')
+          loadAsciiDoc = localRequire('@antora/asciidoc-loader')
+        } catch (error) {
+          if (error.code !== 'MODULE_NOT_FOUND') throw error
+          process.exit(77)
+        }
+        const catalog = new ContentCatalog()
+        catalog.registerComponentVersion('plaineda', '', { startPage: true })
+        const pages = new Map()
+        const base = 'docs/modules/ROOT/pages'
+        for (const relative of fs.readdirSync(base, { recursive: true })) {
+          if (!relative.endsWith('.adoc')) continue
+          const name = relative.replaceAll('\\', '/')
+          const file = catalog.addFile({
+            src: {
+              component: 'plaineda', version: '', module: 'ROOT', family: 'page', relative: name,
+            },
+            contents: fs.readFileSync(path.join(base, relative)),
+          })
+          file.asciidoc = loadAsciiDoc.extractAsciiDocMetadata(
+            loadAsciiDoc(file, catalog, { headerOnly: true })
+          )
+          pages.set(name, file)
+        }
+        const rendered = {}
+        const targets = [
+          'developer/support.adoc', 'developer/implementation-status.adoc', 'domains/board.adoc',
+        ]
+        for (const name of targets) {
+          rendered[name] = loadAsciiDoc(pages.get(name), catalog).convert()
+        }
+        const nav = fs.readFileSync('docs/modules/ROOT/nav.adoc', 'utf8').split('\n')
+          .filter(line => /xref:developer\/(support|implementation-status)\.adoc\[\]/.test(line))
+          .join('\n')
+        const file = catalog.addFile({
+          src: {
+            component: 'plaineda', version: '', module: 'ROOT', family: 'nav', relative: 'nav.adoc',
+          },
+          contents: nav,
+        })
+        rendered.nav = loadAsciiDoc(file, catalog).convert()
+        process.stdout.write(JSON.stringify(rendered))
+        """
+        result = subprocess.run(
+            [node, "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=60,
+        )
+        if result.returncode == 77:
+            self.skipTest("Install the tools/package.json documentation toolchain to render pages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = json.loads(result.stdout)
+        guide = rendered["developer/support.adoc"]
+        profiles = rendered["developer/implementation-status.adoc"]
+        page = Page()
+        page.feed(profiles)
+        self.assertEqual(page.duplicates, set())
+        catalog = generate_reference.read("tools/catalog/implementation.toml")
+        rows = re.findall(r"<tr>(.*?)</tr>", profiles, re.DOTALL)
+        for operation in (row["operation"] for row in catalog["support"]):
+            matches = [row for row in rows if f'id="{operation}"' in row]
+            self.assertEqual(len(matches), 1, operation)
+            self.assertIn(f"<code>{operation}</code>", matches[0])
+        for operation in (
+            "footprint-dra-build", "board-static-copper-arcs", "board-class-class-spacing-owner",
+        ):
+            self.assertIn(f'href="implementation-status.html#{operation}"', guide)
+        self.assertIn(
+            'href="../developer/implementation-status.html#board-class-class-spacing-owner"',
+            rendered["domains/board.adoc"],
+        )
+        for title in ("Choose a supported workflow", "Operation profiles"):
+            self.assertIn(f">{title}</a>", rendered["nav"])
+        for target in ("../footprint/max-extension.html", "../reference/saved-results.html"):
+            self.assertIn(f'href="{target}"', guide)
 
     def test_operation_catalog_preserves_generated_support_and_feature_anchor(self):
         from plaineda.board.capabilities import Feature

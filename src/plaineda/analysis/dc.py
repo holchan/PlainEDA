@@ -5,7 +5,7 @@ from decimal import Decimal, localcontext
 from pathlib import Path
 from typing import Literal, NoReturn, cast
 
-from plaineda.analysis import continuity
+from plaineda.analysis import continuity, trace_resistance
 from plaineda.analysis import metal as metal_characterization
 from plaineda.analysis import occurrence as logical
 from plaineda.analysis.contacts import (
@@ -552,6 +552,29 @@ def provenance(
                 layer_field, selector = field_part(path[2])
                 selector_key, _, layer_name = selector_parts(selector)
                 if layer_field == "layers" and selector_key == "name":
+                    if len(path) >= 4 and path[3].startswith("trace_segments["):
+                        _, segment_selector = field_part(path[3])
+                        key, _, index = selector_parts(segment_selector)
+                        if key == "index":
+                            resistance = len(path) >= 5 and path[4].startswith("resistance")
+                            trace_origins = trace_resistance.provenance(
+                                study.board,
+                                study.board_path,
+                                graph,
+                                layer_name,
+                                int(index),
+                                resistance=resistance,
+                            )
+                            if resistance:
+                                trace_origins += metal_characterization.provenance(
+                                    binding,
+                                    study.path,
+                                    graph,
+                                    layer_name=layer_name,
+                                    board=study.board,
+                                    board_path=study.board_path,
+                                )
+                            return tuple(dict.fromkeys(trace_origins))
                     return metal_characterization.provenance(
                         binding,
                         study.path,
@@ -669,6 +692,14 @@ def summary_rows(document: Table) -> list[tuple[str, str]]:
         for raw_layer in sequence(binding.get("layers", ())):
             layer = table(raw_layer)
             layer_name = str(layer.require("name"))
+            segments = tuple(table(row) for row in sequence(layer.get("trace_segments", ())))
+            measured = sum(row.get("resistance") is not None for row in segments)
+            rows.append(
+                (
+                    "Trace segments " + layer_name,
+                    f"{measured} measured, {len(segments) - measured} limited",
+                )
+            )
             sheet = layer.get("sheet_resistance")
             if isinstance(sheet, Table):
                 rows.append(

@@ -162,15 +162,10 @@ def contacts(
                 "sink." + side,
             )
         net, terminal = matches[0]
-        if (
-            terminal.excluded
-            or not terminal.number
-            or terminal.no_connect
-            or not (terminal.physical or terminal.global_)
-        ):
+        if terminal.excluded or not terminal.number or not (terminal.physical or terminal.global_):
             fail(
                 "CONTACT_NOT_CONNECTED",
-                "The terminal is excluded, unmapped or no-connect.",
+                "The terminal is excluded, unmapped or nonphysical.",
                 path,
                 "sink." + side,
             )

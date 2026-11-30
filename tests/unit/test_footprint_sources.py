@@ -920,7 +920,7 @@ class SourceSetTests(unittest.TestCase):
             encoding="utf-8"
         )
         entry = (
-            f"|`{support.require('operation')}`\n"
+            f"|[[{support.require('operation')}]]`{support.require('operation')}`\n"
             f"|{support.require('scope')}\n"
             f"|{support.require('profile')}\n"
             f"|{'; '.join(build['limitations'])}\n"

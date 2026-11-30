@@ -47,9 +47,6 @@ def load(
 ) -> DielectricCharacterization:
     try:
         target = graph.locator(locator, path)
-        graph.record(str(path), str(target), "ref")
-        raw = graph.read_bytes(target)
-        document = graph.resolve_table(Ref(locator), owner=path, expected_schema=SCHEMA)
     except PlainEDAError as error:
         diagnostic = error.diagnostic
         raise PlainEDAError(
@@ -58,7 +55,9 @@ def load(
             _location(path, field),
             diagnostic.remedy or "Restore the declared dielectric characterization source.",
         ) from error
+    document = graph.resolve_table(Ref(locator), owner=path, expected_schema=SCHEMA)
     owner = graph.owner(document, target)
+    origin = explain(graph, graph.document(target), (), target)[-1]
     _fields(document, _CHARACTERIZATION_FIELDS, owner, "")
     material = _text(_required(document, "material", owner), owner, "material")
     temperature = parse_quantity(
@@ -135,14 +134,15 @@ def load(
         points.append(DielectricPoint(frequency, permittivity, loss))
         previous = frequency.value
     return DielectricCharacterization(
-        target.resolve(),
+        owner,
         locator,
         document,
         material,
         temperature,
         interpolation,
         tuple(points),
-        raw,
+        graph.read_bytes(owner),
+        origin.field,
     )
 
 
@@ -254,7 +254,6 @@ def _evaluate_characterization(
     if first == last:
         permittivity, loss, method = lower.relative_permittivity, lower.loss_tangent, "exact"
         permittivity_rounded = loss_rounded = False
-        basis = f"{model.path}:points[{first}]"
     else:
         permittivity, permittivity_rounded = linear(
             frequency.value,
@@ -271,7 +270,9 @@ def _evaluate_characterization(
             upper.loss_tangent,
         )
         method = "interpolated"
-        basis = f"{model.path}:points[{first}:{last}]"
+    bracket = str(first) if first == last else f"{first}:{last}"
+    basis_path = ".".join((*model.source_field, f"points[{bracket}]"))
+    basis = f"{model.path}:{basis_path}"
     return table(
         freeze(
             {
@@ -305,7 +306,11 @@ def coefficient_origins(
         event
         for p in paths
         for event in explain(
-            graph, graph.document(model.path), p, model.path, category="shared-ref"
+            graph,
+            graph.document(model.path),
+            (*model.source_field, *p),
+            model.path,
+            category="shared-ref",
         )
     )
 

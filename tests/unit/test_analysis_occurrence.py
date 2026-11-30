@@ -63,7 +63,190 @@ def swap_instance_numbers(root, source):
         edit(board, f'"{refdes}.swap"', f'"{refdes}.2"')
 
 
+def marked_global_fixture(root):
+    shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
+    edit(
+        root / "assembly/schematic.toml",
+        'id = "supply", name = "VDD",',
+        'id = "supply", name = "VDD", global = true, visible = true,',
+    )
+    edit(
+        root / "assembly/resistor.toml",
+        'id = "hi", name = "P", position = 0, start = [0, 2], hotspot = [0, 0]',
+        'id = "hi", name = "VDD", position = 0, start = [15, 17], hotspot = [15, 19], '
+        "global = true, visible = false, no_connect = true",
+    )
+    edit(
+        root / "board-study.toml",
+        'board = "assembly/board.toml"',
+        'project = "assembly/project.toml"',
+    )
+
+
 class OccurrenceContactTests(unittest.TestCase):
+    def test_marked_global_contacts_match_board_selection_and_retain_provenance(self):
+        with temporary_directory() as root:
+            marked_global_fixture(root)
+            project = root / "assembly/project.toml"
+            study = root / "study.toml"
+            board_study = root / "board-study.toml"
+            symbol = root / "assembly/resistor.toml"
+            for marked in (True, False):
+                with self.subTest(marked=marked):
+                    if not marked:
+                        edit(symbol, "no_connect = true", "no_connect = false")
+                    captured = application.capture_project(
+                        project, Resolver(()).source_graph(portable=True)
+                    )
+                    self.assertEqual(captured.report.require("components"), 3)
+                    self.assertEqual(captured.report.require("nets"), 2)
+                    for channel in ("X1", "X2"):
+                        selected_path = ("top", channel, "channel", "R1")
+                        matches = [
+                            (net, pin)
+                            for net in captured.connectivity.nets
+                            for pin in net.pins
+                            if pin.occurrence == selected_path and pin.pin == "hi"
+                        ]
+                        self.assertEqual(len(matches), 1)
+                        net, terminal = matches[0]
+                        self.assertIn("VDD", net.global_names)
+                        self.assertEqual(terminal.number, "1")
+                        self.assertTrue(terminal.global_)
+                        self.assertEqual(terminal.no_connect, marked)
+                        self.assertEqual(terminal in captured.connectivity.no_connect, marked)
+
+                    value = load(study)
+                    origins = application.registry().explain(value, ("sink", "positive"))
+                    for source, field in (
+                        (
+                            root / "assembly/schematic.toml",
+                            ("occurrence_overrides[index=1]", "reference"),
+                        ),
+                        (symbol, ("mappings[index=0]", "numbers[index=0]", "number")),
+                        (root / "assembly/board.toml", ("logical", 'nets[name="VDD"]', "pins")),
+                    ):
+                        self.assertTrue(
+                            any(o.source == str(source) and o.field == field for o in origins),
+                            f"Missing {source}:{field} in {origins!r}",
+                        )
+
+                    for reverse in (False, True):
+                        with self.subTest(reverse=reverse):
+                            if reverse:
+                                edit(
+                                    study,
+                                    'positive = "hi"\nnegative = "lo"',
+                                    'positive = "lo"\nnegative = "hi"',
+                                )
+                                edit(
+                                    board_study,
+                                    'positive = "R201.1"\nnegative = "R201.2"',
+                                    'positive = "R201.2"\nnegative = "R201.1"',
+                                )
+                            for selected in (study, board_study):
+                                sink = table(load(selected).display.require("sink"))
+                                expected = (("1", "VDD", "hi"), ("2", "GND", "lo"))
+                                for side, (number, net_name, pin_id) in zip(
+                                    ("positive", "negative"),
+                                    reversed(expected) if reverse else expected,
+                                    strict=True,
+                                ):
+                                    contact = table(sink.require(side))
+                                    self.assertEqual(contact.require("contact"), f"R201.{number}")
+                                    self.assertEqual(contact.require("refdes"), "R201")
+                                    self.assertEqual(contact.require("pin"), number)
+                                    self.assertEqual(contact.require("net"), net_name)
+                                    if selected == study:
+                                        self.assertEqual(contact.require("logical_pin"), pin_id)
+                    edit(
+                        study,
+                        'positive = "lo"\nnegative = "hi"',
+                        'positive = "hi"\nnegative = "lo"',
+                    )
+                    edit(
+                        board_study,
+                        'positive = "R201.2"\nnegative = "R201.1"',
+                        'positive = "R201.1"\nnegative = "R201.2"',
+                    )
+
+    def test_ordinary_marked_pin_requires_flat_net_and_validated_board_membership(self):
+        with temporary_directory() as root:
+            marked_global_fixture(root)
+            edit(root / "assembly/resistor.toml", "global = true", "global = false")
+            board = root / "assembly/board.toml"
+            members = 'pins = ["J1.1", "R101.1", "R201.1"]'
+            edit(board, members, 'pins = ["J1.1"]')
+            project = root / "assembly/project.toml"
+            captured = application.capture_project(
+                project, Resolver(()).source_graph(portable=True)
+            )
+            self.assertEqual(captured.report.require("nets"), 2)
+            selected_path = ("top", "X2", "channel", "R1")
+            self.assertTrue(
+                any(
+                    p.occurrence == selected_path and p.pin == "hi"
+                    for p in captured.connectivity.no_connect
+                )
+            )
+            self.assertFalse(
+                any(
+                    p.occurrence == selected_path and p.pin == "hi"
+                    for n in captured.connectivity.nets
+                    for p in n.pins
+                )
+            )
+            study = root / "study.toml"
+            for side in ("positive", "negative"):
+                if side == "negative":
+                    edit(
+                        study,
+                        'positive = "hi"\nnegative = "lo"',
+                        'positive = "lo"\nnegative = "hi"',
+                    )
+                with self.subTest(side=side), self.assertRaises(PlainEDAError) as caught:
+                    load(study)
+                self.assertEqual(caught.exception.diagnostic.code, "CONTACT_NOT_CONNECTED")
+                self.assertEqual(caught.exception.diagnostic.location, f"{study}:sink.{side}")
+                self.assertTrue(caught.exception.diagnostic.remedy)
+
+            edit(board, 'pins = ["J1.1"]', members)
+            for selected in (project, study, root / "board-study.toml"):
+                with self.subTest(selected=selected), self.assertRaises(PlainEDAError) as caught:
+                    if selected == project:
+                        application.validate_project(
+                            project, application.Context(Resolver(())), portable=True
+                        )
+                    else:
+                        load(selected)
+                self.assertEqual(caught.exception.diagnostic.code, "PROJECT_CONNECTIVITY_MISMATCH")
+
+    def test_marked_global_contacts_still_require_distinct_board_nets(self):
+        with temporary_directory() as root:
+            marked_global_fixture(root)
+            edit(root / "assembly/resistor.toml", 'name = "VDD"', 'name = "GND"')
+            edit(
+                root / "assembly/schematic.toml",
+                'id = "return", name = "GND", position = 1, start = [-2, 10]',
+                'id = "return", name = "GND", position = 1, global = true, start = [-2, 10]',
+            )
+            board = root / "assembly/board.toml"
+            edit(board, 'pins = ["J1.1", "R101.1", "R201.1"]', 'pins = ["J1.1"]')
+            edit(
+                board,
+                'pins = ["J1.2", "R101.2", "R201.2"]',
+                'pins = ["J1.2", "R101.1", "R101.2", "R201.1", "R201.2"]',
+            )
+            report = application.validate_project(
+                root / "assembly/project.toml", application.Context(Resolver(())), portable=True
+            )
+            self.assertEqual(report.require("nets"), 2)
+            for selected in (root / "study.toml", root / "board-study.toml"):
+                with self.subTest(selected=selected), self.assertRaises(PlainEDAError) as caught:
+                    load(selected)
+                self.assertEqual(caught.exception.diagnostic.code, "SAME_NET_CONTACTS")
+                self.assertEqual(caught.exception.diagnostic.location, f"{selected}:sink")
+
     def test_project_requires_effective_footprint_for_project_and_analysis(self):
         with temporary_directory() as root:
             shutil.copytree(FIXTURE, root, dirs_exist_ok=True)

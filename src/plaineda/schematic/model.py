@@ -25,9 +25,11 @@ from plaineda.symbol.model import (
     Font,
     Graphic,
     Label,
+    Pin,
     Role,
     Symbol,
     Unit,
+    View,
     boolean,
     display_data,
     display_from_data,
@@ -975,33 +977,48 @@ def validate_definitions(page: Page, definitions: tuple[Symbol, ...]) -> None:
         # accept a device that the native writer later rejects.
         select_mapping(definition, unit.id, instance.device)
     for index, connection in enumerate(page.connections):
-        definition = next(
-            (symbol for symbol in definitions if symbol.id == connection.definition), None
+        connection_interface(connection, definitions, f"{page.id}/connections[{index}]")
+
+
+def connection_interface(
+    connection: Connection, definitions: tuple[Symbol, ...], location: str
+) -> tuple[Pin, View] | None:
+    """Resolve the selected role and the electrical interface in its owning scope."""
+    definition = next(
+        (symbol for symbol in definitions if symbol.id == connection.definition), None
+    )
+    if definition is None:
+        raise PlainEDAError("REFERENCE_NOT_FOUND", "Missing connection Symbol.", location)
+    if definition.role != _CONNECTION_SYMBOL_ROLES[connection.role]:
+        raise PlainEDAError(
+            "CONNECTION_SYMBOL_ROLE_MISMATCH",
+            "A connection must reference a Symbol with its matching special role.",
+            location,
         )
-        if definition is None:
-            raise PlainEDAError(
-                "REFERENCE_NOT_FOUND",
-                "Missing connection Symbol.",
-                f"{page.id}/connections[{index}]",
-            )
-        if definition.role != _CONNECTION_SYMBOL_ROLES[connection.role]:
-            raise PlainEDAError(
-                "CONNECTION_SYMBOL_ROLE_MISMATCH",
-                "A connection must reference a Symbol with its matching special role.",
-                f"{page.id}/connections[{index}]",
-            )
-        if connection.role in {
-            ConnectionRole.GLOBAL,
-            ConnectionRole.OFFPAGE,
-            ConnectionRole.PORT,
-        }:
-            view_pins = definition.units[0].views[0].pins
-            if view_pins and (Bus.recognize(connection.name) is not None) != view_pins[0].bus:
-                raise PlainEDAError(
-                    "CONNECTION_BUS_SCALAR_MISMATCH",
-                    "A bus-named connection requires a matching bus Symbol pin.",
-                    f"{page.id}/connections[{index}]",
-                )
+    if connection.role not in {
+        ConnectionRole.GLOBAL,
+        ConnectionRole.OFFPAGE,
+        ConnectionRole.PORT,
+    }:
+        return None
+    view = definition.units[0].views[0]
+    if len(view.pins) != 1:
+        raise PlainEDAError(
+            "CONNECTION_INTERFACE_UNSUPPORTED",
+            f"Connection Symbol {definition.id!r} has {len(view.pins)} pins in its "
+            "first Unit's Normal view; exactly one is required.",
+            location,
+            "Declare exactly one pin in the first Unit's Normal view of the selected "
+            "Symbol, with a bus flag matching the connector name.",
+        )
+    pin = view.pins[0]
+    if (Bus.recognize(connection.name) is not None) != pin.bus:
+        raise PlainEDAError(
+            "CONNECTION_BUS_SCALAR_MISMATCH",
+            "A bus-named connection requires a matching bus Symbol pin.",
+            location,
+        )
+    return pin, view
 
 
 def symbol_for(instance: Instance, symbols: tuple[Symbol, ...]) -> Symbol:

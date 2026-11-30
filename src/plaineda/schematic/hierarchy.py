@@ -30,11 +30,23 @@ class FlatNet:
 
 
 @dataclass(frozen=True)
+class FlatTerminal:
+    """Correspondence between a primitive terminal and its assigned flat pin ID."""
+
+    occurrence: tuple[str, ...]
+    position: int
+    member: int | None
+    member_name: str
+    pin: str
+
+
+@dataclass(frozen=True)
 class FlatConnectivity:
     nets: tuple[FlatNet, ...]
     no_connect: tuple[ResolvedPin, ...]
     occurrences: tuple[tuple[str, ...], ...]
     unbound: tuple[tuple[tuple[str, ...], str], ...] = ()
+    terminals: tuple[FlatTerminal, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -72,11 +84,7 @@ def terminal_fields(
     )
     specific = (
         next(
-            (
-                item
-                for item in occurrence_pins
-                if item.pin == pin.id and item.member == member
-            ),
+            (item for item in occurrence_pins if item.pin == pin.id and item.member == member),
             None,
         )
         if member is not None
@@ -159,9 +167,8 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                     terminal.member is not None
                     and (
                         not pin.bus
-                        or terminal.member >= len(
-                            Bus.parse(pin_names.get(pin.id, pin.name)).members
-                        )
+                        or terminal.member
+                        >= len(Bus.parse(pin_names.get(pin.id, pin.name)).members)
                     )
                 ):
                     raise PlainEDAError("REFERENCE_NOT_FOUND", "An occurrence terminal is missing.")
@@ -220,6 +227,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
 
     net_by_id = {net.id: net for net in base.nets}
     pin_nets = {(pin.page, pin.instance, pin.pin): net for net in base.nets for pin in net.pins}
+
     def named_net(scene: str, name: str):
         # Only a net that owns a ConnectionRole.PORT interface in `scene` can satisfy a child Port.
         port_net_id = base.port_nets.get((scene, name.casefold()))
@@ -229,6 +237,7 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
 
     unbound: list[tuple[tuple[str, ...], str]] = []
     no_connect: list[ResolvedPin] = []
+    terminals: list[FlatTerminal] = []
     for path, instance in occurrences.items():
         if instance is None:
             continue
@@ -277,6 +286,16 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                 else:
                     pin_key = pin.pin
                 used_pin_ids.add(pin_key)
+                if primitive:
+                    terminals.append(
+                        FlatTerminal(
+                            path,
+                            source_pin.position,
+                            index if pin.bus else None,
+                            name if pin.bus else "",
+                            pin_key,
+                        )
+                    )
                 resolved = replace(
                     pin,
                     occurrence=path,
@@ -328,19 +347,21 @@ def resolve(value: Schematic, base: Connectivity) -> FlatConnectivity:
                 tuple(sorted({name for item in group for name in global_names.get(item, ())})),
             )
         )
-    return FlatConnectivity(tuple(nets), tuple(no_connect), tuple(occurrences), tuple(unbound))
+    return FlatConnectivity(
+        tuple(nets), tuple(no_connect), tuple(occurrences), tuple(unbound), tuple(terminals)
+    )
 
 
 def data(value: FlatConnectivity) -> Table:
     def pin_data(pin: ResolvedPin) -> Table:
         return Table(
             (
-                ("occurrence", pin.occurrence),
-                ("page", pin.page),
                 ("instance", pin.instance),
-                ("pin", pin.pin),
                 ("name", pin.name),
                 ("number", pin.number),
+                ("occurrence", pin.occurrence),
+                ("page", pin.page),
+                ("pin", pin.pin),
             )
         )
 
@@ -351,9 +372,9 @@ def data(value: FlatConnectivity) -> Table:
                 tuple(
                     Table(
                         (
+                            ("globals", net.global_names),
                             ("id", net.id),
                             ("names", net.names),
-                            ("globals", net.global_names),
                             ("pins", tuple(pin_data(pin) for pin in net.pins)),
                         )
                     )

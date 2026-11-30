@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -25,6 +26,8 @@ from plaineda.native.capture.materialize import (
     point,
     symbol_projection,
 )
+from plaineda.native.capture.occurrences import write as write_occurrences
+from plaineda.native.capture.schematics import write_design
 from plaineda.native.capture.symbols import Library
 from plaineda.schematic.model import (
     Connection,
@@ -205,6 +208,250 @@ class SymbolProjectionTests(unittest.TestCase):
             self.assertEqual(inst_occs[0].find("Defn").get("refInstId"), "-1")
 
 
+class OccurrenceBusSelectorTests(unittest.TestCase):
+    def placed_design(self, name, terminals):
+        pin = Pin("bus", "D[1..0]", 0, Point(0, 0), Point(10, 0), bus=True)
+        decoy = replace(pin, name="OTHER[9..8]", position=5)
+        symbol = Symbol(
+            "BUS",
+            "BUS",
+            (
+                Unit("other", (View("normal", (decoy,)),)),
+                Unit("selected", (View("normal", (decoy,)), View("convert", (pin,)))),
+            ),
+            mappings=(
+                PhysicalMapping("other", designator="A"),
+                PhysicalMapping("selected", designator="B"),
+            ),
+            homogeneous=False,
+        )
+        instance = Instance(
+            "U1",
+            symbol.id,
+            "selected",
+            Point(20, 20),
+            view="convert",
+            pins=(PinOverride("bus", name=name),) if name is not None else (),
+        )
+        return Schematic(
+            "s",
+            "S",
+            (Page("p", "Page", (instance,), symbols=(symbol,)),),
+            occurrence_overrides=(OccurrenceOverride(("p", "U1"), pins=terminals),),
+        )
+
+    def assert_writers(self, value, targets, *, local=False):
+        runtime = _FakeRuntime()
+        with temporary_directory() as directory:
+            xml = directory / "design.xml"
+            write_design(value, xml)
+            root = ET.parse(xml).getroot()
+            owners = {
+                node.find("Defn").get("dbId"): (
+                    page.find("Defn").get("name"),
+                    node.find("Reference/Defn").get("name"),
+                )
+                for page in root.findall("Schematic/Page")
+                for tag in ("PartInst", "DrawnInst")
+                for node in page.findall(tag)
+            }
+            page_ids = {page.name: page.id for page in value.pages}
+            edited_paths = []
+
+            def visit(node, path):
+                locator = node.find("Defn").get("refInstId")
+                if locator != "-1":
+                    page_name, reference = owners[locator]
+                    path = (*path, page_ids[page_name], reference)
+                if node.findall("PortOccurrence"):
+                    edited_paths.append(path)
+                for child in node.findall("InstOccurrence"):
+                    visit(child, path)
+
+            visit(root.find("Occurrences/InstOccurrence"), ())
+            self.assertEqual(
+                edited_paths, [override.path for override in value.occurrence_overrides]
+            )
+            ports = root.findall(".//PortOccurrence")
+            self.assertEqual(len(ports), len(targets))
+            for port, (member, properties) in zip(ports, targets, strict=True):
+                locator = port.find("Defn")
+                self.assertEqual(locator.get("keyType"), "PinPosition")
+                self.assertEqual(locator.get("refKey"), "0")
+                self.assertEqual(locator.get("refBusMemberName"), member)
+                self.assertEqual(
+                    {p.get("name"): p.get("val") for p in port.findall("OccUserProp/Defn")},
+                    properties,
+                )
+            finish_library(
+                Library(value.definitions),
+                directory / "design.dsn",
+                runtime,
+                directory / "work",
+                schematic=value,
+            )
+            self.assertEqual([p.name for _, p in runtime.calls], ["runtime", "occurrences"])
+            script = runtime.calls[-1][0]
+            blocks = script.split("set matched 0\n")[1:]
+            self.assertEqual(len(blocks), len(targets))
+            for block, (member, properties) in zip(blocks, targets, strict=True):
+                selector = (
+                    '[pe_text $pin_name] eq "D\\[1..0]"'
+                    if local
+                    else "[$pin GetPinPosition $status] == 0"
+                )
+                condition = f' if {{{selector} && $member eq "{member}"}} {{'
+                self.assertIn(condition, block)
+                self.assertIn(
+                    "if {$matched != 1} {error OCCURRENCE_TERMINAL_SELECTION_FAILED}", block
+                )
+                for name, content in properties.items():
+                    self.assertIn(
+                        f"$port NewUserProp {cstring(name)} {cstring(content)} $status", block
+                    )
+                    self.assertLess(block.index(condition), block.index("$port NewUserProp"))
+            return script
+
+    def test_effective_range_orders_both_payload_selectors(self):
+        terminals = (
+            TerminalOccurrenceOverride("bus", member=0, name="AUX"),
+            TerminalOccurrenceOverride("bus", member=3, number="7"),
+        )
+        for name, members in (
+            ("RENAMED[3..0]", ("RENAMED3", "RENAMED0")),
+            ("RENAMED[0..3]", ("RENAMED0", "RENAMED3")),
+        ):
+            with self.subTest(name=name):
+                self.assert_writers(
+                    self.placed_design(name, terminals),
+                    ((members[0], {"Name": "AUX"}), (members[1], {"Number": "7"})),
+                )
+
+    def test_single_member_whole_pin_and_inherited_range(self):
+        for name, member in (("RENAMED[0..0]", "RENAMED0"), (None, "D1")):
+            with self.subTest(name=name):
+                self.assert_writers(
+                    self.placed_design(
+                        name,
+                        (
+                            TerminalOccurrenceOverride("bus", member=0, name="AUX"),
+                            TerminalOccurrenceOverride("bus", properties=Table((("Note", "all"),))),
+                        ),
+                    ),
+                    ((member, {"Name": "AUX"}), ("", {"Note": "all"})),
+                )
+
+    def test_invalid_terminal_refuses_both_writers_before_occurrence_dispatch(self):
+        for terminal in (
+            TerminalOccurrenceOverride("bus", member=1, number="7"),
+            TerminalOccurrenceOverride("missing", number="7"),
+        ):
+            with self.subTest(terminal=terminal), temporary_directory() as directory:
+                value = self.placed_design(
+                    "RENAMED[0..0]",
+                    (
+                        TerminalOccurrenceOverride("bus", member=0, name="AUX"),
+                        terminal,
+                    ),
+                )
+                parent = ET.Element("Design")
+                with self.assertRaises(PlainEDAError) as caught:
+                    write_occurrences(parent, value, {("p", "U1"): 1})
+                self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+                self.assertEqual(list(parent), [])
+                xml = directory / "design.xml"
+                xml.write_bytes(b"previous output")
+                with self.assertRaises(PlainEDAError) as caught:
+                    write_design(value, xml)
+                self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+                self.assertEqual(xml.read_bytes(), b"previous output")
+                runtime = _FakeRuntime()
+                with self.assertRaises(PlainEDAError) as caught:
+                    finish_library(
+                        Library(value.definitions),
+                        directory / "design.dsn",
+                        runtime,
+                        directory / "work",
+                        schematic=value,
+                    )
+                self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+                self.assertFalse(any(p.name == "occurrences" for _, p in runtime.calls))
+
+    def test_scalar_pin_whole_edit_succeeds_but_member_selector_refuses(self):
+        value = self.placed_design(None, (TerminalOccurrenceOverride("bus", name="AUX"),))
+        page = value.pages[0]
+        symbol = page.symbols[0]
+        unit = symbol.units[1]
+        view = unit.views[1]
+        pin = replace(view.pins[0], name="A", bus=False)
+        unit = replace(unit, views=(unit.views[0], replace(view, pins=(pin,))))
+        symbol = replace(symbol, units=(symbol.units[0], unit))
+        value = replace(value, pages=(replace(page, symbols=(symbol,)),))
+        self.assert_writers(value, (("", {"Name": "AUX"}),))
+        value = replace(
+            value,
+            occurrence_overrides=(
+                OccurrenceOverride(
+                    ("p", "U1"),
+                    pins=(TerminalOccurrenceOverride("bus", member=0, name="AUX"),),
+                ),
+            ),
+        )
+        with temporary_directory() as directory:
+            with self.assertRaises(PlainEDAError) as caught:
+                write_design(value, directory / "design.xml")
+            self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+            runtime = _FakeRuntime()
+            with self.assertRaises(PlainEDAError) as caught:
+                finish_library(
+                    Library(value.definitions),
+                    directory / "design.dsn",
+                    runtime,
+                    directory / "work",
+                    schematic=value,
+                )
+            self.assertEqual(caught.exception.diagnostic.code, "REFERENCE_NOT_FOUND")
+            self.assertFalse(any(p.name == "occurrences" for _, p in runtime.calls))
+
+    def test_drawn_local_bus_override_selects_only_named_hierarchy_occurrence(self):
+        pin = Pin(
+            "bus",
+            "D[1..0]",
+            0,
+            Point(0, 0),
+            Point(10, 0),
+            bus=True,
+            left_pointing=True,
+            right_pointing=True,
+        )
+        local = Unit("local", (View("normal", (pin,)),))
+        block = Unit("block")
+        parents = tuple(
+            Instance(ref, block, "block", Point(x, 0), primitive=False, contents="child")
+            for ref, x in (("X1", 0), ("X2", 100))
+        )
+        leaf = Instance("U1", local, "local", Point(0, 0), primitive=True)
+        for parent in ("X1", "X2"):
+            with self.subTest(parent=parent):
+                path = ("top", parent, "child", "U1")
+                value = Schematic(
+                    "s",
+                    "S",
+                    (Page("top", "Top", parents), Page("child", "Child", (leaf,))),
+                    root="main",
+                    scenes=(Scene("main", ("top",)), Scene("child", ("child",))),
+                    occurrence_overrides=(
+                        OccurrenceOverride(
+                            path, pins=(TerminalOccurrenceOverride("bus", member=1, name="AUX"),)
+                        ),
+                    ),
+                )
+                script = self.assert_writers(value, (("D0", {"Name": "AUX"}),), local=True)
+                selected = f'[list "top" "{parent}" "child" "U1"]'
+                self.assertEqual(script.count("set occurrence [dict get $occurrences "), 1)
+                self.assertIn(f"set occurrence [dict get $occurrences {selected}]", script)
+
+
 class FinishLibraryTests(unittest.TestCase):
     def test_finish_library_noop_when_nothing_needs_materialization(self):
         plain = Symbol(
@@ -319,7 +566,22 @@ class FinishLibraryTests(unittest.TestCase):
             (Unit("u1", (View("normal", (pkg_pin,)),)),),
             mappings=(PhysicalMapping("u1", ((1, "1"),), "A"),),
         )
-        port_sym = Symbol("P", "P", (Unit("u1", (View("normal"),)),), role=Role.PORT)
+        port_sym = Symbol(
+            "P",
+            "P",
+            (
+                Unit(
+                    "u1",
+                    (
+                        View(
+                            "normal",
+                            (Pin("port", "VCC", 0, Point(0, 0), Point(0, 0)),),
+                        ),
+                    ),
+                ),
+            ),
+            role=Role.PORT,
+        )
         tb_sym = Symbol("TB", "TB", (Unit("u1", (View("normal"),)),), role=Role.TITLEBLOCK)
         local_unit = Unit(
             "blk",

@@ -449,7 +449,9 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
             )
         definitions.append(m.FootprintDefinition(footprint.id, footprint, selected))
         if isinstance(selected, Ref):
-            refs.append(("footprints", footprint.id.value, selected, context))
+            refs.append(
+                ("footprints", footprint.id.value, selected, graph.locator(selected.locator, owner))
+            )
     for name, schema in (
         ("padstacks", "plaineda/footprint-padstack/1"),
         ("module_definitions", section_schema("module")),
@@ -464,9 +466,10 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
                     "BOARD_SELECTED_DEFINITION_UNSUPPORTED",
                     "Reusable Board definitions must select complete source roots.",
                 )
+            owner = graph.owner(row, path)
             selected = graph.resolve_table(
                 declared,
-                owner=graph.owner(row, path),
+                owner=owner,
                 expected_schema=schema,
                 allow_compose=False,
             )
@@ -477,7 +480,7 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
                         name,
                         text(selected.require("name" if name == "padstacks" else "id")),
                         declared,
-                        graph.owner(selected, path),
+                        graph.locator(declared.locator, owner),
                     )
                 )
         resolved = resolved.with_field(name, tuple(values) if values else None)
@@ -742,20 +745,17 @@ def write_source(
             )
         if isinstance(relationship, Ref):
             binding = bindings.get(("footprints", definition.id.value))
-            if (
-                binding is not None
-                and binding.relationship == relationship
-                and digest(canonical_value(definition.footprint.semantic_state)) != binding.digest
-            ):
-                raise PlainEDAError(
-                    "BOARD_SHARED_SOURCE_CHANGED",
-                    "The shared Footprint changed without an explicit relationship edit.",
-                    f"footprints[id={definition.id.value}]",
-                    "Edit the shared source deliberately or replace its Ref with owned source.",
-                )
-            locator = _ref_locator(
-                relationship.locator, definition.footprint.manifest_path, final_manifest.parent
-            )
+            target = None
+            if binding is not None and binding.relationship == relationship:
+                target = binding.target
+                if digest(canonical_value(definition.footprint.semantic_state)) != binding.digest:
+                    raise PlainEDAError(
+                        "BOARD_SHARED_SOURCE_CHANGED",
+                        "The shared Footprint changed without an explicit relationship edit.",
+                        f"footprints[id={definition.id.value}]",
+                        "Edit the shared source deliberately or replace its Ref with owned source.",
+                    )
+            locator = _ref_locator(relationship.locator, target, final_manifest.parent)
             definitions.append(
                 _reference_data(relationship, locator).with_field("id", definition.id.value)
             )

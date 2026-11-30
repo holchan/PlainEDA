@@ -849,9 +849,8 @@ def _local_instance(value: Instance) -> list[str]:
 
 def _occurrences(value: Schematic, native: Path, runtime: Runtime, directory: Path) -> None:
     """Reopen after constructing the scene, derive its tree, then apply sparse owned values."""
-    from plaineda.native.capture.occurrences import terminal_properties
+    from plaineda.native.capture.occurrences import terminal_properties, terminal_selection
     from plaineda.schematic.hierarchy import occurrence_paths
-    from plaineda.schematic.model import Bus, symbol_for
 
     selected_instances = occurrence_paths(value)
     script = [
@@ -882,7 +881,9 @@ def _occurrences(value: Schematic, native: Path, runtime: Runtime, directory: Pa
             )
             for instance in page.instances:
                 device = native_device_for(
-                    symbol_for(instance, value.definitions), instance.unit, instance.device
+                    symbol_for(instance, value.page_definitions(page)),
+                    instance.unit,
+                    instance.device,
                 )
                 script.extend(
                     (
@@ -964,21 +965,8 @@ def _occurrences(value: Schematic, native: Path, runtime: Runtime, directory: Pa
             script.append("delete_DboPageTitleBlocksIter $tbs")
         instance = selected_instances[override.path]
         if override.pins and instance is not None:
-            symbol = symbol_for(instance, value.definitions)
-            view = next(
-                v
-                for u in symbol.units
-                if u.id == instance.unit
-                for v in u.views
-                if v.name == instance.view
-            )
             for terminal in override.pins:
-                pin = next(p for p in view.pins if p.id == terminal.pin)
-                member = (
-                    Bus.parse(pin.name).members[terminal.member]
-                    if terminal.member is not None
-                    else ""
-                )
+                pin, member = terminal_selection(instance, value, terminal)
                 match = (
                     "[pe_text $pin_name] eq " + quoted(pin.name)
                     if isinstance(instance.definition, Unit)

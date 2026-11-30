@@ -5,16 +5,28 @@ from __future__ import annotations
 import argparse
 import shutil
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 from plaineda.application import Context
+from plaineda.board import comparison as board_comparison
 from plaineda.board import source as board_source
 from plaineda.board.unit_conversion import ConvertedBoard, convert_board_units
 from plaineda.commands.parsing import CommandGroup as CommandGroup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, canonical_json, dumps, freeze, load, sequence, table, text
+from plaineda.core.document import (
+    Table,
+    Value,
+    canonical_json,
+    dumps,
+    freeze,
+    load,
+    sequence,
+    table,
+    text,
+)
 from plaineda.core.package_layout import PackageLayout
 from plaineda.core.project import Project
 from plaineda.core.publication_group import PublicationGroup
@@ -255,13 +267,23 @@ def _publish_source_conversion(
             _preserve_unrelated_files(
                 source_root, package_publication.staged, conversion.snapshot, manifest
             )
+            conversion.snapshot.verify()
             board_candidate = board_source.load(
                 package_publication.staged / "board.toml",
                 resolver.source_graph(locations=((package_publication.staged, destination),)),
             )
-            if board_candidate.value.units != conversion.target_units:
+            changes = board_comparison.compare_source(
+                conversion.converted_board.board, board_candidate.value
+            )
+            if changes:
+                change = changes[0]
+                expected = _board_source_value(change.before, change.path, conversion.target_units)
+                reloaded = _board_source_value(change.after, change.path, conversion.target_units)
                 raise PlainEDAError(
-                    "CONVERSION_VALIDATION_FAILED", "Converted Board did not validate."
+                    "CONVERSION_VALIDATION_FAILED",
+                    f"Converted Board field {change.path} differs after reload: "
+                    f"expected {expected}; reloaded {reloaded}.",
+                    change.path,
                 )
         report_publication.staged.write_text(dumps(report_document), encoding="utf-8", newline="\n")
         group.commit()
@@ -821,6 +843,16 @@ def _publication_inputs(snapshot: Snapshot, root: Path) -> tuple[tuple[Path, str
     inputs = dict(snapshot.publication_inputs)
     inputs[root.resolve()] = content_digest(root)
     return tuple(sorted(inputs.items(), key=lambda item: str(item[0])))
+
+
+def _board_source_value(value: Value | None, field: str, units: Units) -> str:
+    if value is None:
+        if field.endswith(".width") and ".segments[" in field:
+            return "inherited from the route default (no explicit override)"
+        return "absent"
+    if field.endswith(".width") and isinstance(value, int | Decimal):
+        return f"{value} {units.name}"
+    return repr(value) if isinstance(value, str) else canonical_json(value)
 
 
 def _report_path(workspace: Workspace | None, destination: Path) -> Path:

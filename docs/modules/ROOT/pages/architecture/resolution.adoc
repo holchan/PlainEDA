@@ -43,6 +43,16 @@ Absolute paths are valid sources. `validate --portable` separately reports absol
 Workspace and Project context are optional. A direct build can start from one artifact file.
 Configuration precedence is CLI, optional Project, optional Workspace/user configuration, then built-in defaults.
 
+A relative Ref continues to select the file named at its declaration when the containing source is copied or relocated.
+For example, `designs/board.toml` can declare `ref = "../library/current.toml"` for a shared padstack,
+while `library/current.toml` contains `ref = "A.toml"` to select the recipe in `library/A.toml`.
+Writing the Board to `copies/deep/board.toml` emits `ref = "../../library/current.toml"`.
+Changing only the forwarder to `ref = "B.toml"` makes both Boards read revision B when reopened;
+a Ref directly to `A.toml` continues to read revision A.
+The same rule applies to shared Footprints, Modules and ViaStructures, retaining asserted IDs and schemas.
+Each selected definition resolves its own children at their declarations.
+Absolute Refs and logical provider spelling remain unchanged.
+
 A named library provider uses `plaineda-library.toml` with schema `plaineda/library-index/1` and explicit `artifacts` entries containing `id` and `path`.
 An index can point at arbitrary source filenames. A library folder is never scanned to invent semantic membership.
 Each index ID is an unqualified complete `domain:name`, such as `symbol:part@A:v1`.
@@ -62,6 +72,8 @@ The target artifact's own identity is independent of the index ID.
 == Operation snapshot
 
 Every operation captures the exact bytes of its declared input closure. Domain services receive resolved immutable values.
+Forwarding files are inputs in that closure, with separate Board-to-forwarder and forwarder-to-definition graph edges.
+A snapshot captured before a forwarder changes reports `INPUT_CHANGED` at that forwarding file.
 Selecting an artifact through a library records the index used to choose its source, including at the operation's root.
 An unqualified choice also records absent competing indexes, so a new provider match cannot silently introduce ambiguity during the operation.
 Qualifying a reference with a provider excludes unrelated providers from that choice.

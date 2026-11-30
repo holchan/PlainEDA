@@ -356,7 +356,7 @@ def provenance(
                 len(path) == 4 or (len(path) == 5 and field_part(path[3]) == ("rounded", ""))
             ):
                 field = field_part(path[-1])[0]
-                if field in {"relative_permittivity", "loss_tangent"}:
+                if field in {"relative_permittivity", "loss_tangent", "basis"}:
                     row = table(lookup(display, path[:3]))
                     hz = cast(Decimal, table(row.require("frequency")).require("value"))
                     bounds: tuple[str, ...] = ("start", "stop")
@@ -374,7 +374,11 @@ def provenance(
                     )
                     origins.extend(
                         dielectric.coefficient_origins(
-                            binding.characterization, hz, field, study.path, graph
+                            binding.characterization,
+                            hz,
+                            "relative_permittivity" if field == "basis" else field,
+                            study.path,
+                            graph,
                         )
                     )
                     return tuple(dict.fromkeys(origins))

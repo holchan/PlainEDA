@@ -591,37 +591,46 @@ def _validate_groups_properties_and_nested(
                 "by the Board.",
                 definition.name,
             )
-    for definition in board.module_definitions:
-        m.Board(
-            definition.id,
-            definition.id.value,
-            board.units,
-            technology=board.technology,
-            logical=definition.logical,
-            placement=m.BoardPlacement(definition.components),
-            routing=definition.routing,
-            copper=definition.copper,
-            drawing=definition.drawing,
-            footprints=board.footprints,
-            padstacks=board.padstacks,
-        )
-    for definition in board.via_structure_definitions:
-        m.Board(
-            definition.id,
-            definition.id.value,
-            board.units,
-            technology=board.technology,
-            logical=definition.logical,
-            routing=definition.routing,
-            copper=definition.copper,
-            drawing=definition.drawing,
-            padstacks=board.padstacks,
-        )
+    for owner, definitions in (
+        ("module_definitions", board.module_definitions),
+        ("via_structure_definitions", board.via_structure_definitions),
+    ):
+        for definition in definitions:
+            try:
+                m.Board(
+                    definition.id,
+                    definition.id.value,
+                    board.units,
+                    technology=board.technology,
+                    logical=definition.logical,
+                    placement=m.BoardPlacement(definition.components)
+                    if isinstance(definition, m.ModuleDefinition)
+                    else m.BoardPlacement(),
+                    routing=definition.routing,
+                    copper=definition.copper,
+                    drawing=definition.drawing,
+                    footprints=board.footprints
+                    if isinstance(definition, m.ModuleDefinition)
+                    else (),
+                    padstacks=board.padstacks,
+                )
+            except PlainEDAError as error:
+                diagnostic = error.diagnostic
+                if diagnostic.code != "BOARD_NONCONDUCTOR_LAYER":
+                    raise
+                raise PlainEDAError(
+                    diagnostic.code,
+                    diagnostic.message,
+                    f"{owner}[id={definition.id.value}].{diagnostic.location}",
+                    diagnostic.remedy,
+                    diagnostic.report_path,
+                ) from error
 
 
 def validate(board: m.Board) -> None:
     validate_arcs(board.routing.routes)
-    layers = {layer.name for layer in board.technology.effective_layers}
+    layers_by_name = {layer.name: layer for layer in board.technology.effective_layers}
+    layers = set(layers_by_name)
     nets = {net.name for net in board.logical.nets}
     definitions = {definition.id.value: definition.footprint for definition in board.footprints}
     components = {component.refdes: component for component in board.placement.components}
@@ -636,6 +645,17 @@ def validate(board: m.Board) -> None:
     def layer(name: str) -> None:
         if name not in layers:
             raise PlainEDAError("BOARD_DANGLING_LAYER_REFERENCE", "Layer is not declared.", name)
+
+    def conductor_layer(name: str, field: str) -> None:
+        layer(name)
+        selected = layers_by_name[name]
+        if selected.function not in {m.LayerFunction.SIGNAL, m.LayerFunction.PLANE}:
+            raise PlainEDAError(
+                "BOARD_NONCONDUCTOR_LAYER",
+                f"Layer '{name}' has nonconducting function '{selected.function.value}'.",
+                field,
+                "Assign copper to a layer whose function is signal or plane.",
+            )
 
     def net(name: str) -> None:
         if name not in nets:
@@ -693,16 +713,16 @@ def validate(board: m.Board) -> None:
                 )
 
     _validate_constraints(board, target)
-    for value in board.routing.vias:
+    for index, value in enumerate(board.routing.vias):
         net(value.net)
         point(value.at)
         if value.padstack not in pads:
             raise PlainEDAError(
                 "BOARD_DANGLING_PADSTACK_REFERENCE", "Via padstack is not declared.", value.padstack
             )
-        if value.from_layer:
-            layer(value.from_layer)
-            layer(value.to_layer)
+        for field, name in (("from_layer", value.from_layer), ("to_layer", value.to_layer)):
+            if name:
+                conductor_layer(name, f"routing.vias[index={index}].{field}")
 
     via_index: dict[m.ViaLocator, list[m.Via]] = {}
     for value in board.routing.vias:
@@ -721,9 +741,9 @@ def validate(board: m.Board) -> None:
                 "A structural via assertion must select exactly one matching via.",
             )
 
-    for route in board.routing.routes:
+    for index, route in enumerate(board.routing.routes):
         net(route.net)
-        layer(route.layer)
+        conductor_layer(route.layer, f"routing.routes[index={index}].layer")
         grid(route.width)
         for segment in route.segments:
             point(segment.geometry.start)
@@ -795,7 +815,7 @@ def validate(board: m.Board) -> None:
             via(locator, array.net)
     for index, shape in enumerate(board.copper.shapes):
         net(shape.net)
-        layer(shape.layer)
+        conductor_layer(shape.layer, f"copper.shapes[index={index}].layer")
         if boundaries.supported(shape.boundary):
             for void_index, hole in enumerate(shape.voids):
                 if boundaries.supported(hole) and not boundaries.strictly_contains(

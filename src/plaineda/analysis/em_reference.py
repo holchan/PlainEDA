@@ -2,8 +2,10 @@
 
 from plaineda.core.document import Table, freeze, table
 from plaineda.core.source_reference import Contract, Field, ReferenceRequest
-from plaineda.core.type_reference import node, reference
+from plaineda.core.type_reference import TypeGraph, node, project_field, reference
 
+SCHEMA = "plaineda/analysis/1"
+GEOMETRY_SCHEMA = "plaineda/port-geometry/1"
 KINDS = ("em-lumped-ports", "port-geometry", "plaineda/port-geometry/1")
 
 
@@ -13,7 +15,7 @@ def _record(name: str, fields: tuple[Field, ...], validation: str) -> Table:
             {
                 "kind": "record",
                 "name": name,
-                "fields": tuple(f.document() for f in fields),
+                "fields": tuple(project_field(f) for f in fields),
                 "validation": validation,
             }
         )
@@ -95,11 +97,76 @@ _TYPES = Table(
     )
 )
 
+CONTRACT = Contract(
+    "em-lumped-ports",
+    SCHEMA,
+    (
+        Field("schema", "string", True, structure=node("string", const=SCHEMA)),
+        Field("kind", "string", True, structure=node("string", const="em-lumped-ports")),
+        Field(
+            "geometry",
+            "table",
+            True,
+            relationships=("ref",),
+            structure=reference("PortGeometryRef"),
+        ),
+        Field("ports", "array", True, structure=node("array", items=reference("LumpedPort"))),
+    ),
+    "Exact axis-aligned offline port neighborhood. Native execution is blocked; network output "
+    "is unavailable.",
+    natural_key="kind",
+)
+
+
+def _geometry_contract() -> Contract:
+    return Contract(
+        "port-geometry",
+        GEOMETRY_SCHEMA,
+        (
+            Field("schema", "string", True, structure=node("string", const=GEOMETRY_SCHEMA)),
+            Field(
+                "length_unit",
+                "string",
+                True,
+                structure=node("string", choices=("um", "mm", "mil", "in")),
+            ),
+            Field(
+                "conductors", "table", True, structure=node("map", values=reference("PortBounds"))
+            ),
+            Field("sheets", "table", True, structure=node("map", values=reference("PortSheet"))),
+        ),
+        "Exact axis-aligned offline port neighborhood. Native execution is blocked; network output "
+        "is unavailable.",
+    )
+
+
+def type_definitions() -> dict[str, Table]:
+    """Return authored EM records through a typed public module contract."""
+    return {name: table(value) for name, value in _TYPES.entries}
+
+
+def _graph(contract: Contract) -> TypeGraph:
+    graph = TypeGraph((), {})
+    graph.records.update(type_definitions())
+    graph.record(contract.section, contract.fields, natural_key=contract.natural_key)
+    graph.check()
+    return graph
+
+
+def _document(contract: Contract) -> Table:
+    graph = _graph(contract)
+    return (
+        contract.document()
+        .with_field("fields", tuple(project_field(field) for field in contract.fields))
+        .with_field("types", Table(tuple(graph.reachable((contract.section,)).items())))
+        .with_field("type_graph_format", "plaineda/type-reference/1")
+    )
+
 
 def provide(request: ReferenceRequest) -> Table:
     """Expose the same closed source records to humans and programs."""
     geometry = (request.schema or request.blank) != "em-lumped-ports"
-    schema = "plaineda/port-geometry/1" if geometry else "plaineda/analysis/1"
+    schema = GEOMETRY_SCHEMA if geometry else SCHEMA
     if request.blank:
         return table(
             freeze(
@@ -129,35 +196,4 @@ def provide(request: ReferenceRequest) -> Table:
                 }
             )
         )
-    fields = (Field("schema", "string", True, structure=node("string", const=schema)),)
-    if geometry:
-        fields += (
-            Field(
-                "length_unit",
-                "string",
-                True,
-                structure=node("string", choices=("um", "mm", "mil", "in")),
-            ),
-            Field(
-                "conductors", "table", True, structure=node("map", values=reference("PortBounds"))
-            ),
-            Field("sheets", "table", True, structure=node("map", values=reference("PortSheet"))),
-        )
-    else:
-        fields += (
-            Field("kind", "string", True, structure=node("string", const="em-lumped-ports")),
-            Field("geometry", "table", True, structure=reference("PortGeometryRef")),
-            Field("ports", "array", True, structure=node("array", items=reference("LumpedPort"))),
-        )
-    return (
-        Contract(
-            "port-geometry" if geometry else "em-lumped-ports",
-            schema,
-            fields,
-            "Exact axis-aligned offline port neighborhood. Native execution is blocked; "
-            "network output is unavailable.",
-        )
-        .document()
-        .with_field("types", _TYPES)
-        .with_field("type_graph_format", "plaineda/type-reference/1")
-    )
+    return _document(_geometry_contract() if geometry else CONTRACT)

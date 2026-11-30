@@ -166,7 +166,7 @@ class BoardStudyTests(unittest.TestCase):
                 "ambiguous-return-layer",
                 "copper.shapes",
                 "copper.toml",
-                '\n[[shapes]]\nnet = "GND"\nlayer = "TOP"\n[shapes.boundary]\n'
+                '\n[[shapes]]\nnet = "GND"\nlayer = "INNER"\n[shapes.boundary]\n'
                 'type = "path"\nclosed = true\nstart = [2, 2]\nsegments = '
                 '[{ kind = "line", to = [3, 2] }, { kind = "line", to = [3, 3] }, '
                 '{ kind = "line", to = [2, 3] }, { kind = "line", to = [2, 2] }]\n',
@@ -185,6 +185,15 @@ class BoardStudyTests(unittest.TestCase):
             with self.subTest(reason=reason), temporary_directory() as root:
                 package = root / "package"
                 shutil.copytree(RETURN_FIXTURE, package)
+                if reason == "ambiguous-return-layer":
+                    technology = package / "technology.toml"
+                    technology.write_text(
+                        technology.read_text().replace(
+                            'layers = ["TOP", "CORE", "BOTTOM"]',
+                            'layers = ["TOP", "CORE", "INNER", "BOTTOM"]',
+                        )
+                        + '\n[[layers]]\nname = "INNER"\nfunction = "plane"\n'
+                    )
                 target = package / filename
                 target.write_text(target.read_text() + append)
                 projection = table(
@@ -1164,6 +1173,105 @@ def test_vertical_human_and_json_endpoints_follow_port_order(reverse):
         human = output.getvalue()
         assert ("from [5,7] to [5,6] mm" if reverse else "from [5,6] to [5,7] mm") in human
         assert ("[5,8] to [5,4] mm" if reverse else "[5,4] to [5,8] mm") in human
+
+
+@pytest.mark.parametrize("vertical", (False, True), ids=("horizontal", "vertical"))
+def test_coplanar_return_copper_preserves_signal_readings(vertical):
+    with temporary_directory() as root:
+        package = copy_projection(root / "coupon", vertical=vertical)
+        copper = package / "copper.toml"
+        copper.write_text(copper.read_text().replace('layer = "BOTTOM"', 'layer = "TOP"'))
+        study = package / "study.toml"
+        for json_output in (False, True):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                assert main(["inspect", str(study), *(["--json"] if json_output else [])]) == 0
+            if json_output:
+                projection = json.loads(output.getvalue())["return_projection"]
+                assert projection["status"] == "unavailable"
+                assert projection["reason"] == "coplanar-return-only"
+                assert projection["field"] == "copper.shapes"
+                assert projection["width"] == 0.20
+                assert len(projection["width_scopes"]) == 3
+                assert "lengths" not in projection
+                assert "intervals" not in projection
+            else:
+                assert "coplanar-return-only at copper.shapes" in output.getvalue()
+                assert "drawn width 0.20 mm" in output.getvalue()
+                assert "JOIN/CHANNEL/JOIN_WIDTH min 0.24 mm (below)" in output.getvalue()
+        with pytest.raises(PlainEDAError) as caught:
+            registry().read(load(study), ("return_projection", "lengths"))
+        assert caught.value.diagnostic.code == "FIELD_NOT_FOUND"
+        copper.write_text('schema = "plaineda/board-copper/1"\n')
+        projection = table(load(study).display.require("return_projection"))
+        assert projection.require("reason") == "return-copper-missing"
+
+
+@pytest.mark.parametrize("coplanar", (True, False))
+def test_return_coverage_layer_filter_keeps_complete_board_contact_proof(coplanar):
+    with temporary_directory() as root:
+        package = copy_projection(root / "coupon")
+        technology = package / "technology.toml"
+        technology.write_text(technology.read_text().split('[[stackups]]\nname = "FLEX"')[0])
+        if coplanar:
+            copper = package / "copper.toml"
+            copper.write_text(copper.read_text().replace('layer = "BOTTOM"', 'layer = "TOP"'))
+        report = load(package / "study.toml").display
+        projection = table(report.require("return_projection"))
+        path = table(table(report.require("continuity")).require("return_path"))
+        if coplanar:
+            assert projection.require("reason") == "coplanar-return-only"
+            assert path.require("status") == "conflict"
+            assert path.require("reason") == "distinct-net-contact"
+            pairs = sequence(path.require("pairs"))
+            assert any(
+                "copper.shapes[index=0]" in canonical_json(pair)
+                and "routing.routes[index=0]" in canonical_json(pair)
+                for pair in pairs
+            )
+        else:
+            assert dict(table(projection.require("lengths")).entries) == {
+                "covered": 17, "opening": 3, "layer-absent": 0, "uncovered": 0,
+            }
+            assert path.require("status") == "separated"
+            assert path.require("reason") == "no-pad-via-contact"
+
+
+@pytest.mark.parametrize("reference", ("plane", "implicit-signal", "dielectric", "mixed"))
+def test_reference_shapes_use_effective_conducting_layer_functions(reference):
+    with temporary_directory() as root:
+        package = copy_projection(root / "coupon")
+        copper = package / "copper.toml"
+        technology = package / "technology.toml"
+        if reference == "plane":
+            technology.write_text(technology.read_text().replace(
+                'name = "BOTTOM"\nfunction = "signal"',
+                'name = "BOTTOM"\nfunction = "plane"',
+            ))
+        elif reference == "implicit-signal":
+            technology.write_text(technology.read_text().replace(
+                '[[layers]]\nname = "BOTTOM"\nfunction = "signal"\n'
+                'material = "COUPON_CU"\nthickness = 0.035\n\n', "",
+            ))
+        elif reference == "dielectric":
+            copper.write_text(copper.read_text().replace('layer = "BOTTOM"', 'layer = "CORE"'))
+        else:
+            source = copper.read_text()
+            _, shapes = source.split("[[shapes]]", 1)
+            copper.write_text(source + "[[shapes]]" + shapes.replace(
+                'layer = "BOTTOM"', 'layer = "CORE"',
+            ))
+        if reference in {"dielectric", "mixed"}:
+            with pytest.raises(PlainEDAError) as caught:
+                load(package / "study.toml")
+            assert caught.value.diagnostic.code == "BOARD_NONCONDUCTOR_LAYER"
+            assert "copper.shapes[index=" in caught.value.diagnostic.location
+            return
+        projection = table(load(package / "study.toml").display.require("return_projection"))
+        assert projection.require("return_layer") == "BOTTOM"
+        assert dict(table(projection.require("lengths")).entries) == {
+            "covered": 14, "opening": 2, "layer-absent": 4, "uncovered": 0,
+        }
 
 
 @pytest.mark.parametrize("vertical", (False, True), ids=("horizontal", "vertical"))

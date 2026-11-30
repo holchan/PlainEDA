@@ -8,9 +8,10 @@ import json
 import shutil
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import FrozenInstanceError
 from decimal import ROUND_UP, Decimal, DefaultContext, Inexact, Rounded, localcontext
+from itertools import combinations
 from pathlib import Path
 from unittest.mock import patch
 
@@ -412,6 +413,163 @@ class ACPrintResultTests(unittest.TestCase):
                 self.refused(
                     "\f".join([*pages[:2], *tables, pages[-1]]).encode(), fragment=fragment
                 )
+
+    def test_qualified_reports_refuse_spliced_voltage_before_exposing_any_sample(self) -> None:
+        profile = b'** Profile: "AC_ANALYSIS-AC1"'
+        a = self.single.replace(profile, profile + b" [ project-A/AC1.sim ]")
+        b = self.single.replace(profile, profile + b" [ project-B/AC1.sim ]").replace(
+            b"3.033E-01", b"8.125E-01"
+        )
+        report_a = self.root / "A.out"
+        report_b = self.root / "B.out"
+        for path, raw, token in ((report_a, a, "3.033E-01"), (report_b, b, "8.125E-01")):
+            path.write_bytes(raw)
+            report = read(path.read_bytes())
+            self.assertEqual(report.query("VM(OUT)", Decimal(1000)).value, token)
+            self.path = path
+            status, sample = self.invoke("VM(OUT)", "--at", "1 kHz")
+            self.assertEqual(status, 0, sample)
+            self.assertEqual(sample["value"], token)
+            self.assertEqual(sample["unit"], "V")
+            self.assertEqual(sample["sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(path.read_bytes(), raw)
+
+        pages = a.split(b"\f")
+        self.assertIn(HEADING.encode(), pages[3])
+        pages[3] = b.split(b"\f")[3]
+        mixed = b"\f".join(pages)
+        conflict_line = mixed[: mixed.index(profile + b" [ project-B")].count(b"\n") + 1
+        self.path = report_a
+        for relocated in (False, True):
+            with self.subTest(relocated=relocated):
+                self.path.write_bytes(mixed)
+                if relocated:
+                    destination = self.root / "relocated" / "renamed.out"
+                    destination.parent.mkdir()
+                    shutil.move(self.path, destination)
+                    self.path = destination
+                self.refused(mixed, fragment="profile qualifier", line=conflict_line)
+                for args in (
+                    ("--coordinates",),
+                    ("IM(V_PRINT4)", "--at", "1 kHz"),
+                    ("VM(OUT)", "--at", "1 kHz"),
+                ):
+                    status, data = self.invoke(*args)
+                    self.assertEqual(status, 1, data)
+                    self.assertEqual(data["error"], "RESULT_PRINT_INVALID")
+                    self.assertEqual(data["location"], f"{self.path}:line {conflict_line}")
+                    self.assertIn("profile qualifier", data["message"])
+                    self.assertNotIn("value", data)
+                    self.assertNotIn("series", data)
+                errors = io.StringIO()
+                with redirect_stderr(errors):
+                    status, display = self.invoke("IM(V_PRINT4)", "--at", "1 kHz", human=True)
+                self.assertEqual(status, 1, errors.getvalue())
+                self.assertEqual(display, "")
+                self.assertIn(f"{self.path}:line {conflict_line}", errors.getvalue())
+                self.assertIn("profile qualifier", errors.getvalue())
+                self.assertEqual(self.path.read_bytes(), mixed)
+                self.path.write_bytes(a)
+                self.assertEqual(
+                    read(self.path.read_bytes()).query("VM(OUT)", Decimal(1000)).value, "3.033E-01"
+                )
+                for name in ("VM(OUT)", "IM(V_PRINT4)"):
+                    status, sample = self.invoke(name, "--at", "1 kHz")
+                    self.assertEqual(status, 0, sample)
+                    self.assertEqual(sample["value"], VALUES[name][0])
+                self.assertEqual(self.path.read_bytes(), a)
+
+    def test_sparse_page_ids_compare_first_supplied_value_through_job_statistics(self) -> None:
+        profile = b'** Profile: "AC_ANALYSIS-AC1"'
+        qualified = self.single.replace(profile, profile + b" [ project-A/AC1.sim ]")
+        pages = qualified.split(b"\f")
+        banner = pages[1].splitlines()[1]
+        self.assertTrue(banner.startswith(b"**** "))
+        pages[1] = pages[1].replace(banner, banner + b" ID# 101 *****", 1)
+        pages[4] = pages[4].replace(banner, banner + b" ID# 102 *****", 1)
+        raw = b"\f".join(pages)
+        line = raw[: raw.index(banner + b" ID# 102")].count(b"\n") + 1
+        self.refused(raw, fragment="ID#", line=line)
+        status, error = self.invoke("VM(OUT)", "--at", "1 kHz")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_PRINT_INVALID")
+        self.assertEqual(error["location"], f"{self.path}:line {line}")
+        self.assertIn("ID#", error["message"])
+        restored = raw.replace(b"ID# 102", b"ID# 101")
+        self.path.write_bytes(restored)
+        self.assertEqual(
+            read(self.path.read_bytes()).query("VM(OUT)", Decimal(1000)).value, "3.033E-01"
+        )
+        status, sample = self.invoke("VM(OUT)", "--at", "1 kHz")
+        self.assertEqual(status, 0, sample)
+        self.assertEqual(sample["value"], "3.033E-01")
+        self.assertEqual(self.path.read_bytes(), restored)
+
+    def test_optional_identity_fields_preserve_printed_text_and_ignore_only_padding(self) -> None:
+        def qualify(page: bytes, field: str, value: bytes) -> bytes:
+            lines = page.split(b"\n")
+            for i, row in enumerate(lines):
+                if field == "ID#" and row.startswith(b"**** "):
+                    lines[i] += b" ID# " + value + b" *****"
+                    break
+                if field == "profile qualifier" and b"** Profile:" in row:
+                    lines[i] += b" [" + value + b"]"
+                    break
+            else:
+                self.fail("missing page header")
+            return b"\n".join(lines)
+
+        for original in (self.single, self.sweep):
+            pages = original.split(b"\f")
+            populated = [i for i, page in enumerate(pages) if page.strip()]
+            for field in ("ID#", "profile qualifier"):
+                values = (
+                    ((b"101", b"102"),)
+                    if field == "ID#"
+                    else (
+                        (b" project A/AC1.sim ", b" project a/AC1.sim "),
+                        (b" project A/AC1.sim ", b" project  A/AC1.sim "),
+                        (b"", b"project A/AC1.sim"),
+                    )
+                )
+                for earlier, later in combinations(populated, 2):
+                    for first, different in values:
+                        with self.subTest(
+                            fixture=len(original),
+                            field=field,
+                            earlier=earlier,
+                            later=later,
+                            first=first,
+                            different=different,
+                        ):
+                            changed = pages.copy()
+                            changed[earlier] = qualify(changed[earlier], field, first)
+                            changed[later] = qualify(changed[later], field, different)
+                            raw = b"\f".join(changed)
+                            prefix = b"\f".join(changed[:later]) + b"\f"
+                            marker = b"**** " if field == "ID#" else b"** Profile:"
+                            offset = len(prefix) + changed[later].index(marker)
+                            line = raw[:offset].count(b"\n") + 1
+                            self.refused(raw, fragment=field, line=line)
+                            equal = first if field == "ID#" else b"   " + first.strip() + b"  "
+                            changed[later] = qualify(pages[later], field, equal)
+                            restored = b"\f".join(changed)
+                            self.path.write_bytes(restored)
+                            report = read(self.path.read_bytes())
+                            self.assertEqual(
+                                report.query("VM(OUT)", Decimal(1000)).value, "3.033E-01"
+                            )
+                            status, sample = self.invoke("VM(OUT)", "--at", "1 kHz")
+                            self.assertEqual(status, 0, sample)
+                            self.assertEqual(sample["value"], "3.033E-01")
+                            self.assertEqual(self.path.read_bytes(), restored)
+            self.path.write_bytes(original)
+            report = read(self.path.read_bytes())
+            self.assertEqual(report.query("VM(OUT)", Decimal(1000)).value, "3.033E-01")
+            status, sample = self.invoke("VM(OUT)", "--at", "1 kHz")
+            self.assertEqual(status, 0, sample)
+            self.assertEqual(sample["value"], "3.033E-01")
+            self.assertEqual(self.path.read_bytes(), original)
 
     def test_page_and_column_reordering_follow_echo_and_update_provenance(self) -> None:
         text = self.single.decode("ascii")

@@ -213,6 +213,10 @@ def run(
             )
             for change in changes[:20]:
                 print(f"  {change.path}: {_display(change.before)} -> {_display(change.after)}")
+                if change.before_field is not None:
+                    print(f"    before why: {change.before_field}")
+                if change.after_field is not None:
+                    print(f"    after why: {change.after_field}")
             if len(changes) > 20:
                 print("  Use --json for the complete difference list.")
         return 2 if changes else 0
@@ -272,7 +276,9 @@ def source_operation(
 ) -> int:
     selected_registry = application.registry()
     selected = (
-        selected_registry.validate(path, context, portable=portable)
+        selected_registry.dependencies(path, context, portable=portable)
+        if action in {"graph", "refs"}
+        else selected_registry.validate(path, context, portable=portable)
         if action == "validate" and domain is None
         else selected_registry.load(path, context, portable=portable)
     )
@@ -288,7 +294,7 @@ def source_operation(
             )
         return 0
     value = selected
-    if domain is not None and selected_registry.descriptor(value.source_type).domain != domain:
+    if domain is not None and value.domain != domain:
         raise PlainEDAError(
             "SOURCE_DOMAIN_MISMATCH", "Select a source in the requested domain.", domain
         )
@@ -310,7 +316,6 @@ def source_operation(
                     "domain": value.domain,
                     "semantic_digest": digest(value.semantic),
                     "snapshot_digest": value.snapshot.digest,
-                    "valid": True,
                     "inputs": [
                         {"path": str(item.path), "digest": item.digest}
                         for item in value.snapshot.inputs
@@ -318,6 +323,8 @@ def source_operation(
                 }
             )
         )
+        if action not in {"graph", "refs"} or value.domain != "project":
+            output = output.with_field("valid", True)
         if action in {"graph", "refs"}:
             output = output.with_field(
                 "edges",
@@ -351,8 +358,11 @@ def _display(value: Value | None) -> str:
 def human(value: Loaded, action: str, output: Table, path: Path) -> str:
     """Summarize authoring facts; complete normalized data remains available with --json."""
     title = str(value.document.get("name", value.document.get("id", path.stem)))
-    descriptor = application.registry().descriptor(value.source_type)
-    rows = [f"{descriptor.id.replace('-', ' ').title()}: {title}"]
+    descriptor = (
+        application.registry().descriptor(value.source_type) if value.domain != "project" else None
+    )
+    label = descriptor.id if descriptor is not None else "project"
+    rows = [f"{label.replace('-', ' ').title()}: {title}"]
     if action == "why":
         unit = output.get("unit", "")
         rows.append(
@@ -401,7 +411,7 @@ def human(value: Loaded, action: str, output: Table, path: Path) -> str:
             if edge.relationship != "root"
         )
     elif action == "inspect":
-        if descriptor.summary is not None:
+        if descriptor is not None and descriptor.summary is not None:
             rows.extend(f"  {label}: {display}" for label, display in descriptor.summary(value))
         owned = value.snapshot.owned_sources(value.path or path.resolve())
         shared = {edge.target for edge in value.snapshot.edges if edge.relationship == "ref"}

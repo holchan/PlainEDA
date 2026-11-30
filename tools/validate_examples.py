@@ -9,12 +9,11 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from plaineda.analysis.application import resolve_study
-from plaineda.analysis.model import ThermalPowerMapStudy
+from plaineda.application import Context, registry
 from plaineda.board.source import load as load_board
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
-from plaineda.core.source_graph import SourceGraph
+from plaineda.core.resolution import Resolver
 from plaineda.footprint.artwork import artwork_from_data
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.properties import Assignment, Definition, validate_assignments
@@ -75,16 +74,7 @@ def validate(*, canonical: bool = True) -> list[str]:
     paths = sorted((ROOT / "docs/examples").rglob("*.toml"))
     contextual_pages: set[Path] = set()
     contextual_board_sources: set[Path] = set()
-    contextual_power_maps: set[Path] = set()
     for path in paths:
-        if load(path).get("schema") == "plaineda/analysis/1":
-            try:
-                graph = SourceGraph(portable=True)
-                study = resolve_study(path, graph)
-                if isinstance(study, ThermalPowerMapStudy):
-                    contextual_power_maps.add(study.power_map.path)
-            except (PlainEDAError, OSError) as exc:
-                errors.append(f"{path.relative_to(ROOT)}: {exc}")
         if load(path).get("schema") == "plaineda/board/1":
             try:
                 board = load_board(path)
@@ -118,12 +108,11 @@ def validate(*, canonical: bool = True) -> list[str]:
                 elif tag == "plaineda/artwork/1":
                     artwork_from_data(table(freeze(data)))
                 elif tag in {"plaineda/board/1", "plaineda/analysis/1"}:
-                    pass  # Checked above with its complete explicit dependency closure.
+                    if tag == "plaineda/analysis/1":
+                        _validate_analysis_source(path, errors)
+                    # Board sources are checked above with their complete explicit closure.
                 elif tag == "plaineda/power-map/1":
-                    if path.resolve() not in contextual_power_maps:
-                        errors.append(
-                            f"Power map has no checked study owner: {path.relative_to(ROOT)}"
-                        )
+                    _validate_analysis_source(path, errors)
                 elif isinstance(tag, str) and tag.startswith("plaineda/board-"):
                     if path.resolve() not in contextual_board_sources:
                         errors.append(
@@ -161,6 +150,20 @@ def validate(*, canonical: bool = True) -> list[str]:
 
         errors.extend(canonical_validation(ROOT))
     return errors
+
+
+def _validate_analysis_source(path: Path, errors: list[str]) -> None:
+    """Validate an Analysis source or reusable map through the portable reader."""
+    try:
+        registry().load(path, Context(Resolver(())), portable=True)
+    except PlainEDAError as exc:
+        diagnostic = exc.diagnostic
+        errors.append(
+            f"{path.relative_to(ROOT)}: {diagnostic.code} at {diagnostic.location}: "
+            f"{diagnostic.message}"
+        )
+    except OSError as exc:
+        errors.append(f"{path.relative_to(ROOT)}: {exc}")
 
 
 if __name__ == "__main__":

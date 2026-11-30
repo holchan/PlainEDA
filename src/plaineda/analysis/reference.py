@@ -5,7 +5,7 @@ from plaineda.analysis.application import SCHEMA
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, freeze, table
 from plaineda.core.source_reference import Contract, Field, ReferenceRequest
-from plaineda.core.type_reference import node, reference
+from plaineda.core.type_reference import TypeGraph, node, project_field, reference
 
 _TIME_FIELDS = (
     Field("stop", "string", True, structure=node("string", pattern="decimal SPACE time-unit")),
@@ -21,7 +21,7 @@ _TIME_TYPE = table(
         {
             "kind": "record",
             "name": "TimeIntervals",
-            "fields": tuple(member.document() for member in _TIME_FIELDS),
+            "fields": tuple(project_field(member) for member in _TIME_FIELDS),
             "validation": "Finite positive time quantities; maximum_step and output_step do not "
             "exceed stop.",
         }
@@ -29,7 +29,7 @@ _TIME_TYPE = table(
 )
 _ROOT_FIELDS = (
     Field("schema", "string", True, structure=node("string", const=SCHEMA)),
-    Field("kind", "string", True, structure=node("string", choices=("circuit-transient",))),
+    Field("kind", "string", True, structure=node("string", const="circuit-transient")),
     Field(
         "circuit", "string", True, relationships=("asset",), structure=node("string", format=".cir")
     ),
@@ -89,7 +89,7 @@ def _record(name: str, fields: tuple[Field, ...], validation: str = "") -> Table
             {
                 "kind": "record",
                 "name": name,
-                "fields": tuple(field.document() for field in fields),
+                "fields": tuple(project_field(field) for field in fields),
                 "validation": validation,
             }
         )
@@ -375,6 +375,84 @@ _CONTRACTS = {
     ),
 }
 
+_FAMILY_KINDS = (
+    "board-dc-drop",
+    "board-network",
+    "circuit-transient",
+    "em-lumped-ports",
+    "thermal-power-map",
+)
+
+
+def _records() -> dict[str, Table]:
+    records = {
+        "CurrentSink": _SINK_TYPE,
+        "DielectricPoint": _POINT_TYPE,
+        "MaterialBinding": _BINDING_TYPE,
+        "MetalBinding": _METAL_BINDING_TYPE,
+        "NetPinGroup": _PIN_GROUP_TYPE,
+        "PinCurrent": _PIN_CURRENT_TYPE,
+        "Port": _PORT_TYPE,
+        "PowerBlock": _POWER_BLOCK_TYPE,
+        "SenseContacts": _SENSE_TYPE,
+        "Sweep": _SWEEP_TYPE,
+        "ThermalPowerMapBinding": _THERMAL_BINDING_TYPE,
+        "TimeIntervals": _TIME_TYPE,
+        "VoltageSource": _SOURCE_TYPE,
+    }
+    records.update(em_reference.type_definitions())
+    return records
+
+
+def _graph(contracts: tuple[Contract, ...], root: Contract, union: bool = False) -> TypeGraph:
+    graph = TypeGraph((), {})
+    graph.records.update(_records())
+    for contract in contracts:
+        graph.record(contract.section, contract.fields, natural_key=contract.natural_key)
+    if union:
+        graph.records[root.section] = table(
+            freeze(
+                {
+                    "kind": "union",
+                    "name": root.section,
+                    "variants": tuple(reference(contract.section) for contract in contracts),
+                }
+            )
+        )
+    else:
+        graph.record(root.section, root.fields, natural_key=root.natural_key)
+    graph.check()
+    return graph
+
+
+def _document(contract: Contract, contracts: tuple[Contract, ...], union: bool = False) -> Table:
+    graph = _graph(contracts, contract, union)
+    fields = tuple(project_field(field) for field in contract.fields)
+    types = graph.reachable((contract.section,))
+    return (
+        contract.document()
+        .with_field("fields", fields)
+        .with_field("types", Table(tuple(types.items())))
+        .with_field("type_graph_format", "plaineda/type-reference/1")
+    )
+
+
+_EM_CONTRACT = em_reference.CONTRACT
+_SECTION_CONTRACTS = tuple(
+    _EM_CONTRACT if name == "em-lumped-ports" else _CONTRACTS[name]
+    for name in _FAMILY_KINDS
+)
+_FAMILY_CONTRACT = Contract(
+    "plaineda/analysis/1",
+    SCHEMA,
+    (
+        Field("schema", "string", True, structure=node("string", const=SCHEMA)),
+        Field("kind", "string", True, structure=node("string", choices=_FAMILY_KINDS)),
+    ),
+    "Analysis study family; select a kind-specific source section.",
+    natural_key="kind",
+)
+
 
 def _board_blank(kind: str) -> Table:
     common = {"schema": SCHEMA, "kind": kind, "board": "board.toml", "temperature": "20 degC"}
@@ -445,7 +523,9 @@ def provide(request: ReferenceRequest) -> Table:
     if (request.schema or request.blank) in em_reference.KINDS:
         return em_reference.provide(request)
     if request.schema:
-        selected = "circuit-transient" if request.schema == SCHEMA else request.schema
+        if request.schema == SCHEMA:
+            return _document(_FAMILY_CONTRACT, _SECTION_CONTRACTS, union=True)
+        selected = request.schema
         if selected == "plaineda/dielectric-characterization/1":
             selected = "dielectric-characterization"
         if selected == "plaineda/power-map/1":
@@ -455,30 +535,7 @@ def provide(request: ReferenceRequest) -> Table:
             raise PlainEDAError(
                 "UNKNOWN_SECTION", "Choose a supported analysis kind or model.", selected
             )
-        return (
-            contract.document()
-            .with_field(
-                "types",
-                Table(
-                    (
-                        ("CurrentSink", _SINK_TYPE),
-                        ("DielectricPoint", _POINT_TYPE),
-                        ("MaterialBinding", _BINDING_TYPE),
-                        ("MetalBinding", _METAL_BINDING_TYPE),
-                        ("NetPinGroup", _PIN_GROUP_TYPE),
-                        ("PinCurrent", _PIN_CURRENT_TYPE),
-                        ("Port", _PORT_TYPE),
-                        ("PowerBlock", _POWER_BLOCK_TYPE),
-                        ("SenseContacts", _SENSE_TYPE),
-                        ("Sweep", _SWEEP_TYPE),
-                        ("ThermalPowerMapBinding", _THERMAL_BINDING_TYPE),
-                        ("TimeIntervals", _TIME_TYPE),
-                        ("VoltageSource", _SOURCE_TYPE),
-                    )
-                ),
-            )
-            .with_field("type_graph_format", "plaineda/type-reference/1")
-        )
+        return _document(contract, (contract,))
     if request.blank:
         if request.blank == "thermal-power-map":
             return _thermal_blank()
@@ -510,11 +567,21 @@ def provide(request: ReferenceRequest) -> Table:
         freeze(
             {
                 "domain": "analysis",
-                "sections": (*tuple(_CONTRACTS), "em-lumped-ports", "port-geometry"),
+                "sections": (
+                    *_FAMILY_KINDS,
+                    "port-geometry",
+                    "power-map",
+                    "dielectric-characterization",
+                ),
                 "schema": SCHEMA,
                 "schema_export": False,
                 "structure_export": "plaineda/source-reference/1",
-                "structure_sections": (*tuple(_CONTRACTS), "em-lumped-ports", "port-geometry"),
+                "structure_sections": (
+                    *_FAMILY_KINDS,
+                    "port-geometry",
+                    "power-map",
+                    "dielectric-characterization",
+                ),
             }
         )
     )

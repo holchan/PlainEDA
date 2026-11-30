@@ -14,16 +14,18 @@ from plaineda.core.geometry import Point
 from plaineda.core.values import decimal_from_fraction
 from plaineda.schematic.model import (
     Bus,
+    Connection,
     ConnectionRole,
     Instance,
     Page,
     Schematic,
     Wire,
+    connection_interface,
     primitive_for,
     symbol_for,
     wire_selector,
 )
-from plaineda.symbol.model import Pin, Symbol, select_mapping
+from plaineda.symbol.model import Symbol, select_mapping
 
 if TYPE_CHECKING:
     from plaineda.schematic.hierarchy import FlatConnectivity
@@ -165,9 +167,25 @@ def resolve_pins(
     return tuple(result)
 
 
+def _connection_contacts(
+    page: Page, symbols: tuple[Symbol, ...]
+) -> tuple[tuple[int, Connection, Point, bool], ...]:
+    contacts: list[tuple[int, Connection, Point, bool]] = []
+    for index, connection in enumerate(page.connections):
+        interface = connection_interface(connection, symbols, f"{page.id}/connections[{index}]")
+        if interface is None:
+            continue
+        pin, view = interface
+        at = transform(
+            pin.hotspot, connection.at, connection.rotation, connection.mirror, view.bounds
+        )
+        contacts.append((index, connection, at, pin.bus))
+    return tuple(contacts)
+
+
 def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
     """Split exact paths at same-class electrical contacts and BusEntry terminals."""
-    definitions = {symbol.id: symbol for symbol in symbols}
+    contacts = _connection_contacts(page, symbols)
     cuts: dict[bool, set[Point]] = {
         False: {entry.end for entry in page.bus_entries},
         True: {entry.start for entry in page.bus_entries},
@@ -178,23 +196,8 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
         for pin in resolve_pins(page, instance, symbol_for(instance, symbols)):
             if pin.physical and not pin.no_connect:
                 cuts[pin.bus].add(pin.at)
-    for connection in page.connections:
-        # Match compile(): ERC, bookmark, and title-block symbols do not define nets.
-        if connection.role not in (
-            ConnectionRole.GLOBAL,
-            ConnectionRole.OFFPAGE,
-            ConnectionRole.PORT,
-        ):
-            continue
-        definition = definitions[connection.definition]
-        view = definition.units[0].views[0]
-        is_bus = Bus.recognize(connection.name) is not None
-        cuts[is_bus].update(
-            transform(
-                pin.hotspot, connection.at, connection.rotation, connection.mirror, view.bounds
-            )
-            for pin in view.pins
-        )
+    for _, _, at, is_bus in contacts:
+        cuts[is_bus].add(at)
     wire_union = Union()
     wire_names: dict[tuple[bool, str], _Node] = {}
     for idx, wire in enumerate(page.wires):
@@ -239,22 +242,8 @@ def split_wires(page: Page, symbols: tuple[Symbol, ...]) -> tuple[Wire, ...]:
         for pin in resolve_pins(page, instance, symbol_for(instance, symbols)):
             if pin.physical and not pin.no_connect:
                 electrical_contacts[pin.bus].add(pin.at)
-    for connection in page.connections:
-        if connection.role not in (
-            ConnectionRole.GLOBAL,
-            ConnectionRole.OFFPAGE,
-            ConnectionRole.PORT,
-        ):
-            continue
-        definition = definitions[connection.definition]
-        view = definition.units[0].views[0]
-        is_bus = Bus.recognize(connection.name) is not None
-        electrical_contacts[is_bus].update(
-            transform(
-                pin.hotspot, connection.at, connection.rotation, connection.mirror, view.bounds
-            )
-            for pin in view.pins
-        )
+    for _, _, at, is_bus in contacts:
+        electrical_contacts[is_bus].add(at)
     wire_xs = [item[0] for item in wire_bounds]
     for is_bus, pts in electrical_contacts.items():
         for pt in pts:
@@ -455,7 +444,6 @@ def compile(schematic: Schematic) -> Connectivity:
                 if contact or junction:
                     union.join(node, other_node)
         page_defs = schematic.page_definitions(page)
-        symbols = {symbol.id: symbol for symbol in page_defs}
         page_physical_pins: list[tuple[Decimal, Decimal, _Node, ResolvedPin]] = []
         pins_by_point: dict[tuple[Point, bool], list[_Node]] = {}
         for instance in page.instances:
@@ -498,37 +486,14 @@ def compile(schematic: Schematic) -> Connectivity:
                 first = group[0]
                 for other_node in group[1:]:
                     union.join(first, other_node)
-        for index, connection in enumerate(page.connections):
-            if connection.role not in (
-                ConnectionRole.GLOBAL,
-                ConnectionRole.OFFPAGE,
-                ConnectionRole.PORT,
-            ):
-                continue
-            definition = symbols[connection.definition]
-            pins: tuple[Pin, ...] = definition.units[0].views[0].pins
-            if len(pins) != 1:
-                raise PlainEDAError(
-                    "CONNECTION_INTERFACE_UNSUPPORTED",
-                    "A semantic connector requires one connection pin.",
-                    f"{page.id}/connections[{index}]",
-                )
+        for index, connection, at, is_bus in _connection_contacts(page, page_defs):
             node = ("conn", page.id, str(index))
             connection_pages[node] = page.id
             union.root(node)
-            bus = Bus.recognize(connection.name)
-            is_bus = bus is not None
             if is_bus:
                 buses[node] = ()
                 primary_bus_expressions[node] = (bus_expression_order, connection.name)
                 bus_expression_order += 1
-            at = transform(
-                pins[0].hotspot,
-                connection.at,
-                connection.rotation,
-                connection.mirror,
-                definition.units[0].views[0].bounds,
-            )
             for wire_node, wire in wires.items():
                 if wire.bus == is_bus and on_wire(wire, at):
                     union.join(node, wire_node)

@@ -70,6 +70,51 @@ plaineda board graph docs/examples/board/rigid-flex/board.toml
 plaineda reference board --schema routing
 ----
 
+== Power maps before and after placement
+
+Inspect a component's rectangular heat loads before a Board exists.
+Save the reference blank as the only source in a new directory:
+
+[source,shell]
+----
+python plaineda.py reference analysis --blank power-map > power-map.toml
+python plaineda.py validate --portable power-map.toml
+python plaineda.py inspect power-map.toml
+python plaineda.py graph power-map.toml
+----
+
+The blank declares Footprint identity `package-id` and one `core` block dissipating
+1 W over 1 mm2. Its center is `(0.5, 0.5)` mm in `frame = "footprint-xy"`.
+Standalone validation needs only the map; its Footprint identity does not load a package.
+Inspection normalizes block origins, sizes, centers and corners to mm, powers to W,
+areas to mm2 and densities to W/mm2. It also reports total power and the peak blocks.
+
+For several loads and two placements of one package, use the checked thermal example:
+
+[source,shell]
+----
+python plaineda.py inspect docs/examples/analysis/thermal-power-map/power-map.toml
+python plaineda.py inspect docs/examples/analysis/thermal-power-map/study.toml
+python plaineda.py why docs/examples/analysis/thermal-power-map/power-map.toml 'blocks[name=core].density'
+python plaineda.py why docs/examples/analysis/thermal-power-map/study.toml 'power_map.blocks[name=core].center'
+----
+
+The map declares three blocks in um and mW. Total power is 1.8 W, and `core`
+has the peak density of 0.6 W/mm2 at local center `(0.5, 0.5)` mm.
+The study binds the same map to U1's matching Footprint and projects that center to
+`(9.5, 5.5)` mm in `frame = "board-xy"`. Change only `power_map.component` in
+`study.toml` to `U10` to obtain `(19.5, 8.5)` mm with the same power, area and density.
+The study's graph includes the Board and its declared package sources.
+These readings describe heat inputs; temperature output remains unavailable.
+
+Reordering map blocks or expressing the same rectangles and powers in mm and W
+preserves semantic equivalence under `diff`. Reducing only core's power from 600
+to 300 mW changes the total to 1.5 W and its density to 0.3 W/mm2.
+`why` follows forwarding Refs and composition edits to the effective power, size
+and contributing units. Positive-area block overlap is refused by standalone and
+study validation; a shared edge is permitted. Changing the map's Footprint identity
+is valid locally, but a study refuses a mismatch with its selected component.
+
 == Ordered composition
 
 `docs/examples/composition/parameters.toml` demonstrates reset, local patch, source import and a later patch.

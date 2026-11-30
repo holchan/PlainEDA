@@ -31,6 +31,20 @@ def _terminal_pins(instance: Instance, value: Schematic) -> tuple[Pin, ...]:
     return tuple(replace(pin, name=names.get(pin.id, pin.name)) for pin in view.pins)
 
 
+def terminal_selection(
+    instance: Instance, value: Schematic, terminal: TerminalOccurrenceOverride
+) -> tuple[Pin, str]:
+    """Resolve a terminal against its selected view and effective instance bus range."""
+    pin = next((pin for pin in _terminal_pins(instance, value) if pin.id == terminal.pin), None)
+    if pin is None or (
+        terminal.member is not None
+        and (not pin.bus or terminal.member >= len(Bus.parse(pin.name).members))
+    ):
+        raise PlainEDAError("REFERENCE_NOT_FOUND", "An occurrence terminal is missing.")
+    member = Bus.parse(pin.name).members[terminal.member] if terminal.member is not None else ""
+    return pin, member
+
+
 def terminal_properties(value: TerminalOccurrenceOverride) -> Table:
     result = value.properties
     if value.name is not None:
@@ -309,17 +323,9 @@ def write(
         instance = resolved[path]
         if instance is None:
             continue
-        pins = {pin.id: pin for pin in _terminal_pins(instance, value)}
         for terminal in override.pins:
-            pin = pins.get(terminal.pin)
-            if pin is None or (
-                terminal.member is not None
-                and (not pin.bus or terminal.member >= len(Bus.parse(pin.name).members))
-            ):
-                raise PlainEDAError("REFERENCE_NOT_FOUND", "An occurrence terminal is missing.")
-            selected_pins[(path, terminal.pin, terminal.member)] = (
-                pin,
-                Bus.parse(pin.name).members[terminal.member] if terminal.member is not None else "",
+            selected_pins[(path, terminal.pin, terminal.member)] = terminal_selection(
+                instance, value, terminal
             )
     root = element(parent, "Occurrences")
     nodes: dict[tuple[str, ...], ET.Element] = {}

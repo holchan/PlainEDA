@@ -492,7 +492,7 @@ def rendered_outputs() -> dict[str, str]:
         ]
     lines += ["|===", ""]
     output["backend-rules.adoc"] = "\n".join(lines) + "\n"
-    lines = heading("Implementation support", "Development")
+    lines = heading("Operation profiles", "Development")
     lines += [
         "Use the domain pages for product behavior. This page lists the supported operation scope, "
         "runtime profile and known limitation for each public execution route.",
@@ -521,11 +521,8 @@ def rendered_outputs() -> dict[str, str]:
             scope = row["scope"]
             profile = row["profile"]
             limitation = row["limitation"]
-        operation_cell = f"|`{operation}`"
-        if "feature" in row:
-            operation_cell = f"|[[{operation}]]`{operation}`"
         lines += [
-            operation_cell,
+            f"|[[{operation}]]`{operation}`",
             f"|{cell(scope)}",
             f"|{cell(profile)}",
             f"|{cell(limitation)}",

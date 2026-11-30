@@ -143,21 +143,30 @@ def resolve_symbol(graph: SourceGraph, relationship: Table, owner: Path) -> Symb
     return resolve_document(document, graph, owner)
 
 
-def resolve_page(graph: SourceGraph, relationship: Table, owner: Path) -> Page:
+def resolve_page(
+    graph: SourceGraph,
+    relationship: Table,
+    owner: Path,
+    *,
+    definitions: tuple[Symbol, ...] | None = None,
+) -> Page:
     document = graph.resolve_table(
         source(relationship), owner=graph.owner(relationship, owner), expected_schema=PAGE_SCHEMA
     )
     page_owner = graph.owner(document, owner)
-    definitions: dict[str, Symbol] = {}
+    connection_owners = tuple(
+        graph.owner(table(row), page_owner) for row in sequence(document.get("connections", ()))
+    )
+    local_definitions: dict[str, Symbol] = {}
     for item in sequence(document.get("symbols", ())):
         symbol = resolve_symbol(graph, table(item), owner)
-        if symbol.id in definitions:
+        if symbol.id in local_definitions:
             raise PlainEDAError(
                 "DUPLICATE_ID",
                 "A Page cannot declare duplicate Symbol identities.",
                 symbol.id,
             )
-        definitions[symbol.id] = symbol
+        local_definitions[symbol.id] = symbol
     local_units: dict[int, Unit] = {}
     for collection in ("instances", "connections"):
         rows: list[Table] = []
@@ -174,42 +183,60 @@ def resolve_page(graph: SourceGraph, relationship: Table, owner: Path) -> Page:
                     rows.append(row.with_field("definition", local.id))
                     continue
                 symbol = resolve_symbol(graph, definition_source, graph.owner(row, owner))
-                previous = definitions.get(symbol.id)
+                previous = local_definitions.get(symbol.id)
                 if previous is not None and previous != symbol:
                     raise PlainEDAError(
                         "REFERENCE_AMBIGUOUS", "A Page selects conflicting Symbols.", symbol.id
                     )
-                definitions[symbol.id] = symbol
+                local_definitions[symbol.id] = symbol
                 row = row.with_field("definition", symbol.id)
             rows.append(row)
         document = document.with_field(collection, tuple(rows))
     page = page_from_data(
         document,
         asset_provider(graph, page_owner),
-        symbols=tuple(definitions.values()),
+        symbols=tuple(local_definitions.values()),
     )
-    return replaced(
+    page = replaced(
         page,
         instances=tuple(
             replaced(instance, definition=local_units[index]) if index in local_units else instance
             for index, instance in enumerate(page.instances)
         ),
     )
+    if definitions is not None:
+        try:
+            validate_definitions(page, (*definitions, *page.symbols))
+        except PlainEDAError as exc:
+            diagnostic = exc.diagnostic
+            declaring = next(
+                (
+                    declaring
+                    for index, declaring in enumerate(connection_owners)
+                    if diagnostic.location == f"{page.id}/connections[{index}]"
+                ),
+                page_owner,
+            )
+            raise PlainEDAError(
+                diagnostic.code,
+                diagnostic.message,
+                f"{declaring}: {diagnostic.location}",
+                diagnostic.remedy
+                or (
+                    "Open the containing Schematic source, or declare definitions in this "
+                    "standalone Page."
+                    if diagnostic.code == "REFERENCE_NOT_FOUND" and not definitions
+                    else ""
+                ),
+                diagnostic.report_path,
+            ) from exc
+    return page
 
 
 def load_page(path: Path, graph: SourceGraph | None = None) -> Resolved[Page]:
     graph = graph or SourceGraph()
     root = graph.resolve_table(path, expected_schema=PAGE_SCHEMA)
-    value = resolve_page(graph, root, path.resolve())
-    try:
-        validate_definitions(value, value.symbols)
-    except PlainEDAError as exc:
-        raise PlainEDAError(
-            exc.diagnostic.code,
-            exc.diagnostic.message,
-            f"{path}: {exc.diagnostic.location}",
-            "Open the containing Schematic source, or declare definitions in this standalone Page.",
-        ) from exc
+    value = resolve_page(graph, root, path.resolve(), definitions=())
     document = page_data(value)
     return Resolved(value, document, digest(document), graph.snapshot(), ())
 
@@ -219,14 +246,15 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[Schematic]:
     path = path.resolve()
     root = graph.resolve_table(path, allow_compose=False)
     if root.get("schema") == PAGE_SCHEMA:
-        page = resolve_page(graph, root, path)
+        page = resolve_page(graph, root, path, definitions=())
         value = Schematic(page.id, page.name, (page,))
     elif root.get("schema") == SCHEMA:
-        pages = tuple(
-            resolve_page(graph, table(item), path) for item in sequence(root.require("pages"))
-        )
         symbols = tuple(
             resolve_symbol(graph, table(item), path) for item in sequence(root.get("symbols", ()))
+        )
+        pages = tuple(
+            resolve_page(graph, table(item), path, definitions=symbols)
+            for item in sequence(root.require("pages"))
         )
         try:
             value = from_data(root, pages=pages, symbols=symbols)
@@ -277,30 +305,10 @@ def _page_assets(page: Page, owner: Path, assets: Path) -> Page:
     )
 
 
-def _require_valid_connection_interfaces(value: Schematic) -> None:
-    from plaineda.schematic.model import ConnectionRole
-
-    for page in value.pages:
-        defs = {symbol.id: symbol for symbol in value.page_definitions(page)}
-        for index, connection in enumerate(page.connections):
-            if connection.role not in {
-                ConnectionRole.GLOBAL,
-                ConnectionRole.OFFPAGE,
-                ConnectionRole.PORT,
-            }:
-                continue
-            definition = defs[connection.definition]
-            if len(definition.units[0].views[0].pins) != 1:
-                raise PlainEDAError(
-                    "CONNECTION_INTERFACE_UNSUPPORTED",
-                    "An electrical connection Symbol must declare exactly one pin.",
-                    f"{page.id}/connections[{index}]",
-                )
-
-
 def write_source(value: Schematic, path: Path) -> Path:
     """Use one inline Page for a small design; split Pages and private definitions otherwise."""
-    _require_valid_connection_interfaces(value)
+    for page in value.pages:
+        validate_definitions(page, value.page_definitions(page))
     path.parent.mkdir(parents=True, exist_ok=True)
     storage = layout(path)
     assets = storage.child("assets")

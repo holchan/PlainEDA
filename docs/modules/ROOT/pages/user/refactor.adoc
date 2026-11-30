@@ -83,6 +83,10 @@ plaineda refactor rename plaineda-library.toml library-artifact symbol:old symbo
 
 The alias and selected Ref locators change together. Provider qualification is preserved; the target's source identity and native name are independent.
 
-Only affected TOML files are serialized through the canonical writer. Their comments and original formatting are not retained; semantic data and split-source relationships are retained.
+== Preserve authored text
+
+Only affected TOML files are written. In each file where all changes replace existing string values, the operation preserves every byte outside the changed literals, including comments, numeric spelling, line endings and the presence or absence of a final newline. Equal strings at unrelated fields stay unchanged.
+A file that needs a map key renamed or an omitted field inserted uses the canonical writer instead; that file's comments and original formatting are not retained. For example, a Footprint layer rename can rewrite the parameters file's display-map key while preserving the split artwork leaf's formatting. Renaming an implicit Schematic root can insert its explicit selection.
+The plan prepares each file's candidate bytes once and uses those same bytes for preview validation, application and output verification. Semantic data and split-source relationships are retained in both cases.
 Unselected consumers can become stale and then fail normal validation; no hidden alias masks that failure.
 See xref:developer/semantic-keys.adoc[Semantic keys and identity audit] for the distinctions behind these operations.

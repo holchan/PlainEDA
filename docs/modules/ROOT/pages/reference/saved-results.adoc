@@ -21,7 +21,8 @@ The two AC Print tables share one axis, counted once in the human inventory.
 
 Touchstone inventory lists its stored frequency count and range in Hz, each
 one-based port ordinal with its original label when present, the common reference
-in ohms, and dimensionless coefficients in file order: S11, S21, S12, S22.
+in ohms, and dimensionless coefficients in file order: S11 for one port;
+S11, S21, S12, S22 for two ports.
 Unlabeled ports keep the same ordinals and coefficient order.
 
 Transient CSDF inventory lists each section's time range in seconds and record
@@ -149,7 +150,7 @@ from offline AC report readback.
 
 
 [[_stored_two_port_touchstone_results]]
-== Stored two-port Touchstone results
+== Stored one-port and two-port Touchstone results
 
 Read a standalone export without a Board, wrapper, Workspace or simulator:
 
@@ -162,7 +163,44 @@ plaineda --json result network.s2p S21 --at '1 GHz'
 The bounded ASCII reader requires one explicit option such as `# GHz S RI R 50`:
 `Hz`, `kHz`, `MHz` or `GHz` (case-insensitive in the export), S parameters,
 real-imaginary encoding and one common positive real reference in ohms.
-Each data line contains a frequency followed by four RI pairs in
+The case-insensitive `.sNp` filename suffix declares the decimal port count
+before content detection. Counts 1 and 2 select the corresponding matrix;
+any other count, including `.s4p` and `.s12p`, returns
+`RESULT_TOUCHSTONE_INVALID` identifying the file, declared count and supported
+sizes. A declared Touchstone suffix also takes precedence over CSDF content.
+Without a declared port count, existing content detection applies and
+Touchstone defaults to two ports. The Python API
+`plaineda.analysis.touchstone_readback.read(raw, ports=1)` selects one port;
+`ports=2`, or omitting `ports`, selects two. Only integers 1 and 2 are accepted;
+other counts return the same diagnostic code.
+
+For one port, each data line contains a frequency and exactly one S11 RI pair.
+One optional leading `!Port1::connector` comment supplies the label; without
+it, `ports` is `[null]`. Save this complete example as `coupon.S1P`:
+
+[source,text]
+----
+! Port1::J1
+# MHz S RI R +7.5e1
+2.5 0 +0.5
+----
+
+[source,shell]
+----
+plaineda result coupon.S1P --coordinates
+plaineda --json result coupon.S1P S11 --at '2.5 MHz'
+plaineda result coupon.S1P --input-impedance 1 --at '2.5 MHz'
+----
+
+The coordinate listing exposes S11 at 2500000 Hz. Its sample retains `0` and
+`+0.5` at line 3, columns 2 and 3, with outgoing and incident port 1.
+Input impedance is `45 + (60)j ohm` at the single measured connector, using
+the file's `+7.5e1` ohm reference. Both rounding flags are false.
+There is no other terminated port, so one-port impedance JSON omits
+`terminated_port`. S21, S12 and S22 return `RESULT_QUANTITY_UNAVAILABLE`;
+input impedance port 2 returns `RESULT_QUERY_INVALID`.
+
+For two ports, each data line contains a frequency followed by four RI pairs in
 *S11, S21, S12, S22* order. Matrix axes are outgoing port, incident port.
 For example, `1 0 0 0.25 -0.5 0 0.125 0 0` records S21 as
 `0.25 - 0.5j` and S12 as `0 + 0.125j` at 1 GHz with that option.
@@ -174,7 +212,8 @@ Board-to-solver geometry fidelity. The standalone export reports
 `phasor_time_convention = "unspecified"` and `solver_samples = "unknown"`.
 No phasor or solver behavior is inferred from its labels or numeric values.
 
-Inventory JSON contains `sha256`, `quantities` (all four entries with unit `1`),
+Inventory JSON contains `sha256`, `quantities` (S11 for one port, all four
+entries for two ports, each with unit `1`),
 `ports`, the original `reference_ohm` token, normalized `frequency_unit`,
 `samples`, one-based `option_line`, `matrix_axes` and the two unknown-basis
 fields above. A sample adds `quantity`, `unit = "1"`, the two original
@@ -200,8 +239,9 @@ Touchstone keyword blocks, continuation rows and noise data return located
 `RESULT_TOUCHSTONE_INVALID` diagnostics. The recognized optional
 `TouchstoneFormatFlag = 1` comment may appear once before the option.
 Other free comments carry no interpreted semantics.
-Files ending in `.s2p`, or snapshots starting with `!`, `#` or `[`, select
-this reader; the recognized content remains usable under another filename.
+Files with a declared Touchstone suffix select this reader. Without one,
+snapshots starting with `!`, `#` or `[` select it after CSDF detection;
+recognized two-port content remains usable under another filename.
 LF, CRLF and CR retain row positions; byte changes change the SHA-256.
 Exports are limited to 16 MiB and 100000 matrices. Numeric tokens have at most
 160 characters and 128 significant digits, explicit exponents within -300
@@ -209,7 +249,7 @@ through 300, and normalized nonzero decimal orders within -99 through 99.
 Conversion and lookup do not depend on caller Decimal precision, rounding or traps.
 Native execution and physical or numerical solver qualification remain separate.
 
-=== Read input impedance with a matched termination
+=== Read input impedance at a measured port
 
 Save this complete export as `network.s2p`:
 
@@ -233,12 +273,13 @@ The Python API is `network.input_impedance(port, hz)`, where `network` is
 returned by `plaineda.analysis.touchstone_readback.read(raw)` and `hz` is
 an exact stored frequency supplied as a `Decimal`.
 
-The reader selects S11 for port 1 or S22 for port 2 and computes
+The reader selects S11 for port 1 or, in a two-port matrix, S22 for port 2 and computes
 `Zin = R0 * (1 + Gamma) / (1 - Gamma)` using exact rational RI operands.
 Each final component retains a representable exact decimal or rounds once
 to 50 significant digits, half-even. JSON reports `sampling = "derived"`,
 `unit = "ohm"`, real/imaginary decimal strings in `value`, and the corresponding
-two booleans in `rounded`. It retains `selected_port`, `terminated_port`,
+two booleans in `rounded`. It retains `selected_port`, and for two ports,
+the opposite port in `terminated_port`. Both sizes retain
 the original `reference_ohm` and `option_line`, normalized `at_hz`, byte
 `sha256`, and the complete stored diagonal sample in `operand`, including
 its name, original RI tokens, data line and columns.

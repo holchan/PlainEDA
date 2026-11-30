@@ -14,6 +14,7 @@ from plaineda.core.document import Table, Value, dumps, sequence, table, text
 from plaineda.core.publication_group import PublicationGroup
 from plaineda.core.resolution import Reference, Resolver, logical_reference
 from plaineda.core.source_graph import File, Ref, Snapshot, Source, SourceGraph, source
+from plaineda.core.source_text import patch_strings
 from plaineda.core.transactions import Publication, bytes_digest, content_digest
 
 type FieldPath = tuple[str | int, ...]
@@ -101,12 +102,13 @@ class Plan:
     new: str
     changes: tuple[Change, ...]
     documents: tuple[tuple[Path, Table], ...]
+    candidates: tuple[tuple[Path, bytes], ...]
     snapshot: Snapshot
 
     def _verify_outputs(self, locations: tuple[tuple[Path, Path], ...]) -> None:
         staged = {original.resolve(): candidate for candidate, original in locations}
-        for path, document in self.documents:
-            expected = bytes_digest(dumps(document).encode("utf-8"))
+        for path, payload in self.candidates:
+            expected = bytes_digest(payload)
             if content_digest(staged.get(path, path)) != expected:
                 raise PlainEDAError(
                     "CANDIDATE_CHANGED", "The reviewed rename candidate changed.", str(path)
@@ -122,9 +124,9 @@ class Plan:
         directory.mkdir(parents=True)
         try:
             locations: list[tuple[Path, Path]] = []
-            for index, (path, document) in enumerate(self.documents):
+            for index, (path, payload) in enumerate(self.candidates):
                 candidate = directory / f"{index}.toml"
-                candidate.write_text(dumps(document), encoding="utf-8", newline="\n")
+                candidate.write_bytes(payload)
                 locations.append((candidate, path))
             check(tuple(locations))
             self._verify_outputs(tuple(locations))
@@ -141,8 +143,8 @@ class Plan:
             for path, _ in self.documents
         )
         with PublicationGroup(publications) as group:
-            for publication, (_, document) in zip(publications, self.documents, strict=True):
-                publication.staged.write_text(dumps(document), encoding="utf-8", newline="\n")
+            for publication, (_, payload) in zip(publications, self.candidates, strict=True):
+                publication.staged.write_bytes(payload)
             locations = tuple((item.staged, item.destination) for item in publications)
             check(locations)
             self._verify_outputs(locations)
@@ -423,10 +425,30 @@ class Index:
                     change.location.field_name,
                 )
             )
+        planned = tuple(sorted(changed.items(), key=lambda item: str(item[0])))
+        structural = {
+            change.location.file
+            for change in ordered
+            if change.location.field_name or change.before is None
+        }
+        candidates = tuple(
+            (
+                path,
+                (
+                    dumps(document)
+                    if path in structural
+                    else patch_strings(
+                        self.graph.read_bytes(path).decode("utf-8"), documents[path], document
+                    )
+                ).encode("utf-8"),
+            )
+            for path, document in planned
+        )
         return Plan(
             key,
             new,
             ordered,
-            tuple(sorted(changed.items(), key=lambda item: str(item[0]))),
+            planned,
+            candidates,
             snapshot,
         )

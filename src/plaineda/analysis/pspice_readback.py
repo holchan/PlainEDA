@@ -79,9 +79,9 @@ PRINTED = re.compile(r"[+-]?\d\.\d{3}E[+-]\d{2}")
 PRINTED_FREQUENCY = re.compile(r"\+?[1-9]\.[0-9]{3}E[+-][0-9]{2}")
 HEADER = re.compile(
     r"\*{4} (\d\d/\d\d/\d\d \d\d:\d\d:\d\d) \*+ "
-    r"(PSpice (?:16\.6\.0|Lite) \(October 2012\)) \*+(?: ID# \d+ \*+)?"
+    r"(PSpice (?:16\.6\.0|Lite) \(October 2012\)) \*+(?: ID# (\d+) \*+)?"
 )
-PROFILE = re.compile(r'\*\* Profile: "([^"]+)"(?:\s+\[.*)?')
+PROFILE = re.compile(r'\*\* Profile: "([^"]+)"(?:\s+\[(.*)\])?')
 SECTION = re.compile(
     r"\*{4}\s+(AC ANALYSIS|SMALL SIGNAL BIAS SOLUTION|NOISE ANALYSIS)\s+"
     r"TEMPERATURE =\s+(-?\d+\.\d+) DEG C"
@@ -399,6 +399,8 @@ def read(raw: bytes) -> Report:
     if control:
         raise ReportError(1 + text[: control.start()].count("\n"), "unsupported text control")
     identity: Identity | None = None
+    banner_id: str | None = None
+    profile_qualifier: str | None = None
     sweep: Sweep | None = None
     requests: tuple[PrintRequest, ...] = ()
     tables: dict[Columns, Table] = {}
@@ -416,6 +418,15 @@ def read(raw: bytes) -> Report:
         if identity and key != identity:
             raise ReportError(n, "foreign report page")
         identity = key
+        if banner[3] is not None:
+            if banner_id is not None and banner[3] != banner_id:
+                raise ReportError(n, "conflicting report ID#")
+            banner_id = banner[3]
+        if profile[2] is not None:
+            qualifier = profile[2].strip()
+            if profile_qualifier is not None and qualifier != profile_qualifier:
+                raise ReportError(page[1][0], "conflicting profile qualifier")
+            profile_qualifier = qualifier
         line, section = page[2]
         details = SECTION.fullmatch(section)
         if not section.startswith("**** "):

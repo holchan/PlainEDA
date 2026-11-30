@@ -65,6 +65,7 @@ class DielectricCharacterization:
     interpolation: str
     points: tuple[DielectricPoint, ...]
     raw: bytes
+    source_field: tuple[str, ...]
 
 
 @dataclass(frozen=True)

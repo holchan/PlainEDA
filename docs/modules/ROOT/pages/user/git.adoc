@@ -61,6 +61,20 @@ An accepted text merge still requires semantic validation of references, identit
 Geometry assets can require manual or domain-aware conflict resolution.
 Do not resolve a structured artifact by concatenating conflicting records.
 
+== Locate port-geometry differences
+
+When `diff` compares two standalone `plaineda/port-geometry/1` sources, each changed bound coordinate or sheet face includes a query for each side that exists.
+The human output labels these as `before why` and `after why`; JSON change records use `before_field` and `after_field`.
+Pass each query to `why` with the corresponding source file, since face queries can differ when the authored face order differs:
+
+[source,shell]
+----
+python plaineda.py why before.toml 'conductors.SIG.max[index=2]'
+python plaineda.py why after.toml 'conductors.SIG.max[index=2]'
+----
+
+Use the exact field returned for each operand, including quoted literal keys such as `conductors."SIG.".max[index=2]`.
+
 == Update the tool
 
 In a combined repository, tool source and workspace content have separate ownership paths.

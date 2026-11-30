@@ -8,6 +8,7 @@ from pathlib import Path
 
 from plaineda.analysis.interpolation import linear_rational
 from plaineda.analysis.quantities import decimal_from_rational
+from plaineda.analysis.trace_resistance import inspection as trace_inspection
 from plaineda.board.model import Board
 from plaineda.core.composition import field_path
 from plaineda.core.diagnostics import PlainEDAError
@@ -278,6 +279,9 @@ def resolve(
                         conductivity, layer.thickness, board.units.millimeters
                     ).entries:
                         item = item.with_field(name, value)
+            item = item.with_field(
+                "trace_segments", trace_inspection(board, board_path, graph, item, conductivity)
+            )
             layers.append(item)
         bindings.append(
             MetalBinding(

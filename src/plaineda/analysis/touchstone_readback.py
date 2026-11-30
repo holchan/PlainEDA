@@ -1,4 +1,4 @@
-"""Offline readback of explicit common-reference one-line two-port S RI exports."""
+"""Offline readback of explicit common-reference one-port and two-port S RI exports."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def invalid(line: int, message: str) -> ReportError:
         line,
         message,
         "RESULT_TOUCHSTONE_INVALID",
-        "Provide a complete ASCII two-port export with one explicit "
+        "Provide a complete ASCII export with 1 or 2 ports and one explicit "
         "common positive R and S RI option.",
     )
 
@@ -51,6 +51,7 @@ class Basis:
     reference: str
     frequency_unit: str
     labels: tuple[str, ...]
+    ports: int
 
 
 @dataclass(frozen=True)
@@ -110,7 +111,7 @@ class InputImpedance:
     rounded: tuple[bool, bool]
 
     def document(self) -> dict[str, object]:
-        """Retain the diagonal evidence and explicit matched termination assumption."""
+        """Retain the measured diagonal and any applicable matched termination."""
         return {
             **self.operand.network.inventory(),
             "quantity": "input_impedance",
@@ -120,7 +121,7 @@ class InputImpedance:
             "value": self.value,
             "rounded": self.rounded,
             "selected_port": self.port,
-            "terminated_port": 3 - self.port,
+            **({"terminated_port": 3 - self.port} if self.operand.network.basis.ports == 2 else {}),
             "at_hz": self.operand.at_hz,
             "frequency_token": self.operand.row.tokens[0],
             "operand": self.operand.document(),
@@ -133,14 +134,20 @@ class Network:
     basis: Basis
     rows: tuple[Row, ...]
 
+    @property
+    def quantities(self) -> tuple[str, ...]:
+        """Expose coefficients in the declared matrix's stored order."""
+        return ORDER if self.basis.ports == 2 else ORDER[:1]
+
     def input_impedance(self, port: int, hz: Decimal) -> InputImpedance:
-        """Derive impedance with the other port terminated in the common reference."""
-        if type(port) is not int or port not in (1, 2):
+        """Derive impedance, terminating the other port when one exists."""
+        if type(port) is not int or not 1 <= port <= self.basis.ports:
+            selection = "1 or 2" if self.basis.ports == 2 else "1"
             raise PlainEDAError(
                 "RESULT_QUERY_INVALID",
-                "expected port ordinal 1 or 2",
+                f"expected port ordinal {selection}",
                 f"line {self.basis.line}",
-                "Select input port 1 or 2.",
+                f"Select input port {selection}.",
             )
         operand = self.query(f"S{port}{port}", hz)
         real, imaginary = (Fraction(Decimal(token)) for token in operand.value)
@@ -181,7 +188,7 @@ class Network:
                 unit="Hz",
                 token_unit=self.basis.frequency_unit,
                 heading_line=self.basis.line,
-                quantities=ORDER,
+                quantities=self.quantities,
                 records=[stored_coordinate(r.frequency, r.tokens[0], r.line) for r in self.rows],
             ),
         )
@@ -190,8 +197,8 @@ class Network:
         """Expose only the recorded ordinal basis, labels and stored sample count."""
         return {
             "sha256": hashlib.sha256(self.raw).hexdigest(),
-            "quantities": dict.fromkeys(ORDER, "1"),
-            "ports": self.basis.labels or (None, None),
+            "quantities": dict.fromkeys(self.quantities, "1"),
+            "ports": self.basis.labels or (None,) * self.basis.ports,
             "reference_ohm": self.basis.reference,
             "frequency_unit": self.basis.frequency_unit,
             "samples": len(self.rows),
@@ -203,12 +210,12 @@ class Network:
 
     def query(self, name: str, hz: Decimal) -> Sample:
         """Select an exact stored frequency without interpolation or basis transformation."""
-        if name not in ORDER:
+        if name not in self.quantities:
             raise ReportError(
                 self.basis.line,
                 f"quantity unavailable: {name}",
                 "RESULT_QUANTITY_UNAVAILABLE",
-                "Select S11, S21, S12 or S22.",
+                "Select S11, S21, S12 or S22." if self.basis.ports == 2 else "Select S11.",
             )
         if (
             not hz.is_finite()
@@ -234,11 +241,13 @@ class Network:
                 "RESULT_FREQUENCY_UNAVAILABLE",
                 "Select an adjacent stored coordinate.",
             )
-        return Sample(self, name, self.rows[pos], 1 + 2 * ORDER.index(name))
+        return Sample(self, name, self.rows[pos], 1 + 2 * self.quantities.index(name))
 
 
-def read(raw: bytes) -> Network:
+def read(raw: bytes, ports: int = 2) -> Network:
     """Validate the entire immutable snapshot before exposing any stored matrix."""
+    if type(ports) is not int or ports not in (1, 2):
+        raise invalid(1, f"unsupported declared port count {ports!r}; supported counts are 1 and 2")
     if len(raw) > 16 * 1024 * 1024:
         raise invalid(1, "unsupported export size: maximum 16 MiB")
     control = re.search(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", raw)
@@ -261,7 +270,7 @@ def read(raw: bytes) -> Network:
             if (
                 basis
                 or content.strip()
-                or index > 2
+                or index > ports
                 or not re.fullmatch(rf"Port{index}::\S+", comment)
             ):
                 raise invalid(line, "incomplete, late, or out-of-order port label")
@@ -296,12 +305,13 @@ def read(raw: bytes) -> Network:
                 raise invalid(line, "expected one explicit common positive R and S RI option")
             if number(fields[-1], line) <= 0:
                 raise invalid(line, "expected a common positive real reference")
-            if len(labels) == 1:
+            if labels and len(labels) != ports:
                 raise invalid(line, "incomplete port labels")
-            basis = Basis(line, fields[-1], option[1], tuple(labels))
+            basis = Basis(line, fields[-1], option[1], tuple(labels), ports)
         else:
-            if not basis or len(fields) != 9:
-                raise invalid(line, "expected a frequency and four RI pairs after the option")
+            if not basis or len(fields) != 1 + 2 * ports**2:
+                pairs = "one RI pair" if ports == 1 else "four RI pairs"
+                raise invalid(line, f"expected a frequency and {pairs} after the option")
             hz = number(fields[0], line, UNITS[basis.frequency_unit])
             if hz < 0 or (rows and hz <= rows[-1].frequency):
                 raise invalid(line, "frequencies must be nonnegative and strictly increasing")
@@ -311,5 +321,5 @@ def read(raw: bytes) -> Network:
                 raise invalid(line, "unsupported table size: maximum 100000 samples")
             rows.append(Row(line, hz, tuple(fields)))
     if basis is None or not rows:
-        raise invalid(basis.line if basis else 1, "no complete two-port matrices")
+        raise invalid(basis.line if basis else 1, f"no complete {ports}-port matrices")
     return Network(raw, basis, tuple(rows))

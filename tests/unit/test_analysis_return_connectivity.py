@@ -32,6 +32,27 @@ def rectangle(left, bottom, right, top):
     }
 
 
+def island_copper(signal_bounds, *, reverse=False):
+    ground = {
+        "net": "GND",
+        "layer": "BOTTOM",
+        "boundary": rectangle("0.5", "3", "24.5", "9"),
+        "voids": [
+            rectangle("9", "4", "10", "8"),
+            rectangle("12", "4", "13", "8"),
+            rectangle("9", "4", "13", "5"),
+            rectangle("9", "7", "13", "8"),
+        ],
+    }
+    signal = {
+        "net": "SIGNAL",
+        "layer": "BOTTOM",
+        "boundary": rectangle(*signal_bounds),
+    }
+    shapes = [ground, signal]
+    return list(reversed(shapes)) if reverse else shapes
+
+
 class ReturnConnectivityTests(unittest.TestCase):
     def setUp(self):
         self.root = self.enterContext(temporary_directory()) / "relocated"
@@ -231,6 +252,77 @@ class ReturnConnectivityTests(unittest.TestCase):
                 ["copper.shapes[index=1]", "copper.shapes[index=2]"],
             ],
         )
+
+    def test_foreign_contacts_are_reported_only_on_terminal_reachable_pieces(self):
+        cases = (
+            (("10.5", "5.5", "11.5", "6.5"), "connected", None),
+            (("9.5", "5.5", "10", "6.5"), "connected", None),
+            (("8.5", "5.5", "9.5", "6.5"), "conflict", "distinct-net-contact"),
+            (
+                ("9", "5.5", "9.5", "6.5"),
+                "unverified",
+                "possible-distinct-net-contact",
+            ),
+            # This reaches the return rail definitely and the isolated island only
+            # at its edge; the definite terminal-pair conflict takes precedence.
+            (("8.5", "5.5", "10", "6.5"), "conflict", "distinct-net-contact"),
+        )
+        connected_path = None
+        expected_connected_path = [
+            "J1.2",
+            "routing.vias[index=0]",
+            "copper.shapes[index=0]",
+            "routing.vias[index=1]",
+            "J2.2",
+        ]
+        conflict_pairs = None
+        for bounds, status, reason in cases:
+            with self.subTest(bounds=bounds):
+                self.edit(
+                    "copper.toml",
+                    lambda doc, bounds=bounds: doc.update(shapes=island_copper(bounds)),
+                )
+                result, _ = self.inspect()
+                self.assertEqual((result["status"], result.get("reason")), (status, reason))
+                if status == "connected":
+                    self.assertEqual(result["path"], expected_connected_path)
+                    if connected_path is None:
+                        connected_path = result["path"]
+                elif status == "conflict":
+                    self.assertEqual(
+                        result["pairs"],
+                        [["copper.shapes[index=0]", "copper.shapes[index=1]"]],
+                    )
+                    conflict_pairs = result["pairs"]
+                else:
+                    self.assertEqual(
+                        result["pairs"],
+                        [["copper.shapes[index=0]", "copper.shapes[index=1]"]],
+                    )
+
+        self.edit(
+            "copper.toml",
+            lambda doc: doc.update(
+                shapes=island_copper(("8.5", "5.5", "9.5", "6.5"), reverse=True)
+            ),
+        )
+        reordered, _ = self.inspect()
+        self.assertEqual(
+            (reordered["status"], reordered["reason"]), ("conflict", "distinct-net-contact")
+        )
+        self.assertEqual(reordered["pairs"], conflict_pairs)
+
+        self.edit(
+            "copper.toml",
+            lambda doc: doc.update(
+                shapes=island_copper(("10.5", "5.5", "11.5", "6.5"), reverse=True)
+            ),
+        )
+        connected, _ = self.inspect()
+        self.assertEqual(connected["path"], connected_path)
+        self.edit("study.toml", lambda doc: doc["ports"].reverse())
+        reversed_terminals, _ = self.inspect()
+        self.assertEqual(reversed_terminals["path"], connected_path[::-1])
 
     def test_unresolved_fill_span_and_offset_refuse_with_fields(self):
         self.edit("copper.toml", lambda doc: doc["shapes"][2].update(kind="dynamic"))

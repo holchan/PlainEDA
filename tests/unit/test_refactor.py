@@ -22,6 +22,7 @@ from plaineda.core.geometry import Circle, Point
 from plaineda.core.library import Entry
 from plaineda.core.library import Index as LibraryIndex
 from plaineda.core.resolution import EMPTY_RESOLVER, Provider, Resolver
+from plaineda.core.source_text import patch_strings
 from plaineda.core.values import EntityId, Units
 from plaineda.core.workspace import Mount, initialize_workspace
 from plaineda.footprint.artwork import Artwork, Entity, Kind
@@ -595,6 +596,11 @@ class RefactorTests(unittest.TestCase):
                 ),
             )
             package = value.write(root / "package", root / "state")
+            artwork_path = next((package.root / "footprint.sources/artwork/layers").rglob("*.toml"))
+            artwork_before = b"# Authored assembly outline\r\n" + artwork_path.read_bytes()
+            artwork_path.write_bytes(artwork_before)
+            parameters_path = package.root / "footprint.sources/parameters.toml"
+            parameters_path.write_bytes(b"# Display settings\n" + parameters_path.read_bytes())
             apply(package.root / "footprint.toml", "layer", old, new, root)
             changed = read(package.root)
             layer = Technology.read(changed.section("technology")).layers[0]
@@ -604,7 +610,14 @@ class RefactorTests(unittest.TestCase):
             display = Settings.read(changed.section("parameters")).display
             self.assertEqual(display.active_layer, new)
             self.assertEqual(display.layers[0][0], new)
+            self.assertEqual(
+                parameters_path.read_bytes(), dumps(load(parameters_path)).encode("utf-8")
+            )
             self.assertEqual(changed.artworks[0][1].entities[0].layer, new)
+            self.assertEqual(
+                artwork_path.read_bytes(),
+                artwork_before.replace(f'"{old}"'.encode(), f'"{new}"'.encode()),
+            )
 
     def test_text_block_source_uses_native_number_without_an_identity_key(self):
         with temporary_directory() as root:
@@ -689,6 +702,69 @@ class RefactorTests(unittest.TestCase):
             self.assertEqual(error.exception.diagnostic.code, "INPUT_CHANGED")
             self.assertEqual(source.read_bytes(), edited)
 
+    def test_candidate_bytes_are_prepared_once_for_string_and_structural_edits(self):
+        for structural in (False, True):
+            with self.subTest(structural=structural), temporary_directory() as root:
+                if structural:
+                    source = write_sources(
+                        Schematic("design", "Design", (Page("p", "Page"),)), root / "design"
+                    )
+                    kind, old, new = "scene", "main", "root"
+                else:
+                    source = root / "symbol.toml"
+                    write_source(simple_symbol(), source, root / "assets")
+                    kind, old, new = "unit", "A", "B"
+                before = authored_tree(root)
+                with (
+                    patch("plaineda.core.refactor.patch_strings", wraps=patch_strings) as strings,
+                    patch("plaineda.core.refactor.dumps", wraps=dumps) as canonical,
+                ):
+                    plan, validate = prepare(source, kind, old, new, EMPTY_RESOLVER)
+                self.assertEqual(authored_tree(root), before)
+                self.assertEqual(strings.call_count, 0 if structural else 1)
+                self.assertEqual(canonical.call_count, 1 if structural else 0)
+                observed = []
+
+                def check(locations, validate=validate, observed=observed):
+                    validate(locations)
+                    if locations:
+                        observed.append(
+                            tuple((original, staged.read_bytes()) for staged, original in locations)
+                        )
+
+                with (
+                    patch("plaineda.core.refactor.patch_strings", side_effect=AssertionError),
+                    patch("plaineda.core.refactor.dumps", side_effect=AssertionError),
+                ):
+                    plan.validate(check, root / ".plaineda/state")
+                    self.assertEqual(authored_tree(root), before)
+                    plan.apply(root / ".plaineda/state", check)
+                self.assertEqual(observed, [plan.candidates, plan.candidates])
+                for path, payload in plan.candidates:
+                    self.assertEqual(path.read_bytes(), payload)
+                if structural:
+                    self.assertEqual(load_schematic(source).value.root, "root")
+                else:
+                    self.assertEqual(load_symbol(source).value.units[0].id, "B")
+
+    def test_failed_text_edit_propagates_its_diagnostic_without_canonical_fallback(self):
+        with temporary_directory() as root:
+            source = root / "symbol.toml"
+            write_source(simple_symbol(), source, root / "assets")
+            before = authored_tree(root)
+            failure = PlainEDAError(
+                "SOURCE_TEXT_POSITION", "No selected literal.", str(source), "Inspect the source."
+            )
+            with (
+                patch("plaineda.core.refactor.patch_strings", side_effect=failure) as strings,
+                patch("plaineda.core.refactor.dumps", side_effect=AssertionError),
+                self.assertRaises(PlainEDAError) as error,
+            ):
+                prepare(source, "unit", "A", "B", EMPTY_RESOLVER)
+            strings.assert_called_once()
+            self.assertIs(error.exception, failure)
+            self.assertEqual(authored_tree(root), before)
+
     def test_final_validation_failure_rolls_back_all_files(self):
         with temporary_directory() as root:
             source, design = self._consumer(root)
@@ -705,23 +781,27 @@ class RefactorTests(unittest.TestCase):
             self.assertEqual(authored_tree(root), before)
 
     def test_candidate_tampering_fails_without_publishing_unreviewed_content(self):
-        with temporary_directory() as root:
-            source, design = self._consumer(root)
-            before = authored_tree(root)
-            plan, validate = prepare(source, "unit", "A", "B", EMPTY_RESOLVER, within=(design,))
+        for preview in (False, True):
+            with self.subTest(preview=preview), temporary_directory() as root:
+                source, design = self._consumer(root)
+                before = authored_tree(root)
+                plan, validate = prepare(
+                    source, "unit", "A", "B", EMPTY_RESOLVER, within=(design,)
+                )
 
-            def tamper(locations):
-                validate(locations)
-                if locations:
-                    candidate = locations[0][0]
-                    candidate.write_text(
-                        candidate.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8"
-                    )
+                def tamper(locations, validate=validate):
+                    validate(locations)
+                    if locations:
+                        candidate = locations[0][0]
+                        candidate.write_bytes(candidate.read_bytes() + b"\n# changed\n")
 
-            with self.assertRaises(PlainEDAError) as error:
-                plan.apply(root / ".plaineda/state", tamper)
-            self.assertEqual(error.exception.diagnostic.code, "CANDIDATE_CHANGED")
-            self.assertEqual(authored_tree(root), before)
+                with self.assertRaises(PlainEDAError) as error:
+                    if preview:
+                        plan.validate(tamper, root / ".plaineda/state")
+                    else:
+                        plan.apply(root / ".plaineda/state", tamper)
+                self.assertEqual(error.exception.diagnostic.code, "CANDIDATE_CHANGED")
+                self.assertEqual(authored_tree(root), before)
 
     def test_owned_file_outside_containing_folder_is_writable_through_its_owner(self):
         with temporary_directory() as root:
@@ -833,6 +913,12 @@ raise SystemExit(code)
                 shutil.copytree(EXAMPLES / "board/rigid-flex", root / "design")
                 source = root / "design/board.toml"
                 technology_path = source.parent / "board.sources/technology.toml"
+                authored = technology_path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+                authored = authored.replace(
+                    "thickness = 0.1\n", "thickness  = 0.1000 # FLEX_DIELECTRIC coupon\n"
+                ).replace('name = "FLEX_TAIL"', 'name = "FLEX_DIELECTRIC"')
+                technology_before = authored.rstrip("\n").replace("\n", "\r\n").encode("utf-8")
+                technology_path.write_bytes(technology_before)
                 before = authored_tree(root)
                 original = load_board(source).value
                 for apply_rename in (False, True):
@@ -848,7 +934,7 @@ raise SystemExit(code)
                     if apply_rename:
                         arguments.append("--apply")
                     result = subprocess.run(
-                        [sys.executable, "-c", script, mode, *arguments],
+                        [sys.executable, "-B", "-c", script, mode, *arguments],
                         cwd=EXAMPLES.parents[1],
                         capture_output=True,
                         text=True,
@@ -898,7 +984,17 @@ raise SystemExit(code)
                     ),
                 )
                 self.assertEqual(renamed.technology.layers[1].thickness, Decimal("0.1"))
+                self.assertEqual(renamed.technology.zones[0].name, "FLEX_DIELECTRIC")
                 self.assertEqual(renamed.technology.zones[0].stackup, "FLEX")
+                self.assertEqual(
+                    technology_path.read_bytes(),
+                    technology_before.replace(
+                        b'name = "FLEX_DIELECTRIC"', b'name = "FLEX_CORE"', 1
+                    ).replace(
+                        b'["TOP", "FLEX_DIELECTRIC", "BOTTOM"]',
+                        b'["TOP", "FLEX_CORE", "BOTTOM"]',
+                    ),
+                )
                 after = authored_tree(root)
                 self.assertEqual(
                     {name for name in before if before[name] != after[name]},

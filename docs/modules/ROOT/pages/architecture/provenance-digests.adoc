@@ -24,6 +24,11 @@ Provenance is not identity.
 Source declarations and composition operations provide provenance without adding an identity system to every object.
 Editor metadata can be copied with a runtime object and cannot establish semantic identity by itself.
 
+For a composed collection, `why` on the whole field reports edits to selected members, and
+`why` on a member or vector coordinate reports assignments to its enclosing field. Both views
+retain the actual assignment path and operation, including an explicit assignment equal to the
+inherited value. A collection default also controls its selected members.
+
 == Native identity
 
 Native database identifiers such as Allegro dbids are session-local implementation handles.

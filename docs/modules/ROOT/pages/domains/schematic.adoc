@@ -25,6 +25,12 @@ A Page may use explicit composition at its supported reusable scope. Create an i
 
 A Page distinguishes drawing graphics and text from electrical wires, buses, entries, junctions, aliases, no-connects and special connection objects.
 Each special connection object references a Symbol with the matching role; a Normal Symbol or a different special role cannot stand in for its native interface.
+Port, Global and OffPage connections resolve their Symbol in the owning Page's visible definitions: its own declarations and, when opened through a Schematic, the root declarations.
+The selected Symbol must have exactly one pin in the Normal view of its first Unit, with a bus flag matching the connector name.
+Zero or multiple pins are refused with `CONNECTION_INTERFACE_UNSUPPORTED`, identifying the Symbol and observed count; source reads locate the connection in its declaring Page file.
+Standalone Page validation, Schematic validation, source writing, connectivity compilation and wire splitting apply this same interface rule.
+Connectivity and wire splitting use the pin's transformed hotspot and conductor class, so moving a local hotspot changes the contact independently of the connection's placement anchor.
+ERC, Bookmark and TitleBlock connections retain their role checks and contribute no electrical contact.
 Hierarchy blocks and ports carry typed relationships to child scenes and terminals.
 Geometrically similar objects can have different electrical classes.
 The class is explicit and is never inferred from appearance.
