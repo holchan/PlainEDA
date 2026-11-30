@@ -168,13 +168,95 @@ class ACPrintResultTests(unittest.TestCase):
             (bad, 95, "DEC grid"),
             (unequal, 116, "nondecreasing"),
             (unequal_count, 111, "different frequency"),
-            (self.repeated(stop="1000.49"), directive, "row count"),
+            (self.repeated(stop="1000.49"), directive, "sweep endpoint"),
         ):
             self.refused(raw, fragment=fragment, line=line)
             status, error = self.invoke("VP(OUT)", "--line", "115")
             self.assertEqual(status, 1, error)
             self.assertEqual(error["error"], "RESULT_PRINT_INVALID")
             self.assertEqual(error["location"], f"{self.path}:line {line}")
+
+    def count_refused(self, raw: bytes, *, line: int, fragment: str) -> None:
+        self.refused(raw, fragment=fragment, line=line)
+        for arguments in (
+            ("--coordinates",),
+            ("VP(OUT)", "--at", "1 kHz"),
+            ("VP(OUT)", "--line", "111"),
+        ):
+            status, error = self.invoke(*arguments)
+            self.assertEqual(status, 1, error)
+            self.assertEqual(error["error"], "RESULT_PRINT_INVALID")
+            self.assertEqual(error["location"], f"{self.path}:line {line}")
+            self.assertIn(fragment, error["message"])
+            self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_missing_nominal_rows_refuse_all_public_reads_at_directive(self) -> None:
+        raw = self.single.replace(b".AC DEC 1 1k 1k", b".AC DEC 10000 1000 1000.49")
+        self.count_refused(raw, line=25, fragment="another nominal point")
+        complete = raw.replace(b"1000 1000.49", b"1000 1000")
+        self.path.write_bytes(complete)
+        sample = read(self.path.read_bytes()).query("VP(OUT)", Decimal(1000))
+        self.assertEqual((sample.value, sample.data_line), ("-7.234E+01", 111))
+        status, result = self.invoke("VP(OUT)", "--at", "1 kHz")
+        self.assertEqual(status, 0, result)
+        self.assertEqual((result["value"], result["origin"]["data_line"]), (sample.value, 111))
+        self.assertEqual(self.path.read_bytes(), complete)
+
+    def test_surplus_nominal_rows_locate_first_excess_and_stop_control(self) -> None:
+        raw = self.single.replace(b".AC DEC 1 1k 1k", b".AC DEC 10000 1000.5 1000.5")
+        for original in (CURRENT, VOLTAGE):
+            second = original.replace("1.000E+03", "1.001E+03")
+            if original == VOLTAGE:
+                second = second.replace("-7.234E+01", "-6.000E+01")
+            raw = raw.replace(original.encode(), (original + "\n" + second).encode())
+        self.count_refused(raw, line=95, fragment="surplus")
+        self.count_refused(self.repeated(stop="1000", count=3), line=95, fragment="surplus")
+        complete = raw.replace(b"1000.5 1000.5", b"1000.5 1000.8")
+        self.path.write_bytes(complete)
+        report = read(self.path.read_bytes())
+        sample = report.query("VP(OUT)", Decimal(1001))
+        self.assertEqual((sample.value, sample.data_line), ("-6.000E+01", 113))
+        self.assertEqual(sample, report.query_line("VP(OUT)", 113))
+        status, result = self.invoke("VP(OUT)", "--at", "1.001 kHz")
+        self.assertEqual(status, 0, result)
+        self.assertEqual((result["value"], result["origin"]["data_line"]), (sample.value, 113))
+        with self.assertRaises(ReportError) as caught:
+            report.query("VP(OUT)", Decimal("1000.5"))
+        self.assertEqual(caught.exception.diagnostic.code, "RESULT_FREQUENCY_UNAVAILABLE")
+        status, error = self.invoke("VP(OUT)", "--at", "1000.5 Hz")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_FREQUENCY_UNAVAILABLE")
+        self.assertIn("1.000E+03, 1.001E+03", error["message"])
+        self.assertEqual(self.path.read_bytes(), complete)
+
+    def test_exact_count_boundary_preserves_caller_context_and_flags(self) -> None:
+        raw = self.single.replace(b".AC DEC 1 1k 1k", b".AC DEC 1 100 1000")
+        for original in (CURRENT, VOLTAGE):
+            raw = raw.replace(
+                original.encode(),
+                (original.replace("1.000E+03", "1.000E+02") + "\n" + original).encode(),
+            )
+        for hostile in (False, True):
+            with self.subTest(hostile=hostile), localcontext() as context:
+                if hostile:
+                    context.prec = 2
+                    context.traps[Inexact] = True
+                    context.traps[Rounded] = True
+                context.clear_flags()
+                settings = (context.prec, context.rounding, context.traps.copy())
+                self.path.write_bytes(raw)
+                report = read(self.path.read_bytes())
+                self.assertEqual(len(report.tables[0].rows), 2)
+                self.assertEqual(report.query("VP(OUT)", Decimal(1000)).data_line, 113)
+                status, result = self.invoke("VP(OUT)", "--at", "1 kHz")
+                self.assertEqual(status, 0, result)
+                near = raw.replace(b"100 1000", b"100 999.9999999999999999999999999999")
+                self.count_refused(near, line=95, fragment="surplus")
+                # Fractional nominal grid arithmetic also remains isolated from caller traps.
+                repeated = read(self.repeated(stop="1000.49", count=3))
+                self.assertEqual(repeated.query_line("VP(OUT)", 114).value, "-7.100E+01")
+                self.assertEqual((context.prec, context.rounding, context.traps), settings)
+                self.assertFalse(any(context.flags.values()))
 
     def test_line_selector_validation_and_format_restrictions(self) -> None:
         raw = self.repeated()
