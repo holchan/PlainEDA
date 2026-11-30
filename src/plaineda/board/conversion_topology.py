@@ -232,6 +232,57 @@ def verify_no_new_shorts(orig_board: m.Board, conv_board: m.Board) -> None:
 _TopologyItem = tuple[str, str, Line | Arc | Circle | m.CopperShape, Decimal, int]
 
 
+def _barrel_attachment(via: m.Via, recipe: Padstack, land: Circle | m.CopperShape) -> bool | None:
+    """Certify a wall arc in a land, separation, or an uncertain attachment."""
+    drill = recipe.drill
+    if drill.plating == "NON_PLATED" or drill.kind == "NONE":
+        return False
+    machining = drill.manufacturing
+    if (
+        drill.plating != "PLATED"
+        or drill.kind != "CIRCLE_DRILL"
+        or drill.width <= 0
+        or machining.actual is not None
+        or machining.counter is not None
+        or machining.backdrill is not None
+        or machining.multidrill is not None
+        or machining.nonstandard
+        or any(t.plus or t.minus for t in (machining.tolerance, machining.tolerance_y))
+    ):
+        return None
+    x = Fraction(via.at.x) + Fraction(drill.offset.x)
+    y = Fraction(via.at.y) + Fraction(drill.offset.y)
+    radius = Fraction(drill.width) / 2
+    if isinstance(land, Circle):
+        distance2 = (x - Fraction(land.center.x)) ** 2 + (y - Fraction(land.center.y)) ** 2
+        outer2 = (radius + Fraction(land.radius)) ** 2
+        inner2 = (radius - Fraction(land.radius)) ** 2
+        if distance2 > outer2 or (radius > Fraction(land.radius) and distance2 < inner2):
+            return False
+        if distance2 < outer2 and (Fraction(land.radius) > radius or distance2 > inner2):
+            return True
+        # A single tangent point (or coincident boundary) has no certified
+        # positive wall arc in the land interior.
+        return None
+    edges = contacts.rectangle_edges(land)
+    if edges is None:
+        return None
+    xs = [Fraction(edge.start.x) for edge in edges]
+    ys = [Fraction(edge.start.y) for edge in edges]
+    near2 = (
+        max(min(xs) - x, x - max(xs), Fraction(0)) ** 2
+        + max(min(ys) - y, y - max(ys), Fraction(0)) ** 2
+    )
+    far2 = max(
+        (x - Fraction(edge.start.x)) ** 2 + (y - Fraction(edge.start.y)) ** 2 for edge in edges
+    )
+    if near2 < radius**2 < far2:
+        return True
+    if radius**2 < near2 or radius**2 > far2:
+        return False
+    return None
+
+
 def component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
     """Resolve single-layer plain SMD contacts with certified local pin poses.
 
@@ -371,8 +422,34 @@ def verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
     Distinct-net component separation uses the opposite contact bounds.
     """
 
-    def items(board: m.Board) -> list[_TopologyItem]:
+    source_lands = [dict(_via_lands(original, via)) for via in original.routing.vias]
+    target_lands = [dict(_via_lands(converted, via)) for via in converted.routing.vias]
+    route_count = sum(len(route.segments) for route in original.routing.routes)
+    via_ids = {
+        (via_index, layer): route_count + index
+        for index, (via_index, layer) in enumerate(
+            (via_index, layer) for via_index, lands in enumerate(source_lands) for layer in lands
+        )
+    }
+    for via_index, (before_lands, after_lands) in enumerate(
+        zip(source_lands, target_lands, strict=True)
+    ):
+        if before_lands.keys() != after_lands.keys():
+            raise PlainEDAError(
+                "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
+                "A via land has no corresponding conductor on the converted grid.",
+                f"routing.vias[index={via_index}].layers",
+            )
+
+    def items(
+        board: m.Board,
+        via_lands: list[dict[str, Circle | m.CopperShape | None]],
+        *,
+        upper: bool,
+    ) -> tuple[list[_TopologyItem], list[tuple[int, int]]]:
         result: list[_TopologyItem] = []
+        barrel_edges: list[tuple[int, int]] = []
+        recipes = padstack_registry(board.padstacks)
         index = 0
         for route in board.routing.routes:
             if route.dynamic_fillet or any(
@@ -395,7 +472,8 @@ def verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                 )
                 index += 1
         for via_index, via in enumerate(board.routing.vias):
-            for layer, land in _via_lands(board, via):
+            attachments: list[int] = []
+            for layer, land in via_lands[via_index].items():
                 if land is None:
                     raise PlainEDAError(
                         "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
@@ -403,16 +481,22 @@ def verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                         "supported REGULAR land; barrel-only contacts are unproven.",
                         f"routing.vias[index={via_index},net={via.net}].layers[{layer}]",
                     )
-                result.append((layer, via.net, land, Decimal(0), index))
-            index += 1
+                land_id = via_ids[via_index, layer]
+                result.append((layer, via.net, land, Decimal(0), land_id))
+                attachment = _barrel_attachment(via, recipes[via.padstack], land)
+                if attachment is True or (upper and attachment is None):
+                    attachments.append(land_id)
+            barrel_edges.extend(zip(attachments, attachments[1:], strict=False))
+        index += len(via_ids)
         for shape in board.copper.shapes:
             geometry = shape
             result.append((shape.layer, shape.net, geometry, Decimal(0), index))
             index += 1
         result.extend(component_contact_items(board, index))
-        return result
+        return result, barrel_edges
 
-    source_items, target_items = items(original), items(converted)
+    source_items, source_barrels = items(original, source_lands, upper=True)
+    target_items, target_barrels = items(converted, target_lands, upper=False)
     count = max((item[4] for item in source_items), default=-1) + 1
     component_count = len(component_contact_items(original, 0))
     component_ids: set[int] = (
@@ -428,7 +512,11 @@ def verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
         )
 
     def partition(
-        entries: list[_TopologyItem], *, upper: bool, separation: bool = False
+        entries: list[_TopologyItem],
+        barrels: list[tuple[int, int]],
+        *,
+        upper: bool,
+        separation: bool = False,
     ) -> list[int]:
         parents = list(range(count))
 
@@ -467,6 +555,11 @@ def verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
                 parents[index] = parents[parents[index]]
                 index = parents[index]
             return index
+
+        if not separation:
+            for first, second in barrels:
+                a, b = root(first), root(second)
+                parents[max(a, b)] = min(a, b)
 
         def contact(a: _TopologyItem, b: _TopologyItem, *, upper: bool = upper) -> bool:
             ga, gb = a[2], b[2]
@@ -679,8 +772,9 @@ def verify_preserved_partitions(original: m.Board, converted: m.Board) -> None:
         return [root(index) for index in range(count)]
 
     if component_ids:
-        partition(target_items, upper=True, separation=True)
-    before, after = partition(source_items, upper=True), partition(target_items, upper=False)
+        partition(target_items, target_barrels, upper=True, separation=True)
+    before = partition(source_items, source_barrels, upper=True)
+    after = partition(target_items, target_barrels, upper=False)
     retained: dict[int, int] = {}
     for index, component in enumerate(before):
         if retained.setdefault(component, after[index]) != after[index]:

@@ -96,7 +96,7 @@ def fixture(
         m.Component(
             "U1",
             "placed",
-            pose(point(".049", ".049")),
+            pose(point("0" if kind == "via" else ".049", ".049")),
             D(rotation),
             side,
             pin_overrides=overrides,
@@ -129,12 +129,13 @@ def fixture(
         pins = ("U2.1",)
     else:
         via_pad = replace(
-            recipe("VIA", "CIRCLE", ".06"),
+            # Keep barrel attachment definite across the coarse-grid conversion.
+            recipe("VIA", "CIRCLE", ".16"),
             usage="THROUGH_VIA",
             drill=Drill("CIRCLE_DRILL", D(".06"), D(".06"), "PLATED", point(0)),
             pads=tuple(
                 replace(p, selector=s)
-                for p in recipe("VIA", "CIRCLE", ".06").pads
+                for p in recipe("VIA", "CIRCLE", ".16").pads
                 for s in ("TOP", "BOTTOM")
             ),
         )
