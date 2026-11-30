@@ -105,6 +105,30 @@ def configure(python, entry=None):
         raise RuntimeError("PlainEDA's Python or entry point is missing.")
 
 
+class CoreRejection(RuntimeError):
+    """The core explicitly proved that this command published no output."""
+
+
+def _core_output(returncode, stdout, stderr):
+    if not returncode:
+        return stdout
+    message = stderr.strip() or stdout.strip() or "PlainEDA failed."
+    try:
+        outcome = json.loads(stdout)
+    except (ValueError, TypeError):
+        outcome = None
+    if (
+        isinstance(outcome, dict)
+        and outcome.get("schema") == "plaineda/max-save-outcome/1"
+        and outcome.get("ok") is False
+        and outcome.get("publication") == "rejected"
+        and isinstance(outcome.get("error"), str)
+        and isinstance(outcome.get("message"), str)
+    ):
+        raise CoreRejection(message)
+    raise RuntimeError(message)
+
+
 def _core(*arguments):
     if PYTHON is None:
         raise RuntimeError("Configure the PlainEDA core before importing or exporting.")
@@ -120,9 +144,7 @@ def _core(*arguments):
         timeout=120,
         creationflags=subprocess.CREATE_NO_WINDOW,
     )
-    if result.returncode:
-        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "PlainEDA failed.")
-    return result.stdout
+    return _core_output(result.returncode, result.stdout, result.stderr)
 
 
 def _initialize():
@@ -786,6 +808,8 @@ def save_artwork(document=None):
                 "--baseline",
                 record.get("baseline", ""),
             )
+        except CoreRejection:
+            raise
         except Exception as exc:
             _pending_save(request, Path(record["source"]))
             raise RuntimeError(
@@ -1022,6 +1046,8 @@ def export_artwork(path, nodes=None, replace=False, document=None, bind_source=F
             arguments.extend(["--bind", "--json"])
         try:
             raw = _core(*arguments)
+        except CoreRejection:
+            raise
         except Exception as exc:
             if bind_source:
                 _pending_save(request, Path(path).resolve())
