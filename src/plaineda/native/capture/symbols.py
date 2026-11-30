@@ -671,13 +671,15 @@ def read_symbol(node: ET.Element) -> Symbol:
     from plaineda.native.capture.mapping import default_designator, validate_device_numbering
 
     validate_device_numbering(numbering, tuple(item[1] for item in pending))
-    for index, (views, designator, pin_numbers, pin_swaps, shared_pins) in enumerate(pending):
-        designator = designator or default_designator(index, len(pending), numbering)
+    for index, (views, native_designator, pin_numbers, pin_swaps, shared_pins) in enumerate(
+        pending
+    ):
+        designator = native_designator or default_designator(index, len(pending), numbering)
         identity = designator or ("main" if len(pending) == 1 else f"part-{index + 1}")
         units.append(Unit(identity, views))
-        if designator or pin_numbers or pin_swaps or shared_pins:
+        if native_designator or pin_numbers or pin_swaps or shared_pins or len(pending) > 1:
             mappings.append(
-                PhysicalMapping(identity, pin_numbers, designator, pin_swaps, shared_pins)
+                PhysicalMapping(identity, pin_numbers, native_designator, pin_swaps, shared_pins)
             )
     reader.finish()
     return Symbol(
@@ -727,10 +729,19 @@ def write_symbol(parent: ET.Element, value: Symbol) -> None:
             f"{value.name}/{repeated_unit}",
         )
     from plaineda.native.capture.mapping import cells, validate_device_numbering
+    from plaineda.symbol.model import effective_designator_for, positional_designator
 
     symbol_cells = cells(value)
-    designators = tuple(mapping.designator for cell in symbol_cells for mapping in cell.mappings)
-    validate_device_numbering(value.numbering, designators)
+    emitted_mappings = tuple(mapping for cell in symbol_cells for mapping in cell.mappings)
+    projected_designators: dict[int, str] = {}
+    for index, mapping in enumerate(emitted_mappings):
+        semantic = effective_designator_for(value, mapping)
+        native_default = positional_designator(index, len(emitted_mappings), value.numbering)
+        projected_designators[id(mapping)] = "" if semantic == native_default else semantic
+    validate_device_numbering(
+        value.numbering,
+        tuple(projected_designators[id(mapping)] for mapping in emitted_mappings),
+    )
 
     node = element(
         parent,
@@ -751,10 +762,11 @@ def write_symbol(parent: ET.Element, value: Symbol) -> None:
         for view in cell.unit.views:
             write_view(part, view)
         for mapping in cell.mappings:
+            designator = projected_designators[id(mapping)]
             physical = element(
                 part,
                 "PhysicalPart",
-                **({"designator": mapping.designator} if mapping.designator else {}),
+                **({"designator": designator} if designator else {}),
             )
             for position, pin_number in mapping.numbers:
                 element(physical, "PinNumber", position=position, number=pin_number)

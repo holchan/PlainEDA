@@ -6,7 +6,16 @@ from dataclasses import dataclass
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, sequence, table
-from plaineda.symbol.model import PhysicalMapping, Symbol, Unit, select_mapping, view_data
+from plaineda.symbol.model import (
+    PhysicalMapping,
+    Symbol,
+    Unit,
+    effective_designator_for,
+    effective_designators,
+    positional_designator,
+    select_mapping,
+    view_data,
+)
 
 
 def validate_device_numbering(numbering: int, designators: tuple[str, ...]) -> None:
@@ -37,23 +46,7 @@ def validate_device_numbering(numbering: int, designators: tuple[str, ...]) -> N
 
 
 def default_designator(index: int, count: int, numbering: int) -> str:
-    if count == 1:
-        validate_device_numbering(numbering, ("",))
-        return ""
-    if numbering == 1:
-        # Capture's alphabetic device numbering continues A..Z, AA..AZ, ... .
-        result = ""
-        value = index + 1
-        while value:
-            value, digit = divmod(value - 1, 26)
-            result = chr(65 + digit) + result
-        return result
-    if numbering == 0:
-        return str(index + 1)
-    raise PlainEDAError(
-        "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED",
-        "Multipart devices require alphabetic or numeric numbering.",
-    )
+    return positional_designator(index, count, numbering)
 
 
 def render_state(unit: Unit) -> tuple[Table, ...]:
@@ -144,12 +137,12 @@ def cell_for(symbol: Symbol, unit: str) -> Cell:
 def unit_for_device(symbol: Symbol, designator: str) -> Unit:
     if not symbol.mappings and len(symbol.units) == 1:
         return symbol.units[0]
-    physical = tuple(mapping for cell in cells(symbol) for mapping in cell.mappings)
     mappings = [
         mapping
-        for index, mapping in enumerate(physical)
-        if (mapping.designator or default_designator(index, len(physical), symbol.numbering))
-        == designator
+        for mapping, effective in zip(
+            symbol.mappings, effective_designators(symbol), strict=True
+        )
+        if effective == designator
     ]
     if len(mappings) == 1:
         return next(unit for unit in symbol.units if unit.id == mappings[0].unit)
@@ -166,13 +159,7 @@ def device_for(symbol: Symbol, unit: str, selected: str = "") -> str:
     mapping = select_mapping(symbol, unit, selected)
     if mapping is None:
         return selected
-    physical = tuple(mapping for cell in cells(symbol) for mapping in cell.mappings)
-    for index, candidate in enumerate(physical):
-        if candidate is mapping:
-            return mapping.designator or default_designator(index, len(physical), symbol.numbering)
-    raise PlainEDAError(
-        "INVALID_PHYSICAL_MAPPING", "The selected mapping is absent from its render cell.", unit
-    )
+    return effective_designator_for(symbol, mapping)
 
 
 def native_device_for(symbol: Symbol, unit: str, selected: str = "") -> str:
@@ -185,9 +172,7 @@ def native_device_for(symbol: Symbol, unit: str, selected: str = "") -> str:
         if candidate is mapping:
             if symbol.numbering == 0:
                 return str(-(index + 1))
-            if mapping.designator:
-                return mapping.designator
-            return default_designator(index, len(physical), symbol.numbering)
+            return effective_designator_for(symbol, mapping)
     raise PlainEDAError(
         "INVALID_PHYSICAL_MAPPING", "The selected mapping is absent from its render cell.", unit
     )
@@ -229,7 +214,4 @@ def mapping_for_native_device(symbol: Symbol, selector: str) -> PhysicalMapping:
 def resolve_native_device(symbol: Symbol, selector: str) -> tuple[PhysicalMapping, str]:
     """Decode Capture's negative package slot to its physical mapping and semantic designator."""
     mapping = mapping_for_native_device(symbol, selector)
-    physical = tuple(item for cell in cells(symbol) for item in cell.mappings)
-    index = next(index for index, candidate in enumerate(physical) if candidate is mapping)
-    semantic = mapping.designator or default_designator(index, len(physical), symbol.numbering)
-    return mapping, semantic
+    return mapping, effective_designator_for(symbol, mapping)
