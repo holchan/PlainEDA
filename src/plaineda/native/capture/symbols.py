@@ -737,7 +737,11 @@ def write_symbol(parent: ET.Element, value: Symbol) -> None:
     for index, mapping in enumerate(emitted_mappings):
         semantic = effective_designator_for(value, mapping)
         native_default = positional_designator(index, len(emitted_mappings), value.numbering)
-        projected_designators[id(mapping)] = "" if semantic == native_default else semantic
+        projected_designators[id(mapping)] = (
+            mapping.designator
+            if mapping.designator
+            else "" if semantic == native_default else semantic
+        )
     validate_device_numbering(
         value.numbering,
         tuple(projected_designators[id(mapping)] for mapping in emitted_mappings),
