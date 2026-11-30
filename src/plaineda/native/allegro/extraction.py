@@ -1,5 +1,6 @@
 """Publish readable native extraction only after closed, source-isolated proofs."""
 
+import hashlib
 import os
 import re
 from contextlib import suppress
@@ -135,6 +136,26 @@ def _quickview_attachment(attachments: tuple[Attachment, ...]) -> Attachment | N
     return next((item for item in attachments if item.name == "_QuickViewJson"), None)
 
 
+def _quickview_payload(attachment: Attachment) -> bytes | None:
+    """Read bounded comparison bytes from the exact captured attachment snapshot."""
+    if attachment.file is None:
+        return None
+    try:
+        payload = attachment.file.read_bytes()
+    except OSError:
+        return None
+    if (
+        len(payload) != attachment.materialized_size
+        or hashlib.sha256(payload).hexdigest() != attachment.materialized_sha256
+    ):
+        raise PlainEDAError(
+            "INPUT_CHANGED",
+            "Materialized QuickViewJson payload changed after attachment capture.",
+            str(attachment.file),
+        )
+    return payload if foreign_attachments.quickview_json_within_limits(payload) else None
+
+
 def _quickview_candidate(
     candidate: Path,
     original: Observation,
@@ -146,9 +167,14 @@ def _quickview_candidate(
     name: str,
 ) -> tuple[bool, str, Attachment | None, str | None]:
     """Independently reopen a candidate and compare its complete preview payload."""
-    input_file = input_attachment.file
-    if input_file is None:
-        return False, "UNPROVEN: input QuickViewJson payload was not materialized", None, None
+    input_payload = _quickview_payload(input_attachment)
+    if input_payload is None:
+        return (
+            False,
+            "UNPROVEN: input QuickViewJson payload is unavailable or exceeds preview bounds",
+            None,
+            None,
+        )
     try:
         candidate_observation = observe(
             candidate,
@@ -207,13 +233,11 @@ def _quickview_candidate(
             candidate_attachment,
             None,
         )
-    try:
-        input_payload = input_file.read_bytes()
-        candidate_payload = candidate_attachment.file.read_bytes()
-    except OSError:
+    candidate_payload = _quickview_payload(candidate_attachment)
+    if candidate_payload is None:
         return (
             False,
-            "UNPROVEN: candidate QuickViewJson payload could not be read",
+            "UNPROVEN: candidate QuickViewJson payload is unavailable or exceeds preview bounds",
             candidate_attachment,
             None,
         )
@@ -251,6 +275,12 @@ def _reconstruct_quickview_json(
         return None, None, "NOT_REQUIRED: source has no _QuickViewJson attachment"
     if input_attachment.file is None:
         return None, None, "UNPROVEN: Allegro did not materialize the input _QuickViewJson payload"
+    if _quickview_payload(input_attachment) is None:
+        return (
+            None,
+            None,
+            "UNPROVEN: input QuickViewJson payload is unavailable or exceeds preview bounds",
+        )
     if original.design_type != ("SYMBOL", "PACKAGE"):
         return None, None, "UNPROVEN: QuickView reconstruction is limited to Package symbols"
     if authored.units != decoded.sources.units:
