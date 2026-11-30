@@ -17,6 +17,7 @@ from typing import cast
 from plaineda.board import model as m
 from plaineda.board._codec import decode, encode, physical_route, sort_rows
 from plaineda.board.capabilities import Feature
+from plaineda.core.composition import field_path
 from plaineda.core.constraints import cset_from_document, csets_document
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import (
@@ -33,6 +34,7 @@ from plaineda.core.document import (
 from plaineda.core.geometry import Circle, Geometry, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
 from plaineda.core.package_layout import PackageLayout
+from plaineda.core.provenance import explain
 from plaineda.core.resolution import logical_reference
 from plaineda.core.source_clone import clone
 from plaineda.core.source_encoding import filenames
@@ -513,7 +515,23 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
                 locator if form == "ref" else "",
             )
         )
-    board = from_data(resolved, footprints=tuple(definitions), attachments=tuple(attachments))
+    try:
+        board = from_data(resolved, footprints=tuple(definitions), attachments=tuple(attachments))
+    except PlainEDAError as error:
+        diagnostic = error.diagnostic
+        if diagnostic.code != "BOARD_ZONE_INTERIOR_OVERLAP":
+            raise
+        locations: list[str] = []
+        for field in diagnostic.location.split("; "):
+            for origin in explain(graph, document, field_path(field), path):
+                locations.append(f"{origin.source}: {'.'.join(origin.field)}")
+        raise PlainEDAError(
+            diagnostic.code,
+            diagnostic.message,
+            "; ".join(locations),
+            diagnostic.remedy,
+            diagnostic.report_path,
+        ) from error
     binding_values = _binding_values(board) if refs else {}
     board = replace(
         board,

@@ -12,7 +12,7 @@ from plaineda.core import boundaries
 from plaineda.core.constraints import CSet, NormalizedCSet, normalize_cset
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
-from plaineda.core.geometry import Point, area_geometry_data
+from plaineda.core.geometry import Line, Path, Point, area_geometry_data
 from plaineda.footprint.contacts import Pin, padstack_registry
 from plaineda.footprint.package import Footprint
 from plaineda.footprint.properties import Definition as FootprintPropertyDefinition
@@ -139,6 +139,53 @@ def _validate_uniqueness(board: m.Board, definitions: dict[str, Footprint]) -> N
                 f"constraints.net_classes[{net_class.name}].name",
                 "PlainEDA does not rename a semantic key or its references implicitly.",
             )
+
+
+def _zone_rectangle(boundary: object) -> tuple[Decimal, Decimal, Decimal, Decimal] | None:
+    if not isinstance(boundary, Path) or not boundary.closed or len(boundary.segments) != 4:
+        return None
+    if not all(isinstance(segment, Line) for segment in boundary.segments):
+        return None
+    if any(
+        segment.start.x != segment.end.x and segment.start.y != segment.end.y
+        for segment in boundary.segments
+    ):
+        return None
+    points = {(segment.start.x, segment.start.y) for segment in boundary.segments}
+    xs = {x for x, _ in points}
+    ys = {y for _, y in points}
+    if len(xs) != 2 or len(ys) != 2 or points != {(x, y) for x in xs for y in ys}:
+        return None
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _validate_zone_interiors(technology: m.BoardTechnology) -> None:
+    rectangles = tuple(_zone_rectangle(zone.boundary) for zone in technology.zones)
+    for index, first in enumerate(rectangles):
+        if first is None:
+            continue
+        for other_index in range(index + 1, len(rectangles)):
+            second = rectangles[other_index]
+            if second is None:
+                continue
+            # Strict comparisons admit shared edges/corners without context arithmetic.
+            if max(first[0], second[0]) < min(first[2], second[2]) and max(
+                first[1], second[1]
+            ) < min(first[3], second[3]):
+                locations = tuple(
+                    f"technology.zones[name={zone.name}].boundary"
+                    if zone.name is not None
+                    else f"technology.zones[index={row}].boundary"
+                    for row in (index, other_index)
+                    for zone in (technology.zones[row],)
+                )
+                raise PlainEDAError(
+                    "BOARD_ZONE_INTERIOR_OVERLAP",
+                    "Rectangular stackup zone interiors must be disjoint.",
+                    "; ".join(locations),
+                    "Edit the zone boundaries to remove their positive-area intersection; "
+                    "shared edges and corners are allowed.",
+                )
 
 
 def _validate_components_and_pins(
@@ -641,6 +688,7 @@ def validate(board: m.Board) -> None:
         for recipe in Sources.resolved(definition.footprint).padstacks
     )
     _validate_uniqueness(board, definitions)
+    _validate_zone_interiors(board.technology)
 
     def layer(name: str) -> None:
         if name not in layers:

@@ -34,6 +34,10 @@ The xref:reference/board-sources.adoc[source relationship reference] describes t
 Layers and materials use their names as references.
 Stackups list layers in physical order; a rigid-flex zone owns a closed boundary and selects its stackup by name.
 A zone's optional `name` preserves its authored native name; it adds no separate internal identity.
+Axis-aligned rectangular zone interiors must be disjoint, including nested or coincident zones and zones selecting the same stackup.
+Validation locates both authored boundaries, using names where available and row indices for unnamed zones, including through a technology Ref.
+The rule is independent of routing, layer membership and declaration order; shared edges and corners are legal.
+Other boundary geometries retain their existing support scope.
 Layer definitions preserve independently authored thickness, material, electrical and manufacturing values rather than dumping every effective native default.
 
 The bounded Allegro profile supports explicit `thickness`, `width`, `conductivity` and `si_ignore` on TOP/BOTTOM signal layers.

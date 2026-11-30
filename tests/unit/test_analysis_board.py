@@ -196,6 +196,14 @@ class BoardStudyTests(unittest.TestCase):
                     )
                 target = package / filename
                 target.write_text(target.read_text() + append)
+                if reason == "ambiguous-stackup":
+                    with self.assertRaises(PlainEDAError) as caught:
+                        load(package / "study.toml")
+                    diagnostic = caught.exception.diagnostic
+                    self.assertEqual(diagnostic.code, "BOARD_ZONE_INTERIOR_OVERLAP")
+                    for name in ("WINDOW", "SECOND"):
+                        self.assertIn(f"{target}: zones[name={name}].boundary", diagnostic.location)
+                    continue
                 projection = table(
                     load(package / "study.toml").display.require("return_projection")
                 )
