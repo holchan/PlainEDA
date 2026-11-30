@@ -59,6 +59,10 @@ An explicit Port member is a case-insensitive electrical interface within its Sc
 Reversed or overlapping bus ranges and scalar Ports exposing the same member share its net; Page and connector declaration order do not select an interface owner.
 If Port unification connects previously distinct members of one bus, compilation refuses with `BUS_MEMBER_COLLISION`.
 A bus Wire's explicit name, or its first nonblank alias when unnamed, defines its member order.
+A bus Wire's name and aliases bind their expanded scalar spellings only on the declaring Page, case-insensitively.
+Typed connectors and eligible global bus pins likewise expose their declared members on their own Page.
+A typed Scene connection carries its declared members across Pages; other names on the joined bus do not become Page-wide bindings on those other Pages.
+Joined member nets retain all established spellings, so separate local nets can share a spelling.
 Connected Wires retain their own member indices even when their declared ranges run in opposite directions.
 Ranges accept two periods or a colon between signed endpoints, and a hyphen between unsigned endpoints, for example `DATA[3-0]` or `ADDR[0-3]`.
 The authored range spelling is retained; members follow the declared numeric order without leading zeroes.

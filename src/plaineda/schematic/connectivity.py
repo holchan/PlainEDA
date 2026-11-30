@@ -567,6 +567,11 @@ def compile(schematic: Schematic) -> Connectivity:
         for scalar_nodes, _, _ in bus_entries
         for node in scalar_nodes
     }
+    bus_name_owners = {
+        **{node: page for node, (page, _) in wire_nodes.items()},
+        **connection_pages,
+        **{node: pin.page for node, pin in global_pins},
+    }
     member_order: dict[_Node, tuple[_Node, ...]] = {}
     wire_member_order: dict[_Node, tuple[_Node, ...]] = {}
     bus_member_names: dict[_Node, tuple[str, ...]] = {}
@@ -601,19 +606,10 @@ def compile(schematic: Schematic) -> Connectivity:
             if node in wire_nodes or node in pin_nodes or node in connection_pages
         )
         scope = page_groups[page_key]
-        group_pages = {
-            wire_nodes[node][0]
-            if node in wire_nodes
-            else pin_nodes[node].page
-            if node in pin_nodes
-            else connection_pages[node]
-            for node in nodes
-            if node in wire_nodes or node in pin_nodes or node in connection_pages
-        }
 
         def member_node(name: str, scope: str = scope, root: _Node = root) -> _Node:
             # A bus member belongs to this connected bus group. Page-local names
-            # attach only on participating pages or through an explicit BusEntry;
+            # attach only on their declaring Page or through an explicit BusEntry;
             # equal names elsewhere must not merge otherwise unrelated bus groups.
             node: _Node = ("member", scope, *root, name.casefold())
             union.root(node)
@@ -687,29 +683,16 @@ def compile(schematic: Schematic) -> Connectivity:
                 )
         if any(node in isolated_nodes for node in nodes):
             isolated_nodes.update(anchors)
-        for node, member in zip(anchors, ordered_members, strict=True):
-            names.setdefault(node, set()).add(member)
-            # Only wire/alias/connection/global bus names join scalar nets by name on a Page;
-            # non-global bus pin names alone must not short separate conductors.
-            root_anchor = union.root(node)
-            conductor_members = [
-                m
-                for bus in expressions
-                if any(
-                    bus.name in names.get(n, ())
-                    for n in nodes
-                    if (
-                        n in wire_nodes
-                        or n in connection_pages
-                        or any(gn == n for gn, _ in global_pins)
-                    )
-                )
-                for m in bus.members
-                if union.root(member_node(m)) == root_anchor
-            ]
-            for page_id in group_pages:
-                for cond_member in dict.fromkeys(conductor_members):
-                    named_join(node, cond_member, page_id)
+        # Bind each eligible expression on its declaring Page, even when typed
+        # connectors join the bus container across Pages. Ordinary bus pin names
+        # describe member order but do not expose scalar name bindings.
+        for owner in nodes:
+            owner_page = bus_name_owners.get(owner)
+            if owner_page is None:
+                continue
+            for expression in names.get(owner, ()):
+                for member in Bus.parse(expression).members:
+                    named_join(member_node(member), member, owner_page)
 
     before_port_roots = {
         anchor: union.root(anchor)
