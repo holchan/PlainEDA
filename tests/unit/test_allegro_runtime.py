@@ -3,7 +3,7 @@
 import json
 import sys
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -347,6 +347,16 @@ class RuntimeIsolationTests(unittest.TestCase):
                 {"INVALID_NATIVE_OUTPUT", "NATIVE_OUTPUT_COLLISION"},
             )
         self.assertFalse((self.root / "invalid-output").exists())
+
+    def test_output_names_reject_windows_drive_and_stream_names_on_posix(self):
+        for output in ("C:master.ssm", "C:/master.ssm", "master:stream.ssm"):
+            with (
+                self.subTest(output=output),
+                patch.object(runtime, "Path", PurePosixPath),
+                self.assertRaises(PlainEDAError) as caught,
+            ):
+                runtime._output_names((output,))
+            self.assertEqual(caught.exception.diagnostic.code, "INVALID_NATIVE_OUTPUT")
 
     def test_mps_error_fails_even_with_zero_exit_attestation_and_completion(self):
         native = runtime.Runtime(self.root / "cadence", "Allegro_Test")
