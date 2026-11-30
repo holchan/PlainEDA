@@ -6,6 +6,7 @@ from decimal import Decimal, localcontext
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, equal
+from plaineda.core.geometry import Path, geometry_data, stroke_path
 from plaineda.core.values import Units
 from plaineda.footprint.artwork import Circle, Geometry, geometry_witness_data
 
@@ -41,9 +42,23 @@ class Normalization:
 
 
 def verify(
-    expected: Geometry, actual: Geometry, units: Units, identity: str
+    expected: Geometry,
+    actual: Geometry,
+    units: Units,
+    identity: str,
+    *,
+    expected_widths: tuple[Decimal, ...] = (),
+    actual_widths: tuple[Decimal, ...] = (),
 ) -> Normalization | None:
-    if equal(geometry_witness_data(expected), geometry_witness_data(actual)):
+    def witness(
+        geometry: Geometry, widths: tuple[Decimal, ...]
+    ) -> tuple[Table, tuple[Decimal, ...]]:
+        if widths and isinstance(geometry, Path):
+            path, effective = stroke_path(geometry, widths)
+            return geometry_data(path), effective
+        return geometry_witness_data(geometry), ()
+
+    if equal(witness(expected, expected_widths), witness(actual, actual_widths)):
         return None
     if (
         isinstance(expected, Circle)

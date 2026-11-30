@@ -3,12 +3,21 @@
 from collections import Counter, deque
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from decimal import Decimal
 from typing import TypeVar
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json
 from plaineda.core.values import EntityId
-from plaineda.footprint.artwork import Artwork, Circle, Entity, Point, entity_data
+from plaineda.footprint.artwork import (
+    Artwork,
+    Circle,
+    Entity,
+    Kind,
+    Path,
+    Point,
+    entity_witness_data,
+)
 from plaineda.footprint.artwork_io import by_layer
 from plaineda.footprint.constraints import Constraints
 from plaineda.footprint.contacts import (
@@ -62,10 +71,15 @@ def artwork(
         raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork document state differs.")
 
     def entity_signature(entity: Entity) -> str:
-        return canonical_json(entity_data(entity).without("id", "parent"))
+        return canonical_json(entity_witness_data(entity))
 
     def entity_owner_signature(entity: Entity) -> str:
-        return canonical_json(entity_data(entity).without("id", "parent", "geometry"))
+        return canonical_json(entity_witness_data(entity).without("geometry"))
+
+    def widths(entity: Entity) -> tuple[Decimal, ...]:
+        if isinstance(entity.geometry, Path) and entity.kind in {Kind.LINE, Kind.CLINE}:
+            return entity.segment_widths or (entity.width,) * len(entity.geometry.segments)
+        return ()
 
     def geometry_normalizations(
         expected: Entity, actual: Entity
@@ -77,6 +91,8 @@ def artwork(
                     actual.geometry,
                     source.units,
                     f"{expected.kind.value} on {expected.layer}",
+                    expected_widths=widths(expected),
+                    actual_widths=widths(actual),
                 )
                 return (result,) if result is not None else ()
             return verify_registered(
@@ -85,6 +101,8 @@ def artwork(
                 source.units,
                 f"{expected.kind.value} on {expected.layer}",
                 (frame,),
+                expected_widths=widths(expected),
+                actual_widths=widths(actual),
             )
         except PlainEDAError as failure:
             if failure.diagnostic.code == "NATIVE_GEOMETRY_MISMATCH":
@@ -243,7 +261,7 @@ def artwork(
         )
 
     if ownership_multiset(source) == ownership_multiset(observed):
-        # This closed multiset compares authored fields and exact geometry while
+        # This closed multiset compares semantic fields and normalized strokes while
         # retaining each void beneath its semantic owner. Native handles and
         # per-occurrence IDs do not participate in the proof.
         if matched_owners is not None:

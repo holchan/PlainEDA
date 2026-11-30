@@ -49,6 +49,7 @@ from plaineda.core.geometry import (
 from plaineda.core.geometry import (
     geometry_witness_data as geometry_witness_data,
 )
+from plaineda.core.geometry import stroke_path
 from plaineda.core.values import (
     EntityId,
     LengthConversion,
@@ -479,11 +480,7 @@ def semantic_data(artwork: Artwork) -> Table:
     roots = tuple(entity for entity in artwork.entities if entity.owner is None)
 
     def semantic_occurrence(entity: Entity) -> Table:
-        return (
-            entity_data(entity)
-            .without("id", "parent")
-            .with_field("geometry", geometry_witness_data(entity.geometry))
-        )
+        return entity_witness_data(entity)
 
     rows: list[Table] = []
     for entity in roots:
@@ -499,6 +496,23 @@ def semantic_data(artwork: Artwork) -> Table:
         rows.append(row)
     rows.sort(key=canonical_json)
     return artwork_data(artwork).with_field("entities", tuple(rows))
+
+
+def entity_witness_data(entity: Entity) -> Table:
+    """Inspect effective stroke assignments without changing authored geometry or widths."""
+    if isinstance(entity.geometry, Path) and entity.kind in {Kind.LINE, Kind.CLINE}:
+        geometry, widths = stroke_path(
+            entity.geometry,
+            entity.segment_widths or (entity.width,) * len(entity.geometry.segments),
+        )
+        return entity_data(
+            replace(entity, geometry=geometry, width=widths[0], segment_widths=widths)
+        ).without("id", "parent")
+    return (
+        entity_data(entity)
+        .without("id", "parent")
+        .with_field("geometry", geometry_witness_data(entity.geometry))
+    )
 
 
 def artwork_from_data(data: Table, *, identity: str | None = None) -> Artwork:

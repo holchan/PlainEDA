@@ -5,6 +5,7 @@ from dataclasses import replace
 from decimal import Decimal, localcontext
 
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.geometry import stroke_path
 from plaineda.core.values import Units
 from plaineda.footprint.artwork import (
     Arc,
@@ -47,6 +48,9 @@ def verify(
     units: Units,
     identity: str,
     frames: tuple[Point, ...],
+    *,
+    expected_widths: tuple[Decimal, ...] = (),
+    actual_widths: tuple[Decimal, ...] = (),
 ) -> tuple[Normalization, ...]:
     """Only analytic centers receive a bounded frame-operation allowance.
 
@@ -55,7 +59,14 @@ def verify(
     Every accepted center difference becomes an explicit normalization record.
     """
     try:
-        result = exact(expected, actual, units, identity)
+        result = exact(
+            expected,
+            actual,
+            units,
+            identity,
+            expected_widths=expected_widths,
+            actual_widths=actual_widths,
+        )
         return (result,) if result is not None else ()
     except PlainEDAError as failure:
         if failure.diagnostic.code != "NATIVE_GEOMETRY_MISMATCH":
@@ -91,26 +102,36 @@ def verify(
         raise PlainEDAError("NATIVE_GEOMETRY_MISMATCH", "Geometry kind differs.", identity)
     source = geometry_from_data(geometry_witness_data(expected))
     observed = geometry_from_data(geometry_witness_data(actual))
+    if expected_widths:
+        source, expected_widths = stroke_path(expected, expected_widths)
+    if actual_widths:
+        observed, actual_widths = stroke_path(actual, actual_widths)
     assert isinstance(source, Path) and isinstance(observed, Path)
     if source.closed != observed.closed or len(source.segments) != len(observed.segments):
         raise PlainEDAError("NATIVE_GEOMETRY_MISMATCH", "Boundary membership differs.", identity)
-    variants = [observed.segments]
+    variants = [(observed.segments, actual_widths)]
     if source.closed:
         variants.append(
-            tuple(
-                Arc(s.end, s.start, s.center, not s.clockwise)
-                if isinstance(s, Arc)
-                else Line(s.end, s.start)
-                if isinstance(s, Line)
-                else s
-                for s in reversed(observed.segments)
+            (
+                tuple(
+                    Arc(s.end, s.start, s.center, not s.clockwise)
+                    if isinstance(s, Arc)
+                    else Line(s.end, s.start)
+                    if isinstance(s, Line)
+                    else s
+                    for s in reversed(observed.segments)
+                ),
+                tuple(reversed(actual_widths)),
             )
         )
-    for variant in variants:
+    for variant, variant_widths in variants:
         for offset in range(len(variant) if source.closed else 1):
             if variant[offset].start != source.segments[0].start:
                 continue
             candidate = variant[offset:] + variant[:offset]
+            candidate_widths = variant_widths[offset:] + variant_widths[:offset]
+            if candidate_widths != expected_widths:
+                continue
             records: list[Normalization] = []
             corrected: list[Segment] = []
             try:
@@ -137,7 +158,14 @@ def verify(
                         )
                         value = replace(value, center=wanted.center)
                     corrected.append(value)
-                exact(source, Path(tuple(corrected), source.closed), units, identity)
+                exact(
+                    source,
+                    Path(tuple(corrected), source.closed),
+                    units,
+                    identity,
+                    expected_widths=expected_widths,
+                    actual_widths=candidate_widths,
+                )
             except PlainEDAError as failure:
                 if failure.diagnostic.code != "NATIVE_GEOMETRY_MISMATCH":
                     raise

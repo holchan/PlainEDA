@@ -280,6 +280,62 @@ def area_geometry_data(geometry: Geometry) -> Table:
     )
 
 
+def stroke_path(path: Path, widths: tuple[Decimal, ...]) -> tuple[Path, tuple[Decimal, ...]]:
+    """Normalize a path with its effective edge widths, preserving every transition."""
+    if len(widths) != len(path.segments):
+        raise PlainEDAError("INVALID_SEGMENT_WIDTHS", "A stroke requires one width per segment.")
+
+    def joins(a: Segment, b: Segment) -> bool:
+        if not isinstance(a, Line) or not isinstance(b, Line):
+            return False
+        # Fraction arithmetic also preserves the caller's Decimal flags and traps.
+        ax, ay = Fraction(a.end.x) - Fraction(a.start.x), Fraction(a.end.y) - Fraction(a.start.y)
+        bx, by = Fraction(b.end.x) - Fraction(b.start.x), Fraction(b.end.y) - Fraction(b.start.y)
+        return ax * by == ay * bx and ax * bx + ay * by > 0
+
+    edges: list[tuple[Segment, Decimal]] = []
+    for segment, width in zip(path.segments, widths, strict=True):
+        if edges and edges[-1][1] == width and joins(edges[-1][0], segment):
+            edges[-1] = Line(edges[-1][0].start, segment.end), width
+        else:
+            edges.append((segment, width))
+    if (
+        path.closed
+        and len(edges) > 1
+        and edges[-1][1] == edges[0][1]
+        and joins(edges[-1][0], edges[0][0])
+    ):
+        edges = [(Line(edges[-1][0].start, edges[0][0].end), edges[0][1]), *edges[1:-1]]
+
+    def result(items: tuple[tuple[Segment, Decimal], ...]) -> tuple[Path, tuple[Decimal, ...]]:
+        return Path(tuple(s for s, _ in items), path.closed), tuple(w for _, w in items)
+
+    if not path.closed:
+        return result(tuple(edges))
+
+    def rotation(
+        items: tuple[tuple[Segment, Decimal], ...],
+    ) -> tuple[tuple[Segment, Decimal], ...]:
+        rows = sequence(geometry_data(Path(tuple(s for s, _ in items), True)).require("segments"))
+        keys = tuple(canonical_json((row, w)) for row, (_, w) in zip(rows, items, strict=True))
+        first = minimum_rotation_index(keys)
+        return items[first:] + items[:first]
+
+    backward = tuple(
+        (
+            Arc(s.end, s.start, s.center, not s.clockwise)
+            if isinstance(s, Arc)
+            else Cubic(s.end, s.control2, s.control1, s.start)
+            if isinstance(s, Cubic)
+            else Line(s.end, s.start),
+            w,
+        )
+        for s, w in reversed(edges)
+    )
+    candidates = (result(rotation(tuple(edges))), result(rotation(backward)))
+    return min(candidates, key=lambda item: canonical_json((geometry_data(item[0]), item[1])))
+
+
 def geometry_witness_data(geometry: Geometry) -> Table:
     """Compare live geometry independently of exactly redundant straight vertices."""
     if isinstance(geometry, Circle):
