@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import shutil
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -63,10 +64,164 @@ class ACPrintResultTests(unittest.TestCase):
 
     def invoke(self, *arguments: str, human: bool = False):
         stream = io.StringIO()
-        with redirect_stdout(stream):
+        with (
+            patch.dict(sys.modules, {"plaineda.adapters": None, "plaineda.native": None}),
+            redirect_stdout(stream),
+        ):
             status = main([*([] if human else ["--json"]), "result", str(self.path), *arguments])
         output = stream.getvalue()
         return status, output if human else json.loads(output)
+
+    def repeated(self, *, stop: str = "1000.7", count: int = 4) -> bytes:
+        raw = self.single.replace(b".AC DEC 1 1k 1k", f".AC DEC 10000 1000 {stop}".encode())
+        frequencies = ("1.000E+03", "1.000E+03", "1.000E+03", "1.001E+03")
+        phases = ("-7.234E+01", "-7.100E+01", "-6.900E+01", "-6.800E+01")
+        for original in (CURRENT, VOLTAGE):
+            rows = []
+            for i in range(count):
+                tokens = original.split()
+                tokens[0] = ("+" if original == VOLTAGE and i == 1 else "") + frequencies[i]
+                if original == VOLTAGE:
+                    tokens[2] = phases[i]
+                rows.append("   ".join(tokens))
+            raw = raw.replace(original.encode(), "\n".join(rows).encode())
+        return raw
+
+    def test_repeated_coordinates_and_quantity_specific_line_samples(self) -> None:
+        raw = self.repeated()
+        self.path.write_bytes(raw)
+        report = read(self.path.read_bytes())
+        status, inventory = self.invoke()
+        self.assertEqual(status, 0, inventory)
+        self.assertEqual(inventory["sweep"]["samples"], 4)
+        status, coordinates = self.invoke("--coordinates")
+        self.assertEqual(status, 0, coordinates)
+        current, voltage = coordinates["series"]
+        self.assertEqual([r["line"] for r in current["records"]], [94, 95, 96, 97])
+        self.assertEqual([r["line"] for r in voltage["records"]], [114, 115, 116, 117])
+        self.assertEqual(voltage["records"][1]["token"], "+1.000E+03")
+        status, human = self.invoke("--coordinates", human=True)
+        self.assertEqual(status, 0, human)
+        self.assertIn("+1.000E+03 Hz  (line 115)", human)
+        for name, lines in (("VP(OUT)", (114, 115, 116)), ("IM(V_PRINT4)", (94, 95, 96))):
+            # Current readings coincide; frequency ambiguity still retains all rows.
+            with self.subTest(name=name), self.assertRaises(ReportError) as caught:
+                report.query(name, Decimal(1000))
+            self.assertEqual(caught.exception.diagnostic.code, "RESULT_FREQUENCY_AMBIGUOUS")
+            self.assertEqual(caught.exception.line, lines[0])
+            status, error = self.invoke(name, "--at", "1 kHz")
+            self.assertEqual(status, 1, error)
+            self.assertEqual(error["error"], "RESULT_FREQUENCY_AMBIGUOUS")
+            self.assertEqual(error["location"], f"{self.path}:line {lines[0]}")
+            self.assertIn(", ".join(map(str, lines)), error["message"])
+            self.assertIn("--line", error["remedy"])
+            for line in lines:
+                status, sample = self.invoke(name, "--line", str(line))
+                self.assertEqual(status, 0, sample)
+                self.assertEqual(
+                    json.loads(canonical_json(report.query_line(name, line).document())), sample
+                )
+        selected = report.query_line("VP(OUT)", 115)
+        self.assertEqual(
+            (selected.value, selected.unit, selected.at_hz, selected.column),
+            ("-7.100E+01", "deg", "+1.000E+03", 3),
+        )
+        self.assertEqual(
+            (selected.request_line, selected.heading_line, selected.data_line), (43, 111, 115)
+        )
+        status, human = self.invoke("VP(OUT)", "--line", "115", human=True)
+        self.assertEqual(status, 0, human)
+        self.assertIn("data line 115", human)
+        last = report.query("VP(OUT)", Decimal(1001))
+        self.assertEqual(last, report.query_line("VP(OUT)", 117))
+        status, by_hz = self.invoke("VP(OUT)", "--at", "1.001 kHz")
+        self.assertEqual(status, 0, by_hz)
+        status, by_line = self.invoke("VP(OUT)", "--line", "117")
+        self.assertEqual(status, 0, by_line)
+        self.assertEqual(by_hz, by_line)
+        with self.assertRaises(ReportError) as caught:
+            report.query("VP(OUT)", Decimal("1000.2"))
+        self.assertEqual(caught.exception.diagnostic.code, "RESULT_FREQUENCY_UNAVAILABLE")
+        status, error = self.invoke("VP(OUT)", "--at", "1000.2 Hz")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_FREQUENCY_UNAVAILABLE")
+        self.assertIn("1.000E+03, 1.001E+03", error["message"])
+        self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_repeated_grid_count_intervals_axes_and_complete_validation(self) -> None:
+        valid = self.repeated(stop="1000.49", count=3)
+        self.path.write_bytes(valid)
+        self.assertEqual(len(read(valid).tables[0].rows), 3)
+        status, sample = self.invoke("VP(OUT)", "--line", "115")
+        self.assertEqual(status, 0, sample)
+        short = self.repeated(stop="1000.49", count=2)
+        directive = short[: short.index(b".AC DEC")].count(b"\n") + 1
+        # Keep the first coordinate; move the second and third in both tables.
+        invalid_grid = self.repeated().split(b"\n")
+        for line in (95, 96, 115, 116):
+            invalid_grid[line - 1] = invalid_grid[line - 1].replace(b"1.000E+03", b"1.001E+03")
+        bad = b"\n".join(invalid_grid)
+        unequal = self.repeated().replace(b"+1.000E+03", b"+1.001E+03")
+        unequal_count = self.repeated().replace(b"+1.000E+03   3.033E-01   -7.100E+01\n", b"")
+        for raw, line, fragment in (
+            (short, directive, "row count"),
+            (bad, 95, "DEC grid"),
+            (unequal, 116, "nondecreasing"),
+            (unequal_count, 111, "different frequency"),
+            (self.repeated(stop="1000.49"), directive, "row count"),
+        ):
+            self.refused(raw, fragment=fragment, line=line)
+            status, error = self.invoke("VP(OUT)", "--line", "115")
+            self.assertEqual(status, 1, error)
+            self.assertEqual(error["error"], "RESULT_PRINT_INVALID")
+            self.assertEqual(error["location"], f"{self.path}:line {line}")
+
+    def test_line_selector_validation_and_format_restrictions(self) -> None:
+        raw = self.repeated()
+        self.path.write_bytes(raw)
+        report = read(raw)
+        for line in (0, -1, True, False, 1.5, "115", None, 94, 111, 118):
+            with self.subTest(line=line), self.assertRaises(ReportError) as caught:
+                report.query_line("VP(OUT)", line)
+            self.assertEqual(caught.exception.diagnostic.code, "RESULT_QUERY_INVALID")
+        for arguments in (
+            ("--line", "115"),
+            *(
+                ("VP(OUT)", "--line", line)
+                for line in ("0", "-1", "1.5", "True", "94", "111", "118", "9" * 5000)
+            ),
+            ("VP(OUT)", "--line", "115", "--at", "1 kHz"),
+            ("VP(OUT)", "--line", "115", "--at-hz", "1000"),
+            ("VP(OUT)", "--line", "115", "--at-s", "0"),
+            ("VP(OUT)", "--line", "115", "--voltage", "a", "b"),
+            ("VP(OUT)", "--line", "115", "--events"),
+            ("VP(OUT)", "--line", "115", "--input-impedance", "1"),
+            ("VP(OUT)", "--line", "115", "--coordinates"),
+        ):
+            with self.subTest(arguments=arguments):
+                status, error = self.invoke(*arguments)
+                self.assertEqual(status, 1, error)
+                self.assertEqual(error["error"], "RESULT_QUERY_INVALID")
+        with self.assertRaises(ReportError) as caught:
+            report.query_line("VP(MISSING)", 115)
+        self.assertEqual(caught.exception.diagnostic.code, "RESULT_QUANTITY_UNAVAILABLE")
+        status, error = self.invoke("VP(MISSING)", "--line", "115")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(error["error"], "RESULT_QUANTITY_UNAVAILABLE")
+        self.assertEqual(self.path.read_bytes(), raw)
+        export = self.root / "network.s2p"
+        export.write_bytes(b"# GHz S RI R 50\n1 0 0 0.25 -0.5 0 0.125 0 0\n")
+        for fixture, quantity in (
+            (FIXTURES.parent / "csdf" / "osc-excerpt.csd", "W(R1)"),
+            (export, "S21"),
+        ):
+            with self.subTest(fixture=fixture):
+                shutil.copyfile(fixture, self.path)
+                copied = self.path.read_bytes()
+                status, error = self.invoke(quantity, "--line", "3")
+                self.assertEqual(status, 1, error)
+                self.assertEqual(error["error"], "RESULT_QUERY_INVALID")
+                self.assertEqual(self.path.read_bytes(), copied)
 
     def refused(self, raw: bytes, *, fragment: str = "", line: int | None = None) -> None:
         with self.assertRaises(ReportError) as caught:
@@ -273,7 +428,7 @@ class ACPrintResultTests(unittest.TestCase):
             ("6E-03   1.766", "6E-03   NaN", "four-significant-digit"),
             ("3.033E-01  -7.234", "-3.033E-01  -7.234", "negative magnitude"),
             (CURRENT, CURRENT + "  0", "four-significant-digit"),
-            (CURRENT, CURRENT + "\n" + CURRENT, "strictly increasing"),
+            (CURRENT, CURRENT + "\n" + CURRENT, "different frequency"),
             (VOLTAGE, VOLTAGE.replace("1.000E+03", "1.001E+03"), "different frequency"),
             ("1k 1k\n", "1k 10k\n", "sweep endpoint"),
             ("1k 1k\n", "2k 2k\n", "DEC grid"),
@@ -286,7 +441,7 @@ class ACPrintResultTests(unittest.TestCase):
             ("1k 1k\n", "2k 1k\n", "descending sweep"),
             ("1k 1k\n", "1e100 1e100\n", "unsupported sweep frequency"),
             ("1k 1k\n", "1" + "0" * 161 + " 1k\n", "out of range"),
-            (CURRENT, CURRENT.replace("1.000E+03", "0.000E+00"), "strictly increasing"),
+            (CURRENT, CURRENT.replace("1.000E+03", "0.000E+00"), "positive"),
             ("\f\n", "x\f\n", "page break"),
         ]
         for old, new, reason in edits:
@@ -373,9 +528,7 @@ class ACPrintResultTests(unittest.TestCase):
             b"CONVERGENCE PROBLEM: no solution",
         ):
             with self.subTest(record=record):
-                corrupted = self.sweep.replace(
-                    b"JOB CONCLUDED", record + b"\nJOB CONCLUDED", 1
-                )
+                corrupted = self.sweep.replace(b"JOB CONCLUDED", record + b"\nJOB CONCLUDED", 1)
                 assert_failure(self.sweep, corrupted, record)
 
         for record in (

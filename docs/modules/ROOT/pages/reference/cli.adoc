@@ -114,7 +114,7 @@ options:
 
 [source,text]
 ----
-usage: plaineda result [-h] [--at AT] [--at-s AT_S]
+usage: plaineda result [-h] [--at AT] [--line LINE] [--at-s AT_S]
                        [--voltage POSITIVE NEGATIVE] [--events]
                        [--input-impedance PORT] [--coordinates] [--json]
                        [--workspace PATH] [--library NAME=PATH]
@@ -127,6 +127,8 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --at AT
+  --line LINE           Positive physical data line in an AC Print quantity's
+                        table
   --at-s AT_S           Exact stored time in seconds (CSDF only)
   --voltage POSITIVE NEGATIVE
   --events              Stored CSDF digital updates
