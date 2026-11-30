@@ -24,6 +24,10 @@ Each view declares its own pins by logical position; the usual case shares those
 The view writes pin rows in position order. Rearranging rows leaves the authored positions and per-device mappings intact.
 An alternate view can explicitly use a different position without creating a hidden pin in the other view.
 Physical mappings connect the positions declared by either view to package pin numbers and device designators.
+Mapping declaration order assigns positional device defaults: `numbering = 0` uses one-based numbers, and `numbering = 1` uses `A` through `Z`, then `AA`.
+An explicit designator keeps its spelling at that mapping's position and does not shift later defaults.
+An instance's Unit selects its only mapping; when that Unit has multiple physical mappings, the instance also selects the mapping's effective designator.
+This binding follows mapping order even when Units share a rendered view.
 When every mapping declares an explicit device designator, authoring comparison treats mapping records as keyed facts independent of declaration order.
 An omitted designator retains declaration order because its positional device default can change.
 These comparison rules preserve authored mapping order, source digests, Unit order and each mapping's numbers, swaps and exclusions.

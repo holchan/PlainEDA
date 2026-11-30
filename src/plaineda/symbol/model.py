@@ -766,6 +766,22 @@ class PhysicalMapping:
         object.__setattr__(self, "swaps", tuple(sorted(self.swaps)))
 
 
+def positional_designator(index: int, count: int, numbering: int) -> str:
+    """Return the package's default key for an authored mapping position."""
+    if count <= 1 or type(numbering) is not int:
+        return ""
+    if numbering == 0:
+        return str(index + 1)
+    if numbering == 1:
+        value = index + 1
+        result = ""
+        while value:
+            value, digit = divmod(value - 1, 26)
+            result = chr(65 + digit) + result
+        return result
+    return ""
+
+
 @dataclass(frozen=True)
 class Symbol:
     id: str
@@ -791,10 +807,22 @@ class Symbol:
         unique(tuple(unit.id for unit in self.units), "units")
         if not self.units:
             raise PlainEDAError("INVALID_SYMBOL", "A Symbol requires a Unit.")
-        unique(
-            tuple(mapping.designator for mapping in self.mappings if mapping.designator),
-            "device designators",
-        )
+        seen_designators: dict[str, PhysicalMapping] = {}
+        for index, mapping in enumerate(self.mappings):
+            designator = mapping.designator or positional_designator(
+                index, len(self.mappings), self.numbering
+            )
+            if not designator:
+                continue
+            previous = seen_designators.get(designator)
+            if previous is not None:
+                raise PlainEDAError(
+                    "DUPLICATE_ID",
+                    f"Effective device designator {designator!r} maps both Unit "
+                    f"{previous.unit!r} and Unit {mapping.unit!r}.",
+                    f"mappings[index={index}]",
+                )
+            seen_designators[designator] = mapping
         mapping_counts = {
             unit.id: sum(mapping.unit == unit.id for mapping in self.mappings)
             for unit in self.units
@@ -837,8 +865,14 @@ def select_mapping(
     """Resolve a Unit's physical mapping, requiring a selector when it has variants."""
     candidates = tuple(mapping for mapping in symbol.mappings if mapping.unit == unit)
     if designator:
+        designators = effective_designators(symbol)
         selected = next(
-            (mapping for mapping in candidates if mapping.designator == designator), None
+            (
+                mapping
+                for mapping, effective in zip(symbol.mappings, designators, strict=True)
+                if mapping.unit == unit and effective == designator
+            ),
+            None,
         )
         if selected is not None:
             return selected
@@ -858,6 +892,23 @@ def select_mapping(
             unit,
         )
     return candidates[0] if candidates else None
+
+
+def effective_designators(symbol: Symbol) -> tuple[str, ...]:
+    """Bind each mapping to its effective key in authored declaration order."""
+    return tuple(
+        mapping.designator
+        or positional_designator(index, len(symbol.mappings), symbol.numbering)
+        for index, mapping in enumerate(symbol.mappings)
+    )
+
+
+def effective_designator_for(symbol: Symbol, mapping: PhysicalMapping) -> str:
+    """Return the effective key bound to one authored mapping object."""
+    for index, candidate in enumerate(symbol.mappings):
+        if candidate is mapping:
+            return effective_designators(symbol)[index]
+    return mapping.designator
 
 
 def data(value: Symbol) -> Table:

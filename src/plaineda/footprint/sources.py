@@ -38,7 +38,7 @@ from plaineda.footprint.contacts import (
     pin_source_reference,
     via_source_reference,
 )
-from plaineda.footprint.electrical import Electrical
+from plaineda.footprint.electrical import Electrical, ElectricalBinding
 from plaineda.footprint.masters import PadMaster
 from plaineda.footprint.materials import Library
 from plaineda.footprint.package import (
@@ -144,6 +144,11 @@ class Sources:
     vias: tuple[Via, ...] = ()
     font_styles: tuple[FontStyle, ...] = ()
     allegro_profile: str = "25.1-2025-s010"
+
+    @property
+    def net_members(self) -> ElectricalBinding:
+        """Expose each assignment with its resolved Pin and declared Net."""
+        return self.electrical.bind(self.pins, self.vias, self.padstacks)
 
     def __post_init__(self) -> None:
         # Dictionary declarations are keyed by name; declaration order has no meaning.
@@ -550,18 +555,7 @@ class Sources:
             ),
             (
                 "electrical",
-                updated(
-                    self.electrical,
-                    relations=tuple(
-                        updated(
-                            item,
-                            members=tuple(
-                                EntityId(source_target(member.value)) for member in item.members
-                            ),
-                        )
-                        for item in self.electrical.relations
-                    ),
-                ).document(),
+                self.net_members.source_document(self.electrical),
             ),
             ("step", self.step.document()),
             (

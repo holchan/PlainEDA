@@ -13,8 +13,14 @@ sys.path.insert(0, str(ROOT / "src"))
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, dumps
 from plaineda.core.geometry import Point
-from plaineda.native.capture.mapping import cells, device_for, unit_for_device
+from plaineda.native.capture.mapping import (
+    cells,
+    device_for,
+    resolve_native_device,
+    unit_for_device,
+)
 from plaineda.native.capture.materialize import _artwork, _display_properties
+from plaineda.native.capture.port import NativeCapture
 from plaineda.native.capture.schematics import read_instance, write_instance
 from plaineda.native.capture.semantics import symbol_state
 from plaineda.native.capture.symbols import read_symbol, write_symbol
@@ -31,14 +37,17 @@ from plaineda.schematic.model import (
 from plaineda.symbol.model import (
     Display,
     Label,
+    Library,
     PhysicalMapping,
     Pin,
     Symbol,
     Unit,
     View,
     data,
+    effective_designators,
     from_data,
 )
+from tests.support import temporary_directory
 
 
 class LogicalPartTests(unittest.TestCase):
@@ -154,6 +163,60 @@ class LogicalPartTests(unittest.TestCase):
         self.assertEqual(len(node.findall("./LibPart/PhysicalPart")), 4)
         self.assertEqual(symbol_state(read_symbol(node)), symbol_state(self.symbol))
 
+    def test_authored_mapping_order_survives_split_cell_xml_and_numeric_slot_order(self):
+        unit_a = Unit("A", (self.view,))
+        unit_b = Unit("B", (replace(self.view, color=2),))
+        reversed_rows = Symbol(
+            "reversed",
+            "Reversed",
+            (unit_a, unit_b),
+            mappings=(
+                PhysicalMapping("B", ((0, "5"),)),
+                PhysicalMapping("A", ((0, "3"),)),
+            ),
+            numbering=0,
+        )
+        self.assertEqual(len(cells(reversed_rows)), 2)
+        with temporary_directory() as root:
+            path = root / "split.xml"
+            observed = NativeCapture(None).plan_symbols(Library((reversed_rows,)), path).symbols[0]
+            package = ET.parse(path).getroot().find("Package")
+            physical = package.findall("./LibPart/PhysicalPart/Defn")
+            self.assertEqual(
+                tuple(item.get("designator") for item in physical), ("2", "1")
+            )
+            self.assertEqual(
+                symbol_state(observed, expected=reversed_rows), symbol_state(reversed_rows)
+            )
+            mapping, semantic = resolve_native_device(observed, "-2")
+            self.assertEqual((mapping.unit, semantic, dict(mapping.numbers)[0]), ("1", "1", "5"))
+
+            exchanged = ET.parse(path).getroot()
+            package = exchanged.find("Package")
+            pin_rows = package.findall("./LibPart/PhysicalPart/PinNumber/Defn")
+            first_number = pin_rows[0].get("number")
+            second_number = pin_rows[1].get("number")
+            pin_rows[0].set("number", second_number)
+            pin_rows[1].set("number", first_number)
+            changed = read_symbol(package)
+            self.assertNotEqual(
+                symbol_state(changed, expected=reversed_rows), symbol_state(reversed_rows)
+            )
+
+            restored_order = replace(
+                reversed_rows,
+                mappings=(
+                    replace(reversed_rows.mappings[1], designator=""),
+                    replace(reversed_rows.mappings[0], designator=""),
+                ),
+            )
+            restored_path = root / "restored.xml"
+            restored = NativeCapture(None).plan_symbols(
+                Library((restored_order,)), restored_path
+            ).symbols[0]
+            mapping, semantic = resolve_native_device(restored, "-1")
+            self.assertEqual((mapping.unit, semantic, dict(mapping.numbers)[0]), ("1", "1", "3"))
+
     def test_homogeneous_devices_use_pin_positions_to_share_render_cells(self):
         first = replace(self.pin, id="a-input", position=0)
         second = replace(self.pin, id="a-output", position=4, name="OUT", hotspot=Point(0, 20))
@@ -236,8 +299,29 @@ class LogicalPartTests(unittest.TestCase):
         write_symbol(root, self.symbol)
         node = root.find("Package")
         for definition in node.findall("./LibPart/PhysicalPart/Defn"):
-            definition.attrib.pop("designator")
+            definition.attrib.pop("designator", None)
         self.assertEqual(symbol_state(read_symbol(node)), symbol_state(self.symbol))
+
+    def test_positional_alphabetic_defaults_continue_after_Z_and_single_default_stays_empty(self):
+        units = tuple(Unit(f"U{index}", (self.view,)) for index in range(27))
+        symbol = Symbol(
+            "alphabetic",
+            "Alphabetic",
+            units,
+            mappings=tuple(PhysicalMapping(unit.id) for unit in units),
+            numbering=1,
+        )
+        designators = effective_designators(symbol)
+        self.assertEqual(designators[:2], ("A", "B"))
+        self.assertEqual(designators[25:27], ("Z", "AA"))
+        single = Symbol(
+            "single",
+            "Single",
+            (Unit("main", (self.view,)),),
+            mappings=(PhysicalMapping("main"),),
+            numbering=0,
+        )
+        self.assertEqual(effective_designators(single), ("",))
 
     def test_default_numbered_multipart_xml_reconstructs_convert_device_selection(self):
         pin = Pin("shared", "P", 0, Point(0, 0), Point(1, 0))
@@ -304,7 +388,7 @@ class LogicalPartTests(unittest.TestCase):
                     reconstructed, _ = read_instance(node[0], (observed,))
                     self.assertEqual(
                         (reconstructed.unit, reconstructed.view, reconstructed.device),
-                        (designator, "convert", designator),
+                        (designator, "convert", ""),
                     )
 
                 changed_mapping = replace(
@@ -347,20 +431,21 @@ class LogicalPartTests(unittest.TestCase):
     def test_explicit_and_defaulted_device_selectors_cannot_collide(self):
         for numbering, collision in ((0, "2"), (1, "B")):
             with self.subTest(numbering=numbering):
-                ambiguous = replace(
-                    self.symbol,
-                    numbering=numbering,
-                    mappings=(
-                        replace(self.symbol.mappings[0], designator=collision),
-                        replace(self.symbol.mappings[1], designator=""),
-                        *self.symbol.mappings[2:],
-                    ),
-                )
                 with self.assertRaises(PlainEDAError) as caught:
-                    write_symbol(ET.Element("Library"), ambiguous)
+                    replace(
+                        self.symbol,
+                        numbering=numbering,
+                        mappings=(
+                            replace(self.symbol.mappings[0], designator=collision),
+                            replace(self.symbol.mappings[1], designator=""),
+                            *self.symbol.mappings[2:],
+                        ),
+                    )
                 self.assertEqual(
-                    caught.exception.diagnostic.code, "CAPTURE_DEVICE_NUMBERING_UNSUPPORTED"
+                    caught.exception.diagnostic.code, "DUPLICATE_ID"
                 )
+                self.assertIn(collision, caught.exception.diagnostic.message)
+                self.assertEqual(caught.exception.diagnostic.location, "mappings[index=1]")
 
     def test_uncharacterized_numbering_is_refused_before_package_write(self):
         for numbering in (False, True, -1, 3, 255):
@@ -431,7 +516,7 @@ class LogicalPartTests(unittest.TestCase):
         physical_definition = package.find("./LibPart/PhysicalPart/Defn")
         if physical_definition is None:
             self.fail("The package writer omitted a PhysicalPart definition.")
-        physical_definition.attrib.pop("designator")
+        physical_definition.attrib.pop("designator", None)
 
         with self.assertRaises(PlainEDAError) as caught:
             read_symbol(package)

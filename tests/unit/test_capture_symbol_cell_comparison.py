@@ -1,12 +1,17 @@
 """Explicit native cell relationships determine comparison, not transport list order."""
 
+import xml.etree.ElementTree as ET
 from dataclasses import replace
 
 import pytest
 
 from plaineda.core.geometry import Point
+from plaineda.native.capture.mapping import cells
+from plaineda.native.capture.port import NativeCapture
 from plaineda.native.capture.semantics import symbol_state
 from plaineda.native.capture.symbols import read_library, write_library
+from plaineda.schematic.connectivity import resolve_pins
+from plaineda.schematic.model import Instance, Page, Schematic
 from plaineda.symbol.model import Library, PhysicalMapping, Pin, Symbol, Unit, View
 
 
@@ -69,4 +74,65 @@ def test_implicit_default_designators_remain_order_sensitive():
         numbering=1,
         mappings=(PhysicalMapping("first"), PhysicalMapping("second")),
     )
-    assert symbol_state(value) != symbol_state(replace(value, units=(second, first)))
+    assert symbol_state(value) != symbol_state(
+        replace(value, mappings=(value.mappings[1], value.mappings[0]))
+    )
+
+
+def test_nonconsecutive_shared_cell_devices_keep_authored_alphabetic_bindings(tmp_path):
+    pin = Pin("p", "P", 0, Point(0, 0), Point(1, 0))
+    view = View("normal", (pin,))
+    units = (
+        Unit("A", (view,)),
+        Unit("B", (replace(view, color=2),)),
+        Unit("C", (view,)),
+    )
+    value = Symbol(
+        "abc",
+        "ABC",
+        units,
+        mappings=(
+            PhysicalMapping("A", ((0, "3"),)),
+            PhysicalMapping("B", ((0, "5"),)),
+            PhysicalMapping("C", ((0, "9"),)),
+        ),
+        numbering=1,
+    )
+    symbol_cells = cells(value)
+    assert tuple(mapping.unit for mapping in symbol_cells[0].mappings) == ("A", "C")
+    assert tuple(mapping.unit for mapping in symbol_cells[1].mappings) == ("B",)
+
+    path = tmp_path / "abc.xml"
+    write_library(Library((value,)), path)
+    actual = read_library(path).symbols[0]
+    assert symbol_state(actual, expected=value) == symbol_state(value)
+    package = ET.parse(path).getroot().find("Package")
+    assert len(package.findall("LibPart")) == 2
+    assert tuple(
+        physical.find("Defn").get("designator")
+        for physical in package.findall("./LibPart/PhysicalPart")
+    ) == (None, "C", "B")
+    assert tuple(
+        (mapping.unit, dict(mapping.numbers)[0]) for mapping in actual.mappings
+    ) == (("A", "3"), ("C", "9"), ("B", "5"))
+
+    schematic = Schematic(
+        "abc-use",
+        "ABC use",
+        (
+            Page(
+                "main",
+                "main",
+                instances=(Instance("U1", value.id, "B", Point(0, 0), device="B"),),
+            ),
+        ),
+        (value,),
+    )
+    pin_rows = resolve_pins(schematic.pages[0], schematic.pages[0].instances[0], value)
+    assert tuple(pin.number for pin in pin_rows) == ("5",)
+    plan_path = tmp_path / "abc-schematic.xml"
+    NativeCapture(None).plan_schematic(schematic, plan_path)
+    assert ET.parse(plan_path).getroot().find(".//PartInst/Defn").get("deviceDesignator") == "B"
+
+    changed_c = replace(units[2], views=(replace(view, color=3),))
+    assert len(cells(replace(value, units=(units[0], units[1], changed_c)))) == 3

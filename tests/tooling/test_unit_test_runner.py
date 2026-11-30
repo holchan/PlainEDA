@@ -23,6 +23,49 @@ from tests.support import temporary_directory
 
 
 class UnitTestRunnerTests(unittest.TestCase):
+    def test_progress_append_retries_only_transient_open_failures(self):
+        for code, failures in ((5, 2), (32, 4), (33, 2), (32, 5), (87, 1), (None, 1)):
+            with self.subTest(code=code, failures=failures):
+                self.check_progress_open(code, failures)
+
+    def check_progress_open(self, code, failures):
+        with temporary_directory() as root:
+            path = root / "partial.jsonl"
+            plugin = UnitTestReportPlugin(root, partial_output=path)
+            previous = path.read_bytes()
+            original_open = Path.open
+            attempts = []
+            error = PermissionError("progress file is temporarily locked")
+            error.winerror = code
+
+            def open_progress(candidate, mode="r", *args, **kwargs):
+                if candidate == path and mode == "ab":
+                    attempts.append(candidate)
+                    if len(attempts) <= failures:
+                        raise error
+                return original_open(candidate, mode, *args, **kwargs)
+
+            succeeds = code in (5, 32, 33) and failures < 5
+            with (
+                patch.object(Path, "open", open_progress),
+                patch("unit_test_worker.time.sleep") as sleep,
+            ):
+                if succeeds:
+                    plugin.pytest_runtest_logstart("tests/unit/test_example.py::test_one", None)
+                else:
+                    with self.assertRaises(PermissionError) as caught:
+                        plugin.pytest_runtest_logstart("tests/unit/test_example.py::test_one", None)
+                    self.assertIs(caught.exception, error)
+            self.assertEqual(len(attempts), failures + 1 if succeeds else min(failures, 5))
+            self.assertEqual(sleep.call_count, min(failures, 4) if code in (5, 32, 33) else 0)
+            appended = path.read_bytes()[len(previous) :]
+            if succeeds:
+                self.assertEqual(
+                    json.loads(appended), {"started": "tests/unit/test_example.py::test_one"}
+                )
+            else:
+                self.assertEqual(appended, b"")
+
     def test_atomic_publication_retries_transient_windows_errors(self):
         for code in (5, 32, 33):
             for failures in (0, 1, 4):

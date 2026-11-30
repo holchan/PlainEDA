@@ -17,7 +17,15 @@ from plaineda.native.capture.runtime import Runtime
 from plaineda.native.capture.semantics import symbol_state
 from plaineda.native.capture.symbols import read_symbol, write_library
 from plaineda.native.capture.xml import require_definition, save
-from plaineda.symbol.model import Library, PhysicalMapping, Pin, Symbol, Unit, View
+from plaineda.symbol.model import (
+    Library,
+    PhysicalMapping,
+    Pin,
+    Symbol,
+    Unit,
+    View,
+    effective_designators,
+)
 
 
 @unittest.skipUnless(os.environ.get("PLAINEDA_CAPTURE_TESTS") == "1", "Opt-in Capture test.")
@@ -103,7 +111,10 @@ class NativeCaptureDeviceVariantXmlTests(unittest.TestCase):
         self.assertEqual(tuple(unit.id for unit in observed.units), ("1", "2"))
         self.assertEqual(
             tuple(
-                (mapping.unit, mapping.designator, mapping.numbers) for mapping in observed.mappings
+                (mapping.unit, designator, mapping.numbers)
+                for mapping, designator in zip(
+                    observed.mappings, effective_designators(observed), strict=True
+                )
             ),
             (("1", "1", ((0, "1"),)), ("2", "2", ((0, "2"),))),
         )

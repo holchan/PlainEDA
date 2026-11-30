@@ -221,7 +221,16 @@ class UnitTestReportPlugin:
             return
         # The trailing newline commits this record for recovery after process termination.
         data = (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8")
-        with self.partial_output.open("ab") as stream:
+        for attempt in range(5):
+            try:
+                stream = self.partial_output.open("ab")
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in {5, 32, 33} or attempt == 4:
+                    raise
+                time.sleep(0.05)
+        # Retry only opening the file: a failed write may already have appended bytes.
+        with stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
