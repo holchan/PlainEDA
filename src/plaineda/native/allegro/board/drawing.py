@@ -428,6 +428,7 @@ def _text_dimensions(
     block = dict(item.attributes.entries).get("textBlock")
     if (
         not isinstance(block, str)
+        or len(block) > 3
         or not block.isascii()
         or not block.isdecimal()
         or not 1 <= int(block) <= 128
