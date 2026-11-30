@@ -348,6 +348,228 @@ def write_witness(root, witness):
     return path
 
 
+def circle_source(
+    path,
+    x="1.234567890123456789",
+    y="-0.765432109876543211",
+    radius="1.000000000000000001",
+    holes=(),
+):
+    layer = "ETCH/TOP" if holes else "PACKAGE GEOMETRY/SILKSCREEN_TOP"
+    owner = Entity(
+        None,
+        Kind.SHAPE if holes else Kind.CIRCLE,
+        layer,
+        Circle(Point(D(x), D(y)), D(radius)),
+        filled=bool(holes),
+    )
+    children = tuple(
+        Entity(None, Kind.VOID, layer, Circle(Point(D(hx), D(hy)), D(hr)), owner=owner)
+        for hx, hy, hr in holes
+    )
+    artwork_io.write(path, Artwork(layer, Units("mm", 4), (owner, *children), layer))
+
+
+def validate_host(host, root):
+    return host._core(
+        "artwork",
+        "validate",
+        host._document_record()["session"],
+        "--witness",
+        write_witness(root, host._witness()),
+        "--json",
+    )
+
+
+@pytest.mark.parametrize(
+    "changes, expected",
+    [
+        ({"radius": 2.25}, ("1.234567890123456789", "-0.765432109876543211", "2.25")),
+        (
+            {"center": [4, -0.7654321098765432]},
+            ("4", "-0.765432109876543211", "1.000000000000000001"),
+        ),
+        (
+            {"center": [1.2345678901234567, -0.7653], "radius": 1.0001},
+            ("1.234567890123456789", "-0.7653", "1.0001"),
+        ),
+    ],
+)
+@pytest.mark.parametrize("save_as", [False, True])
+def test_analytic_circle_dimensions_validate_revert_repeat_and_reopen(
+    tmp_path, connected_host, monkeypatch, changes, expected, save_as
+):
+    host = connected_host
+    source, copy = tmp_path / "circle.toml", tmp_path / "copy.toml"
+    circle_source(source)
+    # Deterministic host readings, including binary viewport error, before grid rounding.
+    geometry = host._geometry
+    monkeypatch.setattr(
+        host, "_geometry", lambda node, unit: json.loads(json.dumps(node.geometry, default=float))
+    )
+    node = open_host(host, source, tmp_path / "session.json")[0]
+    initial = deepcopy(node.geometry)
+    before = source.read_bytes(), (tmp_path / "session.json").read_bytes()
+    node.geometry = dict(initial, **changes)
+    validate_host(host, tmp_path)
+    validate_host(host, tmp_path)
+    assert (source.read_bytes(), (tmp_path / "session.json").read_bytes()) == before
+    node.geometry = initial
+    host.save_artwork()
+    assert source.read_bytes() == before[0]
+    node.geometry = dict(initial, **changes)
+    validate_host(host, tmp_path)
+    if save_as:
+        host.export_artwork(copy, bind_source=True)
+    else:
+        host.save_artwork()
+    destination = copy if save_as else source
+    accepted = artwork_io.read(destination).entities[0].geometry
+    assert (accepted.center.x, accepted.center.y, accepted.radius) == tuple(map(D, expected))
+    saved = destination.read_bytes()
+    host.save_artwork()
+    assert destination.read_bytes() == saved
+    if save_as:
+        assert source.read_bytes() == before[0]
+    assert b"occurrence" not in saved and b"evaluated" not in saved
+    # Source alone is enough to create another independent session.
+    assert open_session(destination).baseline.entities[0].geometry == accepted
+    monkeypatch.setattr(host, "_geometry", geometry)
+
+
+@pytest.mark.parametrize(
+    "x, measured, edited, expected, refused",
+    [
+        ("1.00005", 1.0000499606134368, {"center": [1.0, 0]}, "1", False),
+        ("1.23445", 1.2344500192793086, {"radius": 2.25}, "1.23445", False),
+        ("32768.1234", 32768.124023437966, {}, "", True),
+    ],
+)
+def test_circle_same_rounding_cell_and_projection_refusal(
+    tmp_path, connected_host, monkeypatch, x, measured, edited, expected, refused
+):
+    host = connected_host
+    source, copy = tmp_path / "circle.toml", tmp_path / "copy.toml"
+    circle_source(source, x=x, y="0", radius="1")
+    original_geometry = host._geometry
+
+    def reading(node, unit):
+        return dict(node.geometry, center=[measured, 0])
+
+    monkeypatch.setattr(host, "_geometry", reading)
+    # Open's projection check goes through the real public Validate entry.
+    monkeypatch.setattr(host, "check_artwork", lambda nodes: validate_host(host, tmp_path))
+    before = source.read_bytes()
+    if refused:
+        with pytest.raises(RuntimeError, match="MAX_PROJECTION_MISMATCH") as error:
+            open_host(host, source, tmp_path / "session.json")
+        assert "circle-1" in str(error.value)
+        assert source.read_bytes() == before
+        return
+    node = open_host(host, source, tmp_path / "session.json")[0]
+    node.geometry = dict(reading(node, "mm"), **edited)
+    monkeypatch.setattr(host, "_geometry", original_geometry)
+    validate_host(host, tmp_path)
+    host.export_artwork(copy, bind_source=True)
+    accepted = artwork_io.read(copy).entities[0].geometry
+    assert accepted.center.x == D(expected)
+    assert accepted.radius == (D("2.25") if "radius" in edited else D(1))
+    host.save_artwork()
+    assert source.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "hole, radius, accepted",
+    [
+        (("0.75", "1", "0.25"), "1.5003", True),
+        (("0.75", "1", "0.25"), "1.5002", True),
+        (("0.75", "1", "0.25"), "1.5001", True),
+        (("0.75", "1", "0.25"), "1.5000", False),
+        (("0.75", "1", "0.25"), "1.4999", False),
+        (("0.750049", "1.000049", "0.250049"), "1.5001", False),
+        (("0.74995", "0", "0.24995"), "1", True),
+        (("0.74995", "0", "0.24995"), "0.9999", False),
+    ],
+)
+def test_circle_owner_exact_untouched_hole_and_refusal_retry(
+    tmp_path, connected_host, hole, radius, accepted
+):
+    host = connected_host
+    source = tmp_path / "holes.toml"
+    circle_source(source, "0", "0", "2", (hole,))
+    nodes = open_host(host, source, tmp_path / "session.json")
+    owner = next(
+        node for node in nodes if node.PlainEDAArtwork.kindIndex == host.KINDS.index("SHAPE") + 1
+    )
+    before = source.read_bytes(), (tmp_path / "session.json").read_bytes()
+    owner.geometry = dict(owner.geometry, radius=float(radius))
+    if not accepted:
+        for operation in (lambda: validate_host(host, tmp_path), host.save_artwork):
+            with pytest.raises(RuntimeError, match="MAX_TOPOLOGY_CHANGED") as error:
+                operation()
+            assert "shape-1" in str(error.value) and "void-2" in str(error.value)
+        assert (source.read_bytes(), (tmp_path / "session.json").read_bytes()) == before
+        assert owner.geometry["radius"] == float(radius)
+        owner.geometry = dict(owner.geometry, radius=1.75)
+    validate_host(host, tmp_path)
+    host.save_artwork()
+    observed = artwork_io.read(source)
+    root, child = observed.entities
+    assert child.owner is root
+    assert (child.geometry.center.x, child.geometry.center.y, child.geometry.radius) == tuple(
+        map(D, hole)
+    )
+    assert root.geometry.radius == (D(radius) if accepted else D("1.75"))
+    saved = source.read_bytes()
+    host.save_artwork()
+    assert source.read_bytes() == saved
+
+
+@pytest.mark.parametrize("x, accepted", [(0.2499, True), (0.25, False), (0.2501, False)])
+def test_circle_hole_sibling_separation(tmp_path, connected_host, x, accepted):
+    host = connected_host
+    source = tmp_path / "siblings.toml"
+    circle_source(source, "0", "0", "2", (("-1", "0", "0.25"), ("1", "0", "0.5")))
+    nodes = open_host(host, source, tmp_path / "session.json")
+    hole = next(node for node in nodes if node.geometry["radius"] == 0.25)
+    hole.geometry = dict(hole.geometry, center=[x, 0])
+    before = source.read_bytes()
+    if not accepted:
+        for operation in (lambda: validate_host(host, tmp_path), host.save_artwork):
+            with pytest.raises(RuntimeError, match="MAX_TOPOLOGY_CHANGED"):
+                operation()
+        assert source.read_bytes() == before
+        hole.geometry = dict(hole.geometry, center=[0.2499, 0])
+    validate_host(host, tmp_path)
+    host.save_artwork()
+    observed = artwork_io.read(source)
+    assert sorted(child.geometry.center.x for child in observed.entities[1:]) == [D("0.2499"), D(1)]
+
+
+@pytest.mark.parametrize("corruption", ["source", "occurrence", "negative", "boolean"])
+def test_circle_reading_cannot_override_session_source(tmp_path, connected_host, corruption):
+    host = connected_host
+    source = tmp_path / "circle.toml"
+    circle_source(source)
+    transport = tmp_path / "session.json"
+    node = open_host(host, source, transport)[0]
+    node.geometry = dict(node.geometry, radius=2.25)
+    request = host._witness()
+    reading = request["nodes"][0]["circle_reading"]
+    if corruption == "source":
+        reading["source"] = json.dumps(dict(type="circle", center=[1.2345, -0.7654], radius=1))
+    else:
+        reading["occurrence"] = {"occurrence": 99, "negative": -1, "boolean": True}[corruption]
+    witness = write_witness(tmp_path, request)
+    before = source.read_bytes(), transport.read_bytes()
+    for operation in ("validate", "save"):
+        with pytest.raises(RuntimeError, match="MAX_TOPOLOGY_UNPROVEN|INVALID_MAX_REQUEST"):
+            host._core("artwork", operation, transport, "--witness", witness, "--json")
+        assert (source.read_bytes(), transport.read_bytes()) == before
+    host.save_artwork()
+    assert artwork_io.read(source).entities[0].geometry.radius == D("2.25")
+
+
 def test_inherited_save_as_retains_offgrid_circle_and_authored_arc(tmp_path, connected_host):
     from plaineda.core.source_graph import SourceGraph
     from plaineda.footprint.artwork import artwork_from_data, semantic_data

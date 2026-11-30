@@ -371,7 +371,7 @@ class GeometryEditSessionTests(unittest.TestCase):
         self.assertEqual(result.baseline, replacement)
         self.assertEqual(semantic_data(self.resolve()), semantic_data(replacement))
 
-    def test_curved_geometry_edit_refuses_before_publication(self):
+    def test_matched_circle_resize_publishes(self):
         self.open()
         changed = replace(
             self.artwork,
@@ -380,12 +380,8 @@ class GeometryEditSessionTests(unittest.TestCase):
                 self.other,
             ),
         )
-        before = self.source.read_bytes()
-        with self.assertRaises(PlainEDAError) as failure:
-            save(self.transport, changed, self.state)
-        self.assertEqual(failure.exception.diagnostic.code, "MAX_TOPOLOGY_UNPROVEN")
-        self.assertEqual(self.source.read_bytes(), before)
-        self.assertFalse(self.state.exists())
+        save(self.transport, changed, self.state)
+        self.assertEqual(semantic_data(self.resolve()), semantic_data(changed))
 
     def test_concurrent_editor_changes_are_preserved_and_save_refuses(self):
         self.open()
@@ -416,7 +412,7 @@ class GeometryEditSessionTests(unittest.TestCase):
             self.circle, id=EntityId("art:new"), geometry=Circle(Point(D(-3), D(4)), D(2))
         )
         changed_circle = replace(self.circle, width=D("0.25"))
-        candidate = replace(self.artwork, entities=(changed_circle, added))
+        candidate = replace(self.artwork, entities=(changed_circle, self.other, added))
         with self.assertRaises(PlainEDAError) as failure:
             save(self.transport, candidate, self.state)
         self.assertEqual(failure.exception.diagnostic.code, "MAX_TOPOLOGY_UNPROVEN")

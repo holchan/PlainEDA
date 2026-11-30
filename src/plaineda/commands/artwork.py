@@ -243,7 +243,7 @@ def _run(
         else:
             witness = table(read_json(args.witness.read_text(encoding="utf-8")))
             candidate = reconcile(witness)
-            candidate = session.validate(candidate)
+            candidate = session.validate(candidate, witness)
             if args.baseline and args.baseline != digest(artwork_data(session.baseline)):
                 raise PlainEDAError("SOURCE_CHANGED_DURING_EDIT", "Reload this older projection.")
             if action == "save":
@@ -258,6 +258,10 @@ def _run(
                     resolver=resolver,
                     expected_baseline=args.baseline,
                     observe_publication=observe_publication,
+                    witness=witness,
+                )
+                bindings = saved_bindings(
+                    witness, candidate, artwork_from_data(artwork_data(refreshed.baseline))
                 )
                 print(
                     canonical_json(refreshed.envelope(args.file).with_field("bindings", bindings))
@@ -283,7 +287,7 @@ def _run(
             session = read_session(args.session)
             if args.baseline and args.baseline != digest(artwork_data(session.baseline)):
                 raise PlainEDAError("SOURCE_CHANGED_DURING_EDIT", "Reload this older projection.")
-            artwork = session.validate(artwork)
+            artwork = session.validate(artwork, data)
             session.verify()
             inputs = (
                 *inputs,

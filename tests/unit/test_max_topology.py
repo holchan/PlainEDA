@@ -147,7 +147,7 @@ class MaxTopologyGuardTests(unittest.TestCase):
         unchanged = validate_edit(artwork(curved), artwork(curved))
         self.assertEqual(unchanged.entities[0].geometry, curved.geometry)
 
-    def test_circle_geometry_edit_is_unknown(self):
+    def test_matched_circle_geometry_edit_is_accepted(self):
         circle = Entity(
             EntityId("circle"),
             Kind.CIRCLE,
@@ -155,10 +155,7 @@ class MaxTopologyGuardTests(unittest.TestCase):
             Circle(Point(D(0), D(0)), D(5)),
         )
         edited = replace(circle, geometry=Circle(Point(D(1), D(0)), D(5)))
-        self.error_code(
-            lambda: validate_edit(artwork(circle), artwork(edited)),
-            "MAX_TOPOLOGY_UNPROVEN",
-        )
+        self.assertEqual(validate_edit(artwork(circle), artwork(edited)).entities, (edited,))
 
     def test_one_circle_can_be_added_when_no_area_topology_exists(self):
         circle = Entity(

@@ -5,7 +5,42 @@ from decimal import Decimal
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, read_json, sequence, table, text
 from plaineda.core.values import EntityId, Units, number
-from plaineda.footprint.artwork import Artwork, Entity, Kind, geometry_from_data
+from plaineda.footprint.artwork import Artwork, Circle, Entity, Kind, Point, geometry_from_data
+from plaineda.native.max.projection import verify
+
+
+def circle_geometry(row: Table, units: Units) -> Circle | None:
+    """Decode session circle readings and preserve dimensions unchanged since acceptance."""
+    reading = row.get("circle_reading")
+    if reading is None:
+        return None
+    record = table(reading)
+    if {key for key, _ in record.entries} != {"source", "evaluated", "occurrence"}:
+        raise PlainEDAError("INVALID_MAX_REQUEST", "Invalid circle session reading.")
+    occurrence = record.require("occurrence")
+    if type(occurrence) is not int or occurrence < 0:
+        raise PlainEDAError("INVALID_MAX_REQUEST", "Invalid circle occurrence.")
+    source = geometry_from_data(table(read_json(text(record.require("source")))))
+    baseline = geometry_from_data(table(record.require("evaluated")))
+    current = geometry_from_data(table(row.require("current")))
+    if (
+        not isinstance(source, Circle)
+        or not isinstance(baseline, Circle)
+        or not isinstance(current, Circle)
+    ):
+        raise PlainEDAError("INVALID_MAX_REQUEST", "Circle readings require analytic circles.")
+    verify(source, baseline, units, text(row.require("key")))
+
+    def dimension(authored: Decimal, before: Decimal, now: Decimal) -> Decimal:
+        return authored if before == now else number(_quantize(now, units))
+
+    return Circle(
+        Point(
+            dimension(source.center.x, baseline.center.x, current.center.x),
+            dimension(source.center.y, baseline.center.y, current.center.y),
+        ),
+        dimension(source.radius, baseline.radius, current.radius),
+    )
 
 
 def _quantize(value: Value, units: Units) -> Value:
@@ -25,8 +60,8 @@ def _quantize(value: Value, units: Units) -> Value:
 def reconcile(request: Table) -> Artwork:
     """Names are source keys; handles resolve relationships inside this export.
 
-    Geometry always comes from the evaluated host. No original-object matching,
-    baseline geometry rescue or copy identity repair participates in this path.
+    Session circle readings preserve only individually untouched authored dimensions.
+    New or copied nodes supply evaluated geometry without inherited occurrence bindings.
     """
     if {key for key, _ in request.entries} != {"schema", "header", "nodes"}:
         raise PlainEDAError("INVALID_MAX_REQUEST", "Unexpected or missing host fields.")
@@ -48,7 +83,7 @@ def reconcile(request: Table) -> Artwork:
     keys: dict[int, EntityId] = {}
     names: set[EntityId] = set()
     for row in records:
-        if {key for key, _ in row.entries} != {
+        if {key for key, _ in row.entries} - {"circle_reading"} != {
             "handle",
             "key",
             "current",
@@ -103,7 +138,8 @@ def reconcile(request: Table) -> Artwork:
                 identity,
                 kind,
                 text(metadata.require("layer")),
-                geometry_from_data(table(_quantize(row.require("current"), units))),
+                circle_geometry(row, units)
+                or geometry_from_data(table(_quantize(row.require("current"), units))),
                 strokes[0] if strokes else number(metadata.require("width")),
                 filled,
                 text(metadata.require("net")),
