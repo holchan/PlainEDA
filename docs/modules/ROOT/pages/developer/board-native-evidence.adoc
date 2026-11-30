@@ -5,6 +5,24 @@ The xref:domains/board.adoc[Board specification] defines the source contract. Th
 
 The matrix is fixture-scoped. A source example does not prove native construction, and a passing fixture does not establish complete Board or corpus coverage.
 
+[[package-text-bindings]]
+== Package text and the receiving table
+
+Compiled package text binds to the Board's shared native TextBlock table.
+The adapter prepares authored complete values before placement and reserves package numbers when allocating Board drawing text.
+It independently reopens the saved candidate and checks each package definition, placed reference text and attached pin label before returning a publishable candidate.
+Names, width, height, character spacing, line spacing and line width are checked as well as the selector number.
+Conflicting values at the same native number refuse before staging; a reopened remap reports both requested and observed numbers at the affected Footprint/text owner.
+
+The baseline Allegro 25.1 S010 two-definition case requests block 21 for `REF*` and pin 1 labels but reopens all eight definition/occurrence text owners on block 17.
+Its independent observations retain definition reference anchors `(0,-4)` mm, placed references `(10,6)` and `(20,6)` mm, and pin labels `(10,10)` and `(20,10)` mm.
+The nearby public block-17 control uses the same named pad lands and registration-matched recipe offsets.
+Unprepared placement can preserve geometry while changing a binding, so matching rendered text dimensions is insufficient.
+
+`tests/native/test_board_package_text_blocks.py` exercises public build, normal extraction and source-only rebuilding for that pair, a separate named pin-only block, drawing allocation with package block 1 reserved, and located replacement refusals for conflicting or aliased blocks.
+Those tests define the focused acceptance surface; broader drawing Text, arbitrary equal-geometry slot combinations, additional poses, debug combinations and combined compiled-offset behavior require their own native evidence.
+The receiving-table change does not promote the profile or extend the drawing qualification matrix.
+
 [[native-verification-matrix]]
 
 == Native verification matrix

@@ -1,6 +1,7 @@
 """Bounded local package occurrences acquired from the embedded native definition."""
 
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal, Inexact, Rounded, localcontext
 from itertools import pairwise
@@ -15,15 +16,23 @@ from plaineda.core.values import EntityId, Units
 from plaineda.footprint.artwork import Kind
 from plaineda.footprint.contacts import NamedFigure, Pad
 from plaineda.footprint.masters import PadMaster
+from plaineda.footprint.parameters import TextBlock
 from plaineda.footprint.properties import Assignment, Definition
 from plaineda.footprint.sources import Sources
+from plaineda.footprint.text import Text
 from plaineda.footprint.unit_conversion import convert_sources_units
-from plaineda.native.allegro import artwork_reader, contact_reader, master_reader
+from plaineda.native.allegro import artwork_reader, contact_reader, master_reader, text, textblocks
 from plaineda.native.allegro.assets import Resource
 from plaineda.native.allegro.board import connections, flash, library, property_dictionary
 from plaineda.native.allegro.build import plan as footprint_plan
 from plaineda.native.allegro.contacts import native_point, related
-from plaineda.native.allegro.observation import Foreign, NativeObject, NativeValue, Observation
+from plaineda.native.allegro.observation import (
+    Fields,
+    Foreign,
+    NativeObject,
+    NativeValue,
+    Observation,
+)
 from plaineda.native.allegro.observation import observe as observe_footprint
 from plaineda.native.allegro.profile import BASE_FUNCTIONS
 from plaineda.native.allegro.property_values import decode
@@ -38,6 +47,10 @@ FUNCTIONS = (
     "axlWritePackageFile",
     "axlDBAddProp",
     "axlReplacePadstack",
+    "axlDBGetTextBlockCount",
+    "axlDBTextBlockCreate",
+    "axlDBTextBlockSetName",
+    "axlSetParam",
 )
 
 
@@ -498,6 +511,13 @@ def validate_definition(board: m.Board, definition: m.FootprintDefinition) -> No
             "Every embedded package text must resolve to its declared native TextBlock.",
             "footprints.text",
         )
+    declared_numbers = {block.index + 1 for block in sources.text_blocks}
+    for pin in sources.pins:
+        if pin.presentation.block != 1 and pin.presentation.block not in declared_numbers:
+            raise refuse(
+                "A nondefault pin label block requires its complete TextBlock declaration.",
+                f"footprints[{definition.id.value}].pins[{pin.number}].presentation.text_block",
+            )
     place_bounds = tuple(
         entity
         for artwork in sources.artworks
@@ -544,7 +564,9 @@ def resources(board: m.Board, staging: Path, runtime: Runtime) -> tuple[Resource
 
 def plan(board: m.Board) -> tuple[str, ...]:
     validate(board)
-    lines: list[str] = []
+    # Allegro resolves PSM selectors against the receiving design's table.
+    # Loading a package first can allocate an equal value at another number.
+    lines = textblocks.plan(library.text_blocks(board), board.units)
     for definition in sorted(board.footprints, key=lambda item: item.id.value):
         name = definition.id.value
         device = name + "_DEVICE"
@@ -597,6 +619,183 @@ def plan(board: m.Board) -> tuple[str, ...]:
                 '(error "BOARD_COMPONENT_PROPERTIES_FAILED"))'
             )
     return tuple(lines)
+
+
+def verify_text(board: m.Board, observed: Observation) -> None:
+    """Verify saved package and attached-pin text on each independently reopened owner."""
+    packages = {
+        item.attributes.get("name"): item
+        for item in related(observed.object(observed.root).attributes.get("symdefs"), observed)
+        if item.attributes.get("type") == "PACKAGE"
+    }
+    attached: dict[str, tuple[NativeObject, ...]] = {}
+    inventory = dict(observed.inventory).get("pin_text")
+    if not isinstance(inventory, tuple):
+        raise refuse("The independent pin text inventory is missing.", "footprints")
+    for row in inventory:
+        if not isinstance(row, tuple) or len(row) != 2 or not isinstance(row[0], Foreign):
+            raise refuse("The independent pin text inventory is unclassified.", "footprints")
+        if row[0].representation in attached:
+            raise refuse("The independent pin text inventory repeats an owner.", "footprints")
+        attached[row[0].representation] = related(row[1], observed)
+    instances = {
+        item.attributes.get("name"): item
+        for item in related(observed.object(observed.root).attributes.get("components"), observed)
+    }
+    for definition in board.footprints:
+        _verify_definition_text(board, observed, definition, packages, attached, instances)
+
+
+def _verify_definition_text(
+    board: m.Board,
+    observed: Observation,
+    definition: m.FootprintDefinition,
+    packages: dict[NativeValue, NativeObject],
+    attached: dict[str, tuple[NativeObject, ...]],
+    instances: dict[NativeValue, NativeObject],
+) -> None:
+    source = Sources.resolved(definition.footprint)
+    converted = convert_sources_units(source, board.units).sources
+    location = f"footprints[{definition.id.value}]"
+    package = packages.get(definition.id.value)
+    if package is None:
+        raise refuse("A required package text owner is missing.", location)
+
+    def check(
+        owner: NativeObject,
+        expected: tuple[Text, ...],
+        actual: tuple[NativeObject, ...],
+        path: str,
+        component: m.Component | None,
+    ) -> None:
+        if component is not None:
+            transformed: list[Text] = []
+            bottom = component.side == m.Side.BOTTOM
+            for item in expected:
+                # Use the shared physical point transform, including native-grid
+                # projection and its half-grid conflict guard.
+                position = component_pin_position(
+                    board,
+                    component,
+                    definition.footprint,
+                    replace(
+                        source.pins[0],
+                        position=Point(
+                            board.units.convert(item.position.x, source.units),
+                            board.units.convert(item.position.y, source.units),
+                        ),
+                    ),
+                )
+                if position is None:
+                    raise refuse("Package text anchor has no exact native-grid pose.", path)
+                transformed.append(
+                    replace(
+                        item,
+                        value=component.refdes if item.value == "REF*" else item.value,
+                        position=position,
+                        rotation=(
+                            component.rotation + (-item.rotation if bottom else item.rotation)
+                        )
+                        % Decimal(360),
+                        mirrored=item.mirrored != bottom,
+                        layer=item.layer.removesuffix("_TOP") + "_BOTTOM"
+                        if bottom and item.layer.endswith("_TOP")
+                        else item.layer,
+                    )
+                )
+            expected = tuple(transformed)
+        fields = dict(owner.attributes.entries)
+        fields["text"] = tuple(Foreign(item.locator) for item in actual) or None
+        view = replace(
+            observed,
+            root=owner.locator,
+            objects=tuple(
+                replace(item, attributes=Fields(tuple(fields.items())))
+                if item.locator == owner.locator
+                else item
+                for item in observed.objects
+            ),
+        )
+        try:
+            if any(item.attributes.get("parent") != Foreign(owner.locator) for item in actual):
+                raise refuse("Package text changed its native owner.", path)
+            text.verify(expected, converted.text_blocks, board.units, view)
+        except PlainEDAError as error:
+            requested = sorted(
+                {
+                    block.index + 1
+                    for block in converted.text_blocks
+                    if block.id in {item.block for item in expected}
+                }
+            )
+            received = sorted({str(item.attributes.get("textBlock")) for item in actual})
+            raise PlainEDAError(
+                "BOARD_NATIVE_PACKAGE_TEXT_MISMATCH",
+                f"Package text owner or presentation differs: requested native TextBlock "
+                f"numbers {requested}; independently reopened owner uses {received}.",
+                path,
+                "Keep the source and destination; select a receiving table that preserves "
+                "both the declared binding and complete block value.",
+            ) from error
+
+    def check_owner(owner: NativeObject, component: m.Component | None) -> None:
+        path = location if component is None else location + f".occurrences[{component.refdes}]"
+        actual = tuple(
+            item
+            for item in related(owner.attributes.get("children"), observed)
+            if item.attributes.get("objType") == "text"
+        )
+        check(owner, converted.texts, actual, path + ".text", component)
+        pins = {
+            item.attributes.get("number"): item
+            for item in related(owner.attributes.get("pins"), observed)
+        }
+        for pin in converted.pins:
+            native_pin = pins.get(pin.number)
+            pin_path = path + f".pins[{pin.number}].presentation"
+            if native_pin is None or native_pin.locator not in attached:
+                raise refuse("A required attached pin text owner is missing.", pin_path)
+            block = next(
+                (
+                    block
+                    for block in converted.text_blocks
+                    if block.index + 1 == pin.presentation.block
+                ),
+                None,
+            )
+            label = Text(
+                pin.id,
+                0,
+                pin.number,
+                Point(
+                    pin.position.x + pin.presentation.offset.x,
+                    pin.position.y + pin.presentation.offset.y,
+                ),
+                pin.presentation.rotation,
+                pin.presentation.mirrored,
+                "PACKAGE GEOMETRY/PIN_NUMBER",
+                block.id if block is not None else None,
+                pin.presentation.justify,
+            )
+            check(native_pin, (label,), attached[native_pin.locator], pin_path, component)
+
+    check_owner(package, None)
+    for component in board.placement.components:
+        if component.footprint != definition.id.value:
+            continue
+        instance = instances.get(component.refdes)
+        symbol = instance.attributes.get("symbol") if instance is not None else None
+        if not isinstance(symbol, Foreign):
+            raise refuse("A required placed package text owner is missing.", location)
+        check_owner(observed.object(symbol.representation), component)
+    try:
+        textblocks.verify(converted.text_blocks, board.units, observed)
+    except PlainEDAError as error:
+        raise PlainEDAError(
+            "BOARD_NATIVE_PACKAGE_TEXT_MISMATCH",
+            error.diagnostic.message,
+            location + ".parameters.text_blocks",
+        ) from error
 
 
 def pin_assignments_plan(board: m.Board) -> tuple[str, ...]:
@@ -652,7 +851,7 @@ def pin_padstack_plan(board: m.Board) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def definition_sources(value: Sources) -> Sources:
+def definition_sources(value: Sources, defaults: Observation | None = None) -> Sources:
     """Embedded definition content uses a fresh standalone editing environment.
 
     The exported DRA also carries Board-global technology, preferences and
@@ -663,6 +862,24 @@ def definition_sources(value: Sources) -> Sources:
     their used text blocks belong to this definition.
     """
     used = {text.block for text in value.texts}
+    pin_blocks = {
+        pin.presentation.block for pin in value.pins if pin.kind == "NUMBERED" or pin.empty_text
+    }
+    blocks: list[TextBlock] = []
+    for block in value.text_blocks:
+        if block.id not in used and block.index + 1 not in pin_blocks:
+            continue
+        if block.id not in used and block.index == 0 and defaults is not None:
+            # An implicit numbered-pin block 1 already belongs to the fresh
+            # native environment. Keep nondefault values and named blocks, but
+            # do not expand every sparse package with an unchanged default.
+            try:
+                textblocks.verify((block,), value.units, defaults)
+            except PlainEDAError:
+                pass
+            else:
+                continue
+        blocks.append(block)
     package_artworks = (*value.artworks, *(master.artwork for master in value.masters))
     artwork_ids = {
         entity.id.value
@@ -702,7 +919,7 @@ def definition_sources(value: Sources) -> Sources:
         font_styles=value.font_styles,
         artworks=value.artworks,
         masters=value.masters,
-        text_blocks=tuple(block for block in value.text_blocks if block.id in used),
+        text_blocks=tuple(blocks),
         definitions=definitions,
         assignments=package_assignments,
     )
@@ -824,7 +1041,12 @@ def recover_definition(
 
 
 def read_definitions(
-    observed: Observation, native: Path, staging: Path, runtime: Runtime
+    observed: Observation,
+    native: Path,
+    staging: Path,
+    runtime: Runtime,
+    *,
+    defaults: Callable[[], Observation] | None = None,
 ) -> tuple[m.FootprintDefinition, ...]:
     root = observed.object(observed.root)
     instances = related(root.attributes.get("components"), observed)
@@ -873,7 +1095,7 @@ def read_definitions(
             if masters.values
             else decoded.sources
         )
-        sources = definition_sources(recovered)
+        sources = definition_sources(recovered, defaults() if defaults is not None else None)
         footprint = sources.write(staging / name / "source", staging / "state")
         definitions.append(m.FootprintDefinition(EntityId(name), footprint))
     return tuple(definitions)

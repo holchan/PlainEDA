@@ -195,7 +195,7 @@ Board-global settings remain Board context; they do not become fictitious histor
 The residual Board audit still checks that context against an independent replay.
 Native library-origin paths are incidental locators; complete embedded definitions replace the dependency.
 
-This first placement route requires rectangular TOP SMD pads with optional TOP mask/paste pads, pins 1/2 with default presentation, one REF* text using block 16, and one filled line-polygon place boundary.
+This first placement route requires rectangular TOP SMD pads with optional TOP mask/paste pads, pins 1/2 with default presentation, one REF* text using native block 17, and one filled line-polygon place boundary.
 The standalone Footprint uses default global settings. Set `fixed = true` on a component to prevent ordinary native movement of that occurrence; omitting it leaves the component unfixed. `native-component-fixed` demonstrates a fixed component beside an unfixed control. Native edits to this flag are acquired during extraction.
 Visible STRING/INTEGER property declarations and assignments on named nets, placed components, physical pins and static copper shapes have bounded source and native routes. A visible scalar REAL property on a named Net uses an exact Decimal without units or range and has passed public build, independent reopen, extraction, source-only generation two and a second reopen. Static copper shapes also support visible, unitless, unbounded REAL properties for the exact native-representable example `1.23457`, through build, independent reopen, extraction and source-only generation two. Allegro reopened a requested `1.23456789` as `1.23457`; PlainEDA detected the changed property during semantic comparison and did not publish the build. This does not establish a general precision limit or authorize rounding: source values remain exact and any observed change fails closed. REAL properties on other owners or with units/ranges remain gated. Directed user-defined DiffPairs are also supported when their two ordered members are named nets; the first member is positive and the second negative. An omitted gap inherits native constraints. An authored gap, generated Signoise pair, XNet member and other higher logical relation remain gated. See xref:developer/board-native-evidence.adoc[Board native evidence]. NoConnect ownership, arbitrary logical-device interfaces, and combinations with nondefault technology remain gated.
 
@@ -209,11 +209,22 @@ Binary file hashes protect staged resource integrity; they do not decide recipe 
 PlainEDA does not invent prefixes, UUIDs or automatic renames to hide a conflict.
 Footprint padstacks and the bounded Board routing recipes still require distinct native names.
 
-TextBlocks remain in Parameters.
-In this profile, every package uses its reference text block at index 16, and shared indices require equal width, height, line width, character/line spacing and native name.
+TextBlocks remain in each Footprint's Parameters.
+Package text selectors resolve to native block numbers; a pin label selects its block through `pins.presentation.text_block`.
+Declare the complete block value for a nondefault pin label, including a block used only by that label.
+The same native number across Footprints requires equal width, height, line width, character/line spacing and native name after exact conversion to Board units.
 Local source keys can differ while referring to equal native values.
-The native coexistence probe shows that different sizes can receive different global text blocks, but exporting a package can then change its authored index.
-Conflicting shared-index values therefore refuse until a route preserves their complete semantics.
+The Board prepares that receiving table before loading compiled packages.
+Board drawing text shares the table and allocates outside the package reservations, including implicit pin-label block 1.
+Preparation does not guarantee every requested binding: Allegro can merge distinct numbers with equal text geometry.
+An independent reopen checks the definition and placed package text and attached pin labels before publication.
+A binding refusal identifies the affected Footprint/text owner and the requested and observed native numbers; it preserves an existing destination even with `--replace`.
+Conflicting complete values under one native number refuse before staging.
+
+Independent package extraction keeps blocks used by either ordinary package text or attached pin labels.
+A pin-only block 1 equal to the independently observed fresh native bootstrap remains implicit; changed values and names remain explicit.
+These are the ordinary Footprint source fields, with no Board-specific text identity or native transport attachment.
+See xref:developer/board-native-evidence.adoc#package-text-bindings[package text evidence] for the qualified receiving-table cases.
 
 `native-multiple-definitions` demonstrates R1/R2 sharing R0402 and C1/C2 sharing C0402, with different package geometry, mixed poses and a route from R1.1 to C1.1.
 The runtime receives one shared SMD padstack and two package resources.

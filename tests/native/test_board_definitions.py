@@ -14,6 +14,7 @@ from plaineda.board.source import blank, from_data, load, write_source
 from plaineda.core.geometry import Point
 from plaineda.core.transactions import content_digest
 from plaineda.footprint.sources import Sources
+from plaineda.native.allegro import textblocks
 from plaineda.native.allegro.board import components
 from plaineda.native.allegro.board.audit import differences
 from plaineda.native.allegro.board.observation import observe
@@ -285,7 +286,11 @@ class NativeBoardDefinitionTests(unittest.TestCase):
                         ),
                     )
                     assets.extend(components.resources(single, case / "compiled" / name, runtime))
-                    body.extend(components.plan(single))
+                    # Characterize Allegro's unprepared receiving table. The
+                    # supported Board route now seeds the table before loading
+                    # any PSM; that route has separate public acceptance tests.
+                    setup = textblocks.plan(Sources.resolved(footprint).text_blocks, single.units)
+                    body.extend(components.plan(single)[len(setup) :])
                 # Deliberate characterization of a refused combined source:
                 # construct native packages directly, never publish a Board source.
                 runtime.run(
