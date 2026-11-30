@@ -9,6 +9,30 @@ from plaineda.core.refactor import Index, Use, rows
 from plaineda.core.source_graph import source
 
 
+def net_keys(index: Index, path: Path) -> dict[str, int]:
+    """Index nets by their exact resolved logical declaration, across aliases."""
+    root = index.graph.resolve_table(path)
+    relationship = root.get("logical")
+    if relationship is None:
+        return {}
+    selected = table(relationship)
+    logical = index.graph.resolve_table(
+        source(selected),
+        owner=index.graph.owner(selected, path),
+        expected_schema=section_schema("logical"),
+    )
+    location = index.location(logical, "nets")
+    scope = (
+        f"{location.file}:{location.label}"
+        if location is not None
+        else str(index.graph.owner(logical, path))
+    )
+    return {
+        text(row.require("name")): index.key(row, "name", "board-net", scope)
+        for row in rows(logical, "nets")
+    }
+
+
 def collect(index: Index, path: Path) -> None:
     load(path, index.graph)
     root = index.graph.resolve_table(path)
@@ -36,7 +60,7 @@ def collect(index: Index, path: Path) -> None:
             for row in rows(document, collection)
         }
 
-    nets = keys(logical, "nets", "name", "board-net")
+    nets = net_keys(index, path)
     layers = keys(technology, "layers", "name", "board-layer")
     components = keys(placement, "components", "refdes", "board-component")
     csets: dict[str, dict[str, int]] = {}

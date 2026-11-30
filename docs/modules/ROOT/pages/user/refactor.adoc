@@ -45,6 +45,45 @@ Footprint routes cover padstack references in pins, vias and probe settings; art
   Layer name changes include declared appearance-map keys; physical array order remains independent.
 Use `refactor keys` for the kinds available in a particular source.
 
+== Rename a Board net used by a study
+
+Select each Board-backed grouped DC study that must follow the renamed net:
+
+[source,shell]
+----
+plaineda --json refactor rename board/board.toml board-net VCORE VDD_CORE --within study.toml
+plaineda --json refactor rename board/board.toml board-net VCORE VDD_CORE --within study.toml --apply
+plaineda validate board/board.toml
+plaineda validate study.toml
+plaineda why study.toml sink.resolved.positive
+----
+
+For a copy of the `analysis/specified-pin-current` Board, a grouped study can
+select U1 with these sink fields:
+
+[source,toml]
+----
+[sink]
+component = "U1"
+positive = { net = "VCORE", exclude = ["P3"] }
+negative = { net = "GND" }
+current = "1.00 A"
+distribution = "equal-current-per-pin"
+----
+
+The preview lists `nets.1.name` in the Board's owned logical source and
+`sink.positive.net` in the study. Apply preserves the selected P1 and P2 pins,
+the divisor of 2, exclusions, current spelling and unrelated comments.
+Return-side `sink.negative.net` selectors follow the same rule.
+Forwarded Board locators bind to the resolved declaration; an independent
+Board with the same ID and net spelling does not participate.
+
+Repeat `--within` for additional studies. File children are owned; a net
+declaration reached through Ref requires explicit selection of its owner.
+A collision with an existing net such as VIO refuses before publication.
+A Board-only rename leaves omitted studies unchanged; their stale selectors
+fail ordinary validation. Project-backed study rename remains unsupported.
+
 == Rename a Board layer
 
 Use `board-layer` to rename an authored layer and its declared consumers:
