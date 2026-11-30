@@ -62,7 +62,7 @@ FIXTURE = FilePath(__file__).resolve().parents[1] / "fixtures/analysis/board-ret
 
 def zone(name, stackup, box):
     x0, y0, x1, y1 = box
-    label = f'name = "{name}"\n' if name is not None else ""
+    label = f"name = {json.dumps(name)}\n" if name is not None else ""
     return (
         f'\n[[zones]]\n{label}stackup = "{stackup}"\n'
         f'boundary = {{ type = "path", closed = true, start = [{x0}, {y0}], segments = ['
@@ -80,6 +80,18 @@ def package(root, first, second, stackup="FLEX", layers='"TOP", "BOTTOM"', rever
             stream.write(f'\n[[stackups]]\nname = "{stackup}"\nlayers = [{layers}]\n')
         stream.write("".join(reversed(rows) if reverse else rows))
     return root / "board-return-connectivity/board.toml", technology
+
+
+def composed_package(root, first, second, reverse=False):
+    board, technology = package(root, first, second, reverse=reverse)
+    source = board.read_text(encoding="utf-8")
+    source = source.replace(
+        '[technology]\nref = "../coupon/board.sources/technology.toml"',
+        '[technology]\nschema = "plaineda/board-technology/1"\n'
+        '[[technology.compose]]\nsource = "../coupon/board.sources/technology.toml"',
+    )
+    board.write_text(source, encoding="utf-8")
+    return board, technology
 
 
 def cli(*args):
@@ -123,6 +135,62 @@ def test_public_overlap_is_independent_of_stackup_and_order(tmp_path, reverse, s
     for name in ("A", "B"):
         assert f"{technology}: zones[name={name}].boundary" in reply["location"]
     assert technology.read_bytes() == before
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("name", ("A; B", "A]x", 'A"\\x'))
+def test_punctuated_zone_names_keep_both_source_boundaries(tmp_path, reverse, name):
+    board, technology = package(
+        tmp_path,
+        zone(name, "FLEX", (8, 4, 14, 6)),
+        zone("B", "FLEX", (12, "4.5", 17, "5.5")),
+        reverse=reverse,
+    )
+    code, reply = cli("validate", board)
+    assert code != 0 and reply["error"] == "BOARD_ZONE_INTERIOR_OVERLAP"
+    expected = f'{technology}: zones[name={json.dumps(name)}].boundary'
+    assert expected in reply["location"]
+    assert f"{technology}: zones[name=B].boundary" in reply["location"]
+    with pytest.raises(PlainEDAError) as caught:
+        load_study(board)
+    assert caught.value.diagnostic.location == reply["location"]
+    assert expected in caught.value.diagnostic.location
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+def test_unnamed_referenced_zone_reports_indices_in_source_order(tmp_path, reverse):
+    board, technology = package(
+        tmp_path,
+        zone(None, "FLEX", (8, 4, 14, 6)),
+        zone("A; B", "FLEX", (12, "4.5", 17, "5.5")),
+        reverse=reverse,
+    )
+    code, reply = cli("validate", board)
+    assert code != 0 and reply["error"] == "BOARD_ZONE_INTERIOR_OVERLAP"
+    unnamed_index = 1 if reverse else 0
+    assert f"{technology}: zones[index={unnamed_index}].boundary" in reply["location"]
+    assert f'{technology}: zones[name="A; B"].boundary' in reply["location"]
+    with pytest.raises(PlainEDAError) as caught:
+        load_study(board)
+    assert caught.value.diagnostic.location == reply["location"]
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+def test_composed_technology_keeps_punctuated_leaf_origins(tmp_path, reverse):
+    board, technology = composed_package(
+        tmp_path,
+        zone("A; B", "FLEX", (8, 4, 14, 6)),
+        zone("A]x", "FLEX", (12, "4.5", 17, "5.5")),
+        reverse=reverse,
+    )
+    code, reply = cli("validate", board)
+    assert code != 0 and reply["error"] == "BOARD_ZONE_INTERIOR_OVERLAP"
+    for name in ("A; B", "A]x"):
+        assert f'{technology}: zones[name={json.dumps(name)}].boundary' in reply["location"]
+    assert reply["location"].count(f"{technology}:") == 2
+    with pytest.raises(PlainEDAError) as caught:
+        load_study(board)
+    assert caught.value.diagnostic.location == reply["location"]
 
 
 @pytest.mark.parametrize("reverse", (False, True))

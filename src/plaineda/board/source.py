@@ -521,10 +521,17 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
         diagnostic = error.diagnostic
         if diagnostic.code != "BOARD_ZONE_INTERIOR_OVERLAP":
             raise
+        fields = getattr(error, "locations", ())
+        if not fields:
+            raise
         locations: list[str] = []
-        for field in diagnostic.location.split("; "):
+        seen: set[str] = set()
+        for field in fields:
             for origin in explain(graph, document, field_path(field), path):
-                locations.append(f"{origin.source}: {'.'.join(origin.field)}")
+                location = f"{origin.source}: {'.'.join(origin.field)}"
+                if location not in seen:
+                    seen.add(location)
+                    locations.append(location)
         raise PlainEDAError(
             diagnostic.code,
             diagnostic.message,

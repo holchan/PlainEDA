@@ -9,6 +9,7 @@ from plaineda.board import model as m
 from plaineda.board.placement import component_pin_position
 from plaineda.board.routing import validate_arcs
 from plaineda.core import boundaries
+from plaineda.core.composition import identity_selector
 from plaineda.core.constraints import CSet, NormalizedCSet, normalize_cset
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table
@@ -159,6 +160,30 @@ def _zone_rectangle(boundary: object) -> tuple[Decimal, Decimal, Decimal, Decima
     return min(xs), min(ys), max(xs), max(ys)
 
 
+class _ZoneInteriorOverlap(PlainEDAError):
+    """Retain the two resolved field paths without encoding them in a delimiter."""
+
+    def __init__(self, locations: tuple[str, str]) -> None:
+        self.locations = locations
+        super().__init__(
+            "BOARD_ZONE_INTERIOR_OVERLAP",
+            "Rectangular stackup zone interiors must be disjoint.",
+            "; ".join(locations),
+            "Edit the zone boundaries to remove their positive-area intersection; "
+            "shared edges and corners are allowed.",
+        )
+
+
+def _zone_selector(name: str | None, index: int) -> str:
+    if name is None:
+        return f"index={index}"
+    return identity_selector(Table((("name", name),)), f"index={index}", key="name")
+
+
+def _zone_location(zone: m.Zone, index: int) -> str:
+    return f"technology.zones[{_zone_selector(zone.name, index)}].boundary"
+
+
 def _validate_zone_interiors(technology: m.BoardTechnology) -> None:
     rectangles = tuple(_zone_rectangle(zone.boundary) for zone in technology.zones)
     for index, first in enumerate(rectangles):
@@ -172,20 +197,11 @@ def _validate_zone_interiors(technology: m.BoardTechnology) -> None:
             if max(first[0], second[0]) < min(first[2], second[2]) and max(
                 first[1], second[1]
             ) < min(first[3], second[3]):
-                locations = tuple(
-                    f"technology.zones[name={zone.name}].boundary"
-                    if zone.name is not None
-                    else f"technology.zones[index={row}].boundary"
-                    for row in (index, other_index)
-                    for zone in (technology.zones[row],)
+                locations: tuple[str, str] = (
+                    _zone_location(technology.zones[index], index),
+                    _zone_location(technology.zones[other_index], other_index),
                 )
-                raise PlainEDAError(
-                    "BOARD_ZONE_INTERIOR_OVERLAP",
-                    "Rectangular stackup zone interiors must be disjoint.",
-                    "; ".join(locations),
-                    "Edit the zone boundaries to remove their positive-area intersection; "
-                    "shared edges and corners are allowed.",
-                )
+                raise _ZoneInteriorOverlap(locations)
 
 
 def _validate_components_and_pins(
