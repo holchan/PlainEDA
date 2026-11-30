@@ -39,6 +39,45 @@ from tests.support import directory_junction, temporary_directory
 
 
 class NativeExtractionTests(unittest.TestCase):
+    def test_normal_direct_quickview_match_skips_reconstruction(self):
+        with temporary_directory() as root:
+            original = root / "input.dra"
+            original.write_bytes(b"unchanged native input")
+            payload = root / "preview.json"
+            payload.write_bytes(b"{}")
+            attachment = Attachment(
+                "_QuickViewJson", 2, True, 2, 2,
+                hashlib.sha256(payload.read_bytes()).hexdigest(), payload,
+            )
+            authored = sources()
+            observed = Observation("root", ("SYMBOL", "PACKAGE"), (), (), ())
+            with (
+                patch("plaineda.native.allegro.extraction.observe", return_value=observed),
+                patch(
+                    "plaineda.native.allegro.extraction._decode",
+                    return_value=Decoded(authored, (), ()),
+                ),
+                patch(
+                    "plaineda.native.allegro.extraction.capture",
+                    side_effect=((attachment,), ()),
+                ),
+                patch(
+                    "plaineda.native.allegro.extraction.foreign_attachments.generated_preview",
+                    return_value=True,
+                ),
+                patch("plaineda.native.allegro.extraction._reconstruct_quickview_json") as rebuild,
+                patch(
+                    "plaineda.native.allegro.extraction.preservation.audit",
+                    return_value=SimpleNamespace(
+                        document=lambda: Table(), require=lambda diagnostics="": None,
+                    ),
+                ),
+                patch("plaineda.native.allegro.extraction._require_certified_target"),
+            ):
+                extract(original, root / "published", root / "state", Mock(), mode="normal")
+            rebuild.assert_not_called()
+            self.assertTrue((root / "published").exists())
+
     def test_quickview_preview_limits_keep_boundary_controls(self):
         self.assertTrue(quickview_json_within_limits(b" " * 8_000_000))
         self.assertTrue(quickview_json_within_limits(b"[" * 64 + b"0" + b"]" * 64))
