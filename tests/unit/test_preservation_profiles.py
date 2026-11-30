@@ -1,5 +1,6 @@
 """Foreign payload and aggregate ownership rules fail closed on real unknown members."""
 
+import hashlib
 import sys
 import unittest
 from dataclasses import replace
@@ -14,6 +15,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.values import EntityId
 from plaineda.native.allegro import foreign_attachments, layer_state, preservation
 from plaineda.native.allegro.attachment_reader import Attachment
+from plaineda.native.allegro.extraction import QuickViewJsonProof
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject, Observation
 from plaineda.native.allegro.source_reader import Decoded
 from tests.fixtures.pad_masters import sources
@@ -21,6 +23,67 @@ from tests.support import temporary_directory
 
 
 class PreservationProfileTests(unittest.TestCase):
+    def test_quickview_reconstruction_requires_bound_bytes_and_metadata(self):
+        observed = self.observation()
+        payload = b'{"rows":[{"text":"Name: input"}]}'
+        observed = replace(
+            observed,
+            inventory=tuple(
+                (name, ("_QuickViewJson",) if name == "attachments" else value)
+                for name, value in observed.inventory
+            ),
+        )
+        decoded = Decoded(sources(), ((EntityId("net:known"), "net"),), ())
+        with temporary_directory() as directory:
+            path = directory / "quickview.bin"
+            path.write_bytes(payload)
+            digest = hashlib.sha256(payload).hexdigest()
+            attachment = Attachment(
+                "_QuickViewJson", 3, False, len(payload), len(payload), digest, path
+            )
+            proof = QuickViewJsonProof(
+                "source-snapshot",
+                decoded.sources.id,
+                decoded.sources.name,
+                decoded.sources.units,
+                observed.design_type,
+                digest,
+                digest,
+                attachment.revision,
+                attachment.protected,
+                "ordinary-save",
+            )
+            with patch(
+                "plaineda.native.allegro.automatic_keepouts.verify",
+                return_value=SimpleNamespace(members=()),
+            ):
+                accepted = preservation.audit(
+                    observed,
+                    decoded,
+                    observed,
+                    (attachment,),
+                    (),
+                    quickview_json_reconstruction=proof,
+                    source_digest="source-snapshot",
+                )
+                rejected = preservation.audit(
+                    observed,
+                    decoded,
+                    observed,
+                    (replace(attachment, protected=True),),
+                    (),
+                    quickview_json_reconstruction=proof,
+                    source_digest="source-snapshot",
+                )
+        accepted_row = next(
+            row for row in accepted.surfaces if row.name == "attachment._QuickViewJson"
+        )
+        rejected_row = next(
+            row for row in rejected.surfaces if row.name == "attachment._QuickViewJson"
+        )
+        self.assertIs(accepted_row.classification, preservation.Classification.DERIVED)
+        self.assertIs(rejected_row.classification, preservation.Classification.UNSUPPORTED)
+
     def test_last_save_provenance_has_bounded_complete_vendor_grammar(self):
         for payload in (
             b"allegro 25.1 S010 - 10/15/2026",
@@ -204,6 +267,62 @@ class PreservationProfileTests(unittest.TestCase):
                 },
                 {"via.instance_geometry"},
             )
+
+    def test_matching_quickview_does_not_cover_missing_native_owner(self):
+        observed = self.observation()
+        observed = replace(
+            observed,
+            inventory=tuple(
+                (name, ("_QuickViewJson",) if name == "attachments" else value)
+                for name, value in observed.inventory
+            ),
+        )
+        decoded = Decoded(sources(), ((EntityId("net:known"), "net"),), ())
+        with temporary_directory() as directory:
+            path = directory / "preview.json"
+            path.write_bytes(b"same preview bytes")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            attachment = Attachment(
+                "_QuickViewJson", 0, True, path.stat().st_size, path.stat().st_size, digest, path
+            )
+            proof = QuickViewJsonProof(
+                "native-source",
+                decoded.sources.id,
+                decoded.sources.name,
+                decoded.sources.units,
+                observed.design_type,
+                digest,
+                digest,
+                attachment.revision,
+                attachment.protected,
+                "source-build",
+            )
+            with patch(
+                "plaineda.native.allegro.automatic_keepouts.verify",
+                return_value=SimpleNamespace(members=()),
+            ):
+                audit = preservation.audit(
+                    observed,
+                    decoded,
+                    observed,
+                    (attachment,),
+                    (),
+                    quickview_json_reconstruction=proof,
+                    source_digest="native-source",
+                )
+        rows = {row.name: row for row in audit.surfaces}
+        self.assertIs(
+            rows["attachment._QuickViewJson"].classification,
+            preservation.Classification.DERIVED,
+        )
+        self.assertIs(rows["object.via"].classification, preservation.Classification.UNSUPPORTED)
+        with self.assertRaises(PlainEDAError) as caught:
+            audit.require()
+        self.assertEqual(caught.exception.diagnostic.code, "NATIVE_PRESERVATION_UNAVAILABLE")
+        self.assertIn(
+            caught.exception.diagnostic.location,
+            {"object.via", "via.instance_geometry"},
+        )
 
     def test_public_audit_requires_complete_live_palette_acquisition(self):
         observed = self.observation()

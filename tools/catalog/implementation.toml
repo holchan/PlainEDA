@@ -196,7 +196,7 @@ limitation = "Only the named scope is supported; other required semantics remain
 
 [[support]]
 operation = "ordinary-artwork-layer-key"
-scope = "Three layer scopes with circles and an empty drawing; independent native readback after a move and relocated source-only reconstruction. Public extraction of the combined Package Geometry/ETCH fixture refuses its incomplete QuickViewJson and publishes no canonical source. This is not a public extraction qualification. Guarded Max Save/Reload and independent same-layer sources are separate checks. Preview grammar, geometry, palette, fill alpha and multiplicity remain exact; unknown or incomplete previews refuse"
+scope = "Three layer scopes with circles and an empty drawing; independent native readback after a move and relocated source-only reconstruction. A same-grid moved Package may pass the bounded QuickViewJson source-only rebuild and ordinary-save byte comparison when the complete payload and attachment metadata match. The combined Package Geometry/ETCH fixture remains a refusal because its preview is incomplete and copper ownership is unresolved. Guarded Max Save/Reload and independent same-layer sources are separate checks. Preview grammar, geometry, palette, fill alpha and multiplicity remain exact; unknown or incomplete previews refuse"
 profile = "Not reported"
 limitation = "Preview grammar, geometry, palette, fill alpha and multiplicity remain exact."
 

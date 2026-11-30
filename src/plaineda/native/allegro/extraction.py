@@ -3,6 +3,7 @@
 import os
 import re
 from contextlib import suppress
+from dataclasses import dataclass
 from dataclasses import replace as dataclass_replace
 from datetime import datetime
 from pathlib import Path
@@ -32,10 +33,11 @@ from plaineda.native.allegro import (
     vias,
 )
 from plaineda.native.allegro.artwork_plan import point
-from plaineda.native.allegro.attachment_reader import capture
+from plaineda.native.allegro.attachment_reader import Attachment, capture
 from plaineda.native.allegro.attachment_reader import read as read_attachments
 from plaineda.native.allegro.build import (
     NATIVE_UNITS,
+    BuildResult,
     build,
     require_certified_accuracy,
     verification_report,
@@ -89,6 +91,282 @@ _DEBUG_STAGES = frozenset(
         "generation_2_comparison",
     }
 )
+
+
+@dataclass(frozen=True)
+class QuickViewJsonProof:
+    """Evidence that an input QuickView payload came from a rebuilt source closure."""
+
+    source_digest: str
+    source_id: EntityId
+    source_name: str
+    source_units: Units
+    design_type: tuple[str, str]
+    input_sha256: str
+    candidate_sha256: str
+    revision: int
+    protected: bool
+    save: str
+
+    def applies(
+        self,
+        source_digest: str | None,
+        original: Observation,
+        decoded: Decoded,
+        attachment: Attachment,
+    ) -> bool:
+        """Keep a proof tied to the source and attachment it actually checked."""
+        return bool(
+            attachment.name == "_QuickViewJson"
+            and attachment.file is not None
+            and (source_digest is None or source_digest == self.source_digest)
+            and decoded.sources.id == self.source_id
+            and decoded.sources.name == self.source_name
+            and decoded.sources.units == self.source_units
+            and original.design_type == self.design_type
+            and attachment.revision == self.revision
+            and attachment.protected == self.protected
+            and attachment.materialized_sha256 == self.input_sha256
+            and self.input_sha256 == self.candidate_sha256
+        )
+
+
+def _quickview_attachment(attachments: tuple[Attachment, ...]) -> Attachment | None:
+    return next((item for item in attachments if item.name == "_QuickViewJson"), None)
+
+
+def _quickview_candidate(
+    candidate: Path,
+    original: Observation,
+    decoded: Decoded,
+    input_attachment: Attachment,
+    directory: Path,
+    runtime: Runtime,
+    artifact: EntityId,
+    name: str,
+) -> tuple[bool, str, Attachment | None, str | None]:
+    """Independently reopen a candidate and compare its complete preview payload."""
+    input_file = input_attachment.file
+    if input_file is None:
+        return False, "UNPROVEN: input QuickViewJson payload was not materialized", None, None
+    try:
+        candidate_observation = observe(
+            candidate,
+            directory / "observation",
+            runtime,
+            supplement_string_property_ranges=True,
+        )
+        candidate_decoded = _decode(
+            candidate,
+            candidate_observation,
+            directory / "source",
+            runtime,
+            artifact,
+            name,
+        )
+        normalizations = verify(
+            decoded.sources,
+            candidate_decoded.sources,
+            master_frames=candidate_decoded.master_frames,
+        )
+    except PlainEDAError as error:
+        return (
+            False,
+            f"UNPROVEN: candidate source comparison failed: {error.diagnostic.message}",
+            None,
+            None,
+        )
+    if (
+        candidate_observation.design_type != original.design_type
+        or len(candidate_observation.objects) != len(original.objects)
+        or normalizations
+    ):
+        return (
+            False,
+            "UNPROVEN: candidate changed design facts or canonical source values",
+            None,
+            None,
+        )
+
+    candidate_attachments = capture(candidate, directory / "attachments", runtime)
+    candidate_attachment = _quickview_attachment(candidate_attachments)
+    if candidate_attachment is None or candidate_attachment.file is None:
+        return (
+            False,
+            "UNPROVEN: candidate did not materialize _QuickViewJson",
+            candidate_attachment,
+            None,
+        )
+    if (
+        candidate_attachment.revision != input_attachment.revision
+        or candidate_attachment.protected != input_attachment.protected
+    ):
+        return (
+            False,
+            "UNPROVEN: candidate QuickViewJson metadata differs from input",
+            candidate_attachment,
+            None,
+        )
+    try:
+        input_payload = input_file.read_bytes()
+        candidate_payload = candidate_attachment.file.read_bytes()
+    except OSError:
+        return (
+            False,
+            "UNPROVEN: candidate QuickViewJson payload could not be read",
+            candidate_attachment,
+            None,
+        )
+    if input_payload != candidate_payload:
+        return (
+            False,
+            "UNPROVEN: candidate QuickViewJson bytes differ from input",
+            candidate_attachment,
+            candidate_payload.hex(),
+        )
+    return (
+        True,
+        "VERIFIED: source reconstruction reproduced the complete QuickViewJson payload",
+        candidate_attachment,
+        candidate_payload.hex(),
+    )
+
+
+def _reconstruct_quickview_json(
+    source: Path,
+    authored: Sources,
+    original: Observation,
+    decoded: Decoded,
+    attachments: tuple[Attachment, ...],
+    directory: Path,
+    runtime: Runtime,
+    artifact: EntityId,
+    name: str,
+    *,
+    first_destination: Path | None = None,
+) -> tuple[QuickViewJsonProof | None, BuildResult | None, str]:
+    """Use only the decoded source closure to prove a moved QuickView payload."""
+    input_attachment = _quickview_attachment(attachments)
+    if input_attachment is None:
+        return None, None, "NOT_REQUIRED: source has no _QuickViewJson attachment"
+    if input_attachment.file is None:
+        return None, None, "UNPROVEN: Allegro did not materialize the input _QuickViewJson payload"
+    if original.design_type != ("SYMBOL", "PACKAGE"):
+        return None, None, "UNPROVEN: QuickView reconstruction is limited to Package symbols"
+    if authored.units != decoded.sources.units:
+        return None, None, "UNPROVEN: QuickView reconstruction requires the observed source grid"
+
+    source_digest = content_digest(source)
+    reconstruction = directory / "quickview-reconstruction"
+    reconstruction.mkdir(parents=True, exist_ok=True)
+    try:
+        package = authored.write(reconstruction / "canonical", reconstruction / "source-state")
+        built = build(
+            package,
+            first_destination or reconstruction / "source.dra",
+            reconstruction / "build-state",
+            runtime,
+        )
+    except (OSError, PlainEDAError) as error:
+        reason = error.diagnostic.message if isinstance(error, PlainEDAError) else str(error)
+        return None, None, f"UNPROVEN: source-only QuickView reconstruction failed: {reason}"
+
+    candidate_ok, reason, candidate_attachment, candidate_hex = _quickview_candidate(
+        built.output,
+        original,
+        decoded,
+        input_attachment,
+        reconstruction / "source-candidate",
+        runtime,
+        artifact,
+        name,
+    )
+    if candidate_ok and candidate_attachment is not None and candidate_hex is not None:
+        if content_digest(source) != source_digest:
+            raise PlainEDAError(
+                "INPUT_CHANGED", "Native QuickView reconstruction changed its input DRA."
+            )
+        return (
+            QuickViewJsonProof(
+                source_digest,
+                decoded.sources.id,
+                decoded.sources.name,
+                decoded.sources.units,
+                original.design_type,
+                input_attachment.materialized_sha256 or "",
+                candidate_attachment.materialized_sha256 or "",
+                input_attachment.revision,
+                input_attachment.protected,
+                "source-build",
+            ),
+            built,
+            reason,
+        )
+
+    # Allegro's fresh build uses the fixed plaineda_build name. An ordinary
+    # save of input.dra is the only characterized route that can retain an
+    # existing QuickView label and row order.
+    save_code = (
+        '(unless (axlSaveDesign ?design "result.dra" ?noMru t ?noConfirm t) '
+        '(error "QUICKVIEW_RECONSTRUCTION_SAVE_FAILED"))\n'
+        + (Path(__file__).parent / "resources/attachments.il").read_text(encoding="utf-8")
+    )
+    save_directory = reconstruction / "ordinary-save"
+    try:
+        save_runtime = dataclass_replace(runtime, artifact_tier="full")
+        run = save_runtime.run(
+            save_directory,
+            save_code,
+            source=built.output,
+            required=(
+                "axlSaveDesign",
+                "axlGetAllAttachmentNames",
+                "axlGetAttachment",
+                "axlOSFileCopy",
+            ),
+        )
+    except (OSError, PlainEDAError) as error:
+        detail = error.diagnostic.message if isinstance(error, PlainEDAError) else str(error)
+        return None, built, f"{reason}; UNPROVEN: ordinary reconstruction save failed: {detail}"
+    saved = run.directory / "result.dra"
+    if not saved.is_file():
+        return (
+            None,
+            built,
+            f"{reason}; UNPROVEN: ordinary reconstruction save produced no result.dra",
+        )
+    candidate_ok, saved_reason, candidate_attachment, candidate_hex = _quickview_candidate(
+        saved,
+        original,
+        decoded,
+        input_attachment,
+        reconstruction / "saved-candidate",
+        save_runtime,
+        artifact,
+        name,
+    )
+    if not candidate_ok or candidate_attachment is None or candidate_hex is None:
+        return None, built, f"{reason}; {saved_reason}"
+    if content_digest(source) != source_digest:
+        raise PlainEDAError(
+            "INPUT_CHANGED", "Native QuickView reconstruction changed its input DRA."
+        )
+    return (
+        QuickViewJsonProof(
+            source_digest,
+            decoded.sources.id,
+            decoded.sources.name,
+            decoded.sources.units,
+            original.design_type,
+            input_attachment.materialized_sha256 or "",
+            candidate_attachment.materialized_sha256 or "",
+            input_attachment.revision,
+            input_attachment.protected,
+            "ordinary-save",
+        ),
+        built,
+        saved_reason,
+    )
 
 
 class _ExtractionReport:
@@ -814,6 +1092,39 @@ def _extract(
     reporter.begin("preservation_audit")
     attachments = capture(source, diagnostics / "original-attachments", runtime)
     defaults = capture(native_default, diagnostics / "default-attachments", runtime)
+    input_quickview = _quickview_attachment(attachments)
+    quickview_json_proof: QuickViewJsonProof | None = None
+    quickview_first_build: BuildResult | None = None
+    if input_quickview is not None and input_quickview.file is not None:
+        direct_quickview = foreign_attachments.generated_preview(
+            "_QuickViewJson",
+            input_quickview.file.read_bytes(),
+            observed,
+            decoded,
+        )
+        if direct_quickview:
+            quickview_json_reason = "DIRECT: input QuickViewJson matches the decoded source"
+        else:
+            quickview_json_proof, quickview_first_build, quickview_json_reason = (
+                _reconstruct_quickview_json(
+                    source,
+                    authored,
+                    observed,
+                    decoded,
+                    attachments,
+                    diagnostics,
+                    runtime,
+                    artifact,
+                    name,
+                    first_destination=(diagnostics / "first.dra" if mode == "debug" else None),
+                )
+            )
+    else:
+        quickview_json_reason = (
+            "NOT_REQUIRED: source has no materialized _QuickViewJson attachment"
+            if input_quickview is None
+            else "UNPROVEN: Allegro did not materialize the input _QuickViewJson payload"
+        )
     quickview_verified, quickview_reason, quickview_sha256 = _regenerate_quickview_graph(
         source,
         observed,
@@ -826,6 +1137,13 @@ def _extract(
     )
     reporter.values(
         {
+            "quickview_json_reconstruction": quickview_json_reason,
+            "quickview_json_reconstruction_candidate": (
+                quickview_json_proof.save if quickview_json_proof is not None else ""
+            ),
+            "quickview_json_reconstruction_preview_sha256": (
+                quickview_json_proof.candidate_sha256 if quickview_json_proof is not None else ""
+            ),
             "quickview_graph_regeneration": quickview_reason,
             "quickview_graph_regenerated_preview_sha256": quickview_sha256 or "",
         }
@@ -854,6 +1172,8 @@ def _extract(
         defaults,
         via_verification=via_verification,
         quickview_graph_regenerated=quickview_verified,
+        quickview_json_reconstruction=quickview_json_proof,
+        source_digest=fingerprint,
     )
     report = diagnostics / "preservation.toml"
     report.write_text(dumps(audit.document()), encoding="utf-8")
@@ -887,7 +1207,7 @@ def _extract(
     package = authored.write(diagnostics / "canonical", proof_state)
     reporter.complete("generation_1_source_write")
     reporter.begin("generation_1_build")
-    first = build(package, diagnostics / "first.dra", proof_state, runtime)
+    first = quickview_first_build or build(package, diagnostics / "first.dra", proof_state, runtime)
     reporter.complete("generation_1_build")
     reporter.begin("generation_1_reopen")
     reopened = observe(
@@ -945,6 +1265,8 @@ def _extract(
             step_verification=proof,
             via_verification=via_proof,
             quickview_graph_regenerated=quickview_verified,
+            quickview_json_reconstruction=quickview_json_proof,
+            source_digest=fingerprint,
         )
         report.write_text(dumps(audit.document()), encoding="utf-8")
         audit.require(str(report))

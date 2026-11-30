@@ -244,3 +244,5 @@ The following implementation values are not additional authored identities:
 
 Removed selectors remain accepted only at the compatibility decoder boundary. Canonical writers never emit them.
 Unknown relation identity is bounded to its unresolved native assignment semantics; it is not permission to infer or repair those semantics.
+
+The Allegro `_QuickViewJson` preview is derived presentation, not an authored identity or source attachment. For an unmatched same-grid Package preview, extraction can establish this only by comparing complete payload bytes from an independently reopened source-only rebuild (or its one ordinary save), with source and attachment metadata bound to that candidate. Other unresolved native owners remain preservation failures.
