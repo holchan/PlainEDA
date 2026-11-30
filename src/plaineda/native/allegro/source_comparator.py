@@ -8,7 +8,7 @@ from typing import TypeVar
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import canonical_json
 from plaineda.core.values import EntityId
-from plaineda.footprint.artwork import Artwork, Entity, Point, entity_data
+from plaineda.footprint.artwork import Artwork, Circle, Entity, Point, entity_data
 from plaineda.footprint.artwork_io import by_layer
 from plaineda.footprint.constraints import Constraints
 from plaineda.footprint.contacts import (
@@ -23,6 +23,7 @@ from plaineda.footprint.recipe_comparison import comparison_recipes
 from plaineda.footprint.sources import Sources
 from plaineda.footprint.technology import Technology
 from plaineda.native.allegro import step
+from plaineda.native.allegro.artwork_relationships import mismatch as relationship_mismatch
 from plaineda.native.allegro.geometry_comparator import Normalization
 from plaineda.native.allegro.geometry_comparator import verify as verify_geometry
 from plaineda.native.allegro.registered_geometry import verify as verify_registered
@@ -94,12 +95,24 @@ def artwork(
     candidate_count = 0
     edge_visits = 0
 
+    def visit_edge() -> None:
+        nonlocal edge_visits
+        edge_visits += 1
+        if edge_visits > ARTWORK_MATCH_EDGE_VISIT_LIMIT:
+            raise PlainEDAError(
+                "NATIVE_MATCH_COMPLEXITY",
+                "Artwork matching exceeded its traversal limit.",
+                source.id,
+                "Reduce the ambiguous normalized geometry and retry the comparison.",
+            )
+
     def perfect_matching(
         expected: Sequence[MatchItem],
         actual: Sequence[MatchItem],
         compatible: Callable[[MatchItem, MatchItem], tuple[Normalization, ...] | None],
+        pairwise: Callable[[MatchItem, MatchItem, MatchItem, MatchItem], bool] | None = None,
     ) -> tuple[tuple[int, int, tuple[Normalization, ...]], ...] | None:
-        nonlocal candidate_count, edge_visits
+        nonlocal candidate_count
         if len(expected) != len(actual):
             return None
         edges: dict[int, list[tuple[int, tuple[Normalization, ...]]]] = {}
@@ -121,6 +134,52 @@ def artwork(
                 return None
             edges[left_index] = candidates
 
+        if pairwise is not None:
+            # A void's eligibility can depend on its sibling's correspondence.
+            # Search the same candidate graph with relationship constraints,
+            # charging both traversal and pair checks to the existing budget.
+            order = sorted(edges, key=lambda index: len(edges[index]))
+            selected: list[tuple[int, int, tuple[Normalization, ...]]] = []
+            positions = [0] * len(order)
+            used: set[int] = set()
+            depth = 0
+            while depth < len(order):
+                left_index = order[depth]
+                candidates = edges[left_index]
+                found = False
+                while positions[depth] < len(candidates):
+                    right_index, records = candidates[positions[depth]]
+                    positions[depth] += 1
+                    visit_edge()
+                    if right_index in used:
+                        continue
+                    eligible = True
+                    for previous_left, previous_right, _ in selected:
+                        visit_edge()
+                        if not pairwise(
+                            expected[previous_left],
+                            actual[previous_right],
+                            expected[left_index],
+                            actual[right_index],
+                        ):
+                            eligible = False
+                            break
+                    if eligible:
+                        selected.append((left_index, right_index, records))
+                        used.add(right_index)
+                        depth += 1
+                        found = True
+                        break
+                if found:
+                    continue
+                positions[depth] = 0
+                if depth == 0:
+                    return None
+                depth -= 1
+                _, previous_right, _ = selected.pop()
+                used.remove(previous_right)
+            return tuple(sorted(selected))
+
         matched_right: dict[int, int] = {}
         matched_left: dict[int, int] = {}
         for start in sorted(edges, key=lambda index: len(edges[index])):
@@ -131,14 +190,7 @@ def artwork(
             while pending and free_right is None:
                 left_index = pending.popleft()
                 for right_index, _ in edges[left_index]:
-                    edge_visits += 1
-                    if edge_visits > ARTWORK_MATCH_EDGE_VISIT_LIMIT:
-                        raise PlainEDAError(
-                            "NATIVE_MATCH_COMPLEXITY",
-                            "Artwork matching exceeded its traversal limit.",
-                            source.id,
-                            "Reduce the ambiguous normalized geometry and retry the comparison.",
-                        )
+                    visit_edge()
                     if right_index in predecessor:
                         continue
                     predecessor[right_index] = left_index
@@ -249,6 +301,31 @@ def artwork(
 
     expected_bundles = bundles(source)
     actual_bundles = bundles(observed)
+    relationship_failures: list[PlainEDAError] = []
+    source_indices = {id(entity): index for index, entity in enumerate(source.entities)}
+    observed_indices = {id(entity): index for index, entity in enumerate(observed.entities)}
+
+    def occurrence(pair: tuple[Entity, Entity]) -> str:
+        expected, actual = pair
+        return (
+            f"{expected.kind.value} entities[{source_indices[id(expected)]}]"
+            f" -> observed.entities[{observed_indices[id(actual)]}]"
+        )
+
+    def preserves_relationship(
+        left: tuple[Entity, Entity], right: tuple[Entity, Entity], owner: tuple[Entity, Entity]
+    ) -> bool:
+        failure = relationship_mismatch(
+            left,
+            right,
+            f"{source.id}: owner {occurrence(owner)}; left {occurrence(left)}; "
+            f"right {occurrence(right)}",
+        )
+        if failure is not None:
+            if not relationship_failures:
+                relationship_failures.append(failure)
+            return False
+        return True
 
     def bundle_signature(bundle: tuple[Entity, tuple[Entity, ...]]) -> str:
         owner, children = bundle
@@ -272,22 +349,41 @@ def artwork(
         if owner_result is None:
             return None
         owner_pairs: list[tuple[Entity, Entity]] = [(expected_owner, actual_owner)]
-        child_groups: dict[str, list[Entity]] = {}
-        for child in actual_children:
-            child_groups.setdefault(entity_owner_signature(child), []).append(child)
         normalized = list(owner_result)
-        for signature in sorted({entity_owner_signature(child) for child in expected_children}):
-            expected_group = tuple(
-                child for child in expected_children if entity_owner_signature(child) == signature
-            )
-            actual_group = tuple(child_groups.get(signature, ()))
-            child_match = perfect_matching(expected_group, actual_group, geometry_normalizations)
-            if child_match is None:
+
+        def child_compatible(left: Entity, right: Entity) -> tuple[Normalization, ...] | None:
+            if entity_owner_signature(left) != entity_owner_signature(right):
                 return None
-            if len(expected_group) == 1 and len(actual_group) == 1:
-                left, right, _ = child_match[0]
-                owner_pairs.append((expected_group[left], actual_group[right]))
-            normalized.extend(item for _, _, records in child_match for item in records)
+            result = geometry_normalizations(left, right)
+            if result is None or not preserves_relationship(
+                owner_pairs[0], (left, right), owner_pairs[0]
+            ):
+                return None
+            return result
+
+        def siblings_compatible(a: Entity, b: Entity, c: Entity, d: Entity) -> bool:
+            if not isinstance(a.geometry, Circle) or not isinstance(c.geometry, Circle):
+                return True
+            return preserves_relationship((a, b), (c, d), owner_pairs[0])
+
+        child_match = perfect_matching(
+            expected_children,
+            actual_children,
+            child_compatible,
+            siblings_compatible if len(expected_children) > 1 else None,
+        )
+        if child_match is None:
+            return None
+        for left, right, records in child_match:
+            if (
+                sum(
+                    entity_owner_signature(child) == entity_owner_signature(expected_children[left])
+                    for child in expected_children
+                )
+                == 1
+            ):
+                owner_pairs.append((expected_children[left], actual_children[right]))
+            normalized.extend(records)
         if owner_sink is not None:
             # This function is called with a sink only for a unique bundle.
             # Equivalent duplicate child occurrences remain a multiset and
@@ -306,10 +402,13 @@ def artwork(
 
     normalized: list[Normalization] = []
     for signature in sorted(expected_groups):
+        relationship_failures.clear()
         matched = perfect_matching(
             expected_groups[signature], actual_groups[signature], compare_bundle
         )
         if matched is None:
+            if relationship_failures:
+                raise relationship_failures[0]
             raise PlainEDAError("NATIVE_SOURCE_MISMATCH", "Artwork owner or geometry differs.")
         if matched_owners is not None and len(expected_groups[signature]) == 1:
             left, right, _ = matched[0]

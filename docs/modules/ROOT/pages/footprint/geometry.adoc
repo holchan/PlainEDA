@@ -70,6 +70,28 @@ Geometric containment alone is not a reliable parent selector because a void can
 
 Ambiguous parent reconstruction is a hard failure unless an explicit relation resolves it.
 
+Allegro save/reopen can normalize a circle radius within two binary64 ULPs at
+the center/radius magnitude, strictly below half a drawing-grid step.
+An accepted change is reported as `CANONICALIZED_EQUIVALENT` with the source
+radius, independently reopened radius and scalar bound. Centers and other
+semantic state remain exact.
+
+The scalar allowance also requires unchanged void relationships under the
+same occurrence correspondence used for geometry comparison. A changed
+circular owner is checked against each owned void; a changed circular void
+is checked against its explicit owner and circular siblings. Circle pairs
+retain separation, external and internal tangency, crossing, containment
+direction and coincidence using exact squared distances. A circle and a
+supported closed Line/Arc boundary retain strict containment through the
+shared boundary predicate. An authored tangency reproduced exactly compares
+equal; normalization that creates or removes contact does not.
+
+A changed relationship fails with located `NATIVE_VOID_MISMATCH`, identifying
+the layer, owner and affected void occurrences, changed radii and relation
+states. Both the independently reopened DRA and the package definition loaded
+from a staged compiled library must pass before publication, including replacement
+of an existing library.
+
 == Electrical topology
 
 ETCH geometry can participate in nets, branches, and connectivity.
