@@ -416,11 +416,15 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
                 "with its own semantic key.",
             )
         owner = graph.owner(row, path)
-        manifest = graph.resolve_table(
-            selected, owner=owner, expected_schema="plaineda/footprint/1", allow_compose=False
-        )
-        context = graph.owner(manifest, owner)
-        footprint = read_footprint(context, graph=graph, manifest=manifest)
+        with graph.scope() as selection_scope:
+            graph.observe(owner)
+            manifest = graph.resolve_table(
+                selected, owner=owner, expected_schema="plaineda/footprint/1", allow_compose=False
+            )
+            context = graph.owner(manifest, owner)
+            footprint = read_footprint(
+                context, graph=graph, manifest=manifest, selection_scope=selection_scope
+            )
         definitions.append(m.FootprintDefinition(footprint.id, footprint, selected))
         if isinstance(selected, Ref):
             refs.append(("footprints", footprint.id.value, selected, context))

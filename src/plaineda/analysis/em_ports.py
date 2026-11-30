@@ -16,7 +16,6 @@ from plaineda.analysis.port_geometry import (
     Box,
     PortGeometry,
     array,
-    decimal,
     fail,
     parse,
     record,
@@ -27,6 +26,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, freeze, table
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import Ref, SourceGraph
+from plaineda.core.values import decimal_from_fraction
 
 
 @dataclass(frozen=True)
@@ -200,15 +200,15 @@ def port_document(port: LumpedPort) -> Table:
                 "reference_impedance": {"value": port.impedance, "unit": "ohm"},
                 "surface": {
                     "sheet": port.sheet,
-                    "min_mm": tuple(map(decimal, face.low)),
-                    "max_mm": tuple(map(decimal, face.high)),
-                    "area_mm2": decimal(
+                    "min_mm": tuple(map(decimal_from_fraction, face.low)),
+                    "max_mm": tuple(map(decimal_from_fraction, face.high)),
+                    "area_mm2": decimal_from_fraction(
                         Fraction(prod(face.high[i] - face.low[i] for i in face.axes))
                     ),
                 },
                 "line": {
-                    "from_mm": tuple(map(decimal, port.start)),
-                    "to_mm": tuple(map(decimal, port.end)),
+                    "from_mm": tuple(map(decimal_from_fraction, port.start)),
+                    "to_mm": tuple(map(decimal_from_fraction, port.end)),
                 },
             }
         )

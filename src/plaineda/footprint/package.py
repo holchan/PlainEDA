@@ -843,6 +843,7 @@ def read(
     location: Path | None = None,
     graph: SourceGraph | None = None,
     manifest: Table | None = None,
+    selection_scope: SourceScope | None = None,
 ) -> Footprint:
     """Resolve all declared sections and assets, then validate cross-owner relationships."""
     manifest_path = (root if root.is_file() else root / "footprint.toml").resolve()
@@ -863,7 +864,7 @@ def read(
     )
     with graph.scope() as scope:
         graph.observe(manifest_path)
-        return _read(root, manifest_path, resolver, graph, scope, manifest)
+        return _read(root, manifest_path, resolver, graph, selection_scope or scope, manifest)
 
 
 def _read(
@@ -1123,9 +1124,8 @@ def _read(
         payload = graph.read_bytes(path)
         inputs[path] = graph.observe(path)
         assets.append(Asset(text(item.get("id")), path, hashlib.sha256(payload).hexdigest()))
-    # A standalone load retains guards established by its caller's resolver or
-    # directory selection. Nested already-resolved definitions are protected by
-    # the parent's aggregate snapshot and retain only their own consumed closure.
+    # Standalone loads retain caller selection guards. Embedded definitions retain
+    # the selection scope supplied by their owner, including forwarding documents.
     snapshot = graph.snapshot(scope) if nested else graph.snapshot()
     inputs.update(snapshot.publication_inputs)
     result = Footprint(

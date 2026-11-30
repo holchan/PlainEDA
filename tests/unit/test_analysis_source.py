@@ -61,6 +61,122 @@ class AnalysisSourceTests(unittest.TestCase):
             status = main(arguments)
         return status, json.loads(output.getvalue())
 
+    def port_geometry_chain(self, root: Path) -> tuple[Path, Path, Path]:
+        shutil.copytree(FIXTURE.parent / "em-ports", root)
+        entry = root / "top.toml"
+        intermediate = root / "links/port.toml"
+        intermediate.parent.mkdir()
+        entry.write_text('ref = "links/port.toml"\n', encoding="utf-8")
+        intermediate.write_text('ref = "../geometry/launch.toml"\n', encoding="utf-8")
+        return entry, intermediate, root / "geometry/launch.toml"
+
+    def test_forwarded_port_geometry_public_operations_and_origins(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="forwarded port geometry ") as temporary:
+            entry, intermediate, geometry = self.port_geometry_chain(Path(temporary) / "em")
+            for path in (geometry, entry):
+                self.assertEqual(self.validate_json(path, portable=True)[0], 0)
+            direct = self.application.load(geometry, context(), portable=True)
+            forwarded = self.application.load(entry, context(), portable=True)
+            self.assertEqual(forwarded.display, direct.display)
+            self.assertEqual(forwarded.semantic, direct.semantic)
+            self.assertEqual({row.path for row in direct.snapshot.inputs}, {geometry.resolve()})
+            self.assertEqual(
+                {row.path for row in forwarded.snapshot.inputs},
+                {entry.resolve(), intermediate.resolve(), geometry.resolve()},
+            )
+            for edge in (
+                Edge(str(entry.resolve()), str(intermediate.resolve()), "ref"),
+                Edge(str(intermediate.resolve()), str(geometry.resolve()), "ref"),
+            ):
+                self.assertIn(edge, forwarded.snapshot.edges)
+                self.assertNotIn(edge, direct.snapshot.edges)
+            inspections = []
+            for arguments in (
+                ["diff", str(geometry), str(entry), "--json"],
+                ["inspect", str(geometry), "--json"],
+                ["inspect", str(entry), "--json"],
+                ["why", str(entry), "conductors.SIG.max", "--json"],
+            ):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    status = main(arguments)
+                self.assertEqual(status, 0, output.getvalue())
+                if arguments[0] == "inspect":
+                    inspections.append(json.loads(output.getvalue(), parse_float=Decimal))
+                if arguments[0] == "why":
+                    reading = json.loads(output.getvalue(), parse_float=Decimal)
+                    self.assertEqual(reading["value"], [10, 1, Decimal("1.2")])
+                    self.assertEqual(reading["origins"][-1]["source"], str(geometry.resolve()))
+                    self.assertEqual(reading["origins"][-1]["field"], "conductors.SIG.max")
+                    self.assertEqual(reading["origins"][-1]["category"], "shared-ref")
+            self.assertEqual(len(inspections), 2)
+            self.assertEqual(inspections[0], inspections[1])
+            self.assertEqual(forwarded.display.require("length_unit"), "mm")
+
+    def test_forwarded_port_geometry_snapshot_and_portability(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="forwarded port snapshot ") as temporary:
+            entry, intermediate, geometry = self.port_geometry_chain(Path(temporary) / "em")
+            direct = self.application.load(geometry, context(), portable=True)
+            forwarded = self.application.load(entry, context(), portable=True)
+            intermediate.write_text(
+                intermediate.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8"
+            )
+            with self.assertRaises(PlainEDAError) as changed:
+                forwarded.snapshot.verify()
+            self.assertEqual(changed.exception.diagnostic.code, "INPUT_CHANGED")
+            self.assertEqual(changed.exception.diagnostic.location, str(intermediate.resolve()))
+            direct.snapshot.verify()
+            intermediate.write_text(f'ref = "{geometry.as_posix()}"\n', encoding="utf-8")
+            status, diagnostic = self.validate_json(entry, portable=True)
+            self.assertEqual(status, 1)
+            self.assertEqual(diagnostic["error"], "NONPORTABLE_REFERENCE")
+
+    def test_forwarded_port_geometry_diagnostics_and_authored_face_order(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="forwarded port faces ") as temporary:
+            entry, _, geometry = self.port_geometry_chain(Path(temporary) / "em")
+            original = geometry.read_text(encoding="utf-8")
+            geometry.write_text(
+                original.replace("max = [10000, 1000, 1200]\n", ""), encoding="utf-8"
+            )
+            expected = self.validate_json(geometry, portable=True)
+            self.assertEqual(expected[0], 1)
+            self.assertEqual(expected[1]["error"], "MISSING_FIELD")
+            self.assertEqual(expected[1]["location"], f"{geometry.resolve()}:conductors.SIG.max")
+            self.assertEqual(self.validate_json(entry, portable=True), expected)
+            geometry.write_text(original, encoding="utf-8")
+            before = self.application.load(geometry, context(), portable=True)
+            first = "  { min = [0, -1000, 0], max = [0, 1000, 1000] },"
+            second = "  { min = [10000, -1000, 0], max = [10000, 1000, 1000] },"
+            geometry.write_text(
+                original.replace(first + "\n" + second, second + "\n" + first), encoding="utf-8"
+            )
+            direct = self.application.load(geometry, context(), portable=True)
+            forwarded = self.application.load(entry, context(), portable=True)
+            self.assertEqual(direct.display, forwarded.display)
+            self.assertNotEqual(before.display, direct.display)
+            self.assertEqual(before.semantic, direct.semantic)
+            self.assertEqual(direct.semantic, forwarded.semantic)
+            faces = sequence(
+                table(table(direct.display.require("sheets")).require("launch")).require("faces")
+            )
+            self.assertEqual(table(faces[0]).require("min"), (Decimal(10), Decimal(-1), Decimal(0)))
+
+    def test_resolved_schema_dispatch_preserves_dielectric_characterization(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="forwarded dielectric ") as temporary:
+            root = Path(temporary)
+            geometry = FIXTURE.parent / "board/studies/laminate.toml"
+            selected = root / "laminate.toml"
+            shutil.copyfile(geometry, selected)
+            entry = root / "top.toml"
+            entry.write_text('ref = "laminate.toml"\n', encoding="utf-8")
+            direct = self.application.load(selected, context(), portable=True)
+            forwarded = self.application.load(entry, context(), portable=True)
+            self.assertEqual(direct.display, forwarded.display)
+            self.assertEqual(direct.semantic, forwarded.semantic)
+            self.assertEqual(
+                direct.document.require("schema"), "plaineda/dielectric-characterization/1"
+            )
+
     def test_board_decoder_diagnostic_survives_dc_and_network_validation(self) -> None:
         fixture = FIXTURE.parent / "board"
         with tempfile.TemporaryDirectory(prefix="analysis board diagnostics ") as temporary:

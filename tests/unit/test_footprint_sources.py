@@ -44,6 +44,58 @@ from tests.support import temporary_directory
 
 
 class SourceSetTests(unittest.TestCase):
+    def test_required_profile_survives_source_writes_and_relocation(self):
+        with temporary_directory() as root:
+            authored = root / "authored"
+            shutil.copytree(ROOT / "docs/examples/footprint/contacts-basics", authored)
+            manifest = authored / "footprint.toml"
+            document = load(manifest)
+            manifest.write_text(
+                dumps(
+                    document.with_field(
+                        "requires",
+                        table(document.require("requires")).with_field(
+                            "allegro_profile", "25.1-2025-s011"
+                        ),
+                    )
+                ),
+                encoding="utf-8",
+            )
+            original = read(authored)
+            resolved = Sources.resolved(original)
+            self.assertEqual(resolved.allegro_profile, "25.1-2025-s011")
+            self.assertNotEqual(
+                resolved,
+                Sources.resolved(read(ROOT / "docs/examples/footprint/contacts-basics")),
+            )
+            resolved.write(root / "published", root / "state")
+            shutil.move(root / "published", root / "relocated")
+            shutil.rmtree(authored)
+            relocated = read(root / "relocated")
+            rewritten = Sources.resolved(relocated).write(root / "rewritten", root / "state")
+            for footprint in (original, relocated, rewritten):
+                self.assertEqual(
+                    table(footprint.manifest.require("requires")).require("allegro_profile"),
+                    "25.1-2025-s011",
+                )
+                with self.assertRaises(PlainEDAError) as caught:
+                    native_build_plan(footprint)
+                self.assertEqual(caught.exception.diagnostic.code, "PROFILE_NOT_FOUND")
+                self.assertEqual(caught.exception.diagnostic.location, "25.1-2025-s011")
+
+    def test_new_and_supported_sources_keep_current_profile(self):
+        with temporary_directory() as root:
+            empty = Sources.empty(EntityId("new"), "New", Units("mm", 4))
+            control = Sources.resolved(read(ROOT / "docs/examples/footprint/contacts-basics"))
+            for name, sources in (("empty", empty), ("control", control)):
+                output = sources.write(root / name, root / "state")
+                self.assertEqual(
+                    table(output.manifest.require("requires")).require("allegro_profile"),
+                    "25.1-2025-s010",
+                )
+                if name == "control":
+                    self.assertTrue(native_build_plan(output))
+
     def setUp(self):
         temporary = temporary_directory()
         self.root = temporary.__enter__()

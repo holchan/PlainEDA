@@ -118,7 +118,7 @@ def field_part(value: str) -> tuple[str, str]:
     if value.startswith('"'):
         field, end = _quoted(value, 0)
     else:
-        match = re.match(r"[A-Za-z_][A-Za-z0-9_-]*", value)
+        match = re.match(r"[A-Za-z0-9_-]+", value)
         if match is None:
             raise PlainEDAError("INVALID_EDIT_PATH", "Invalid field name.", value)
         field, end = match.group(), match.end()

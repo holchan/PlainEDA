@@ -4,7 +4,7 @@ import itertools
 import shutil
 import tempfile
 import unittest
-from decimal import Decimal, localcontext
+from decimal import Decimal, Inexact, InvalidOperation, Overflow, Rounded, localcontext
 from fractions import Fraction
 from pathlib import Path
 
@@ -342,6 +342,103 @@ class EmPortTests(unittest.TestCase):
         self.row_change(0, "surface", {"sheet": "launch", "at": ["0 ohm", "0 mm", "500 um"]})
         self.refusal("UNIT_DIMENSION_MISMATCH", "ports[0].surface.at[0]")
 
+    def assert_context_independent_reads(self):
+        paths = (self.geometry, self.path)
+        expected = tuple(
+            self.registry.load(path, application.Context(Resolver(())), portable=True)
+            for path in paths
+        )
+        expected_digests = tuple(digest(value.semantic) for value in expected)
+        for preset_flag in (False, True):
+            with self.subTest(preset_flag=preset_flag), localcontext() as context:
+                context.prec = 3
+                context.Emax = 0
+                context.Emin = -2
+                for signal in (Overflow, Inexact, Rounded):
+                    context.traps[signal] = True
+                context.clear_flags()
+                context.flags[InvalidOperation] = preset_flag
+                before = context.copy()
+                for path, baseline, expected_digest in zip(
+                    paths, expected, expected_digests, strict=True
+                ):
+                    actual = self.registry.load(
+                        path, application.Context(Resolver(())), portable=True
+                    )
+                    self.assertEqual(digest(actual.semantic), expected_digest)
+                    self.assertEqual(actual.display, baseline.display)
+                    self.assertEqual(context.flags, before.flags)
+                    self.assertEqual(context.traps, before.traps)
+                    self.assertEqual(
+                        (context.prec, context.Emax, context.Emin),
+                        (before.prec, before.Emax, before.Emin),
+                    )
+        return expected
+
+    def test_registry_exact_dimensions_ignore_decimal_context(self):
+        geometry, study = self.assert_context_independent_reads()
+        signal = table(table(geometry.display.require("conductors")).require("SIG"))
+        self.assertEqual(signal.require("max"), (10, 1, Decimal("1.2")))
+        output = self.ports(study)[1]
+        self.assertEqual(table(output.require("surface")).require("min_mm"), (10, -1, 0))
+        self.assertEqual(table(output.require("surface")).require("max_mm"), (10, 1, 1))
+        self.assertEqual(table(output.require("surface")).require("area_mm2"), 2)
+        self.assertEqual(table(output.require("line")).require("from_mm"), (10, 0, 0))
+        self.assertEqual(table(output.require("line")).require("to_mm"), (10, 0, 1))
+
+    def test_translated_midpoints_and_reversed_polarity_are_context_independent(self):
+        original = load(self.geometry)
+
+        def translate(value):
+            row = table(value)
+            for key in ("min", "max"):
+                point = list(sequence(row.require(key)))
+                point[1] = Decimal(point[1]) + Decimal("0.5")
+                row = row.with_field(key, tuple(point))
+            return row
+
+        conductors = table(original.require("conductors"))
+        self.change(
+            self.geometry,
+            "conductors",
+            Table(tuple((name, translate(box)) for name, box in conductors.entries)),
+        )
+        sheets = table(original.require("sheets"))
+        for name, sheet in sheets.entries:
+            faces = sequence(table(sheet).require("faces"))
+            self.change(self.geometry, f"sheets.{name}.faces", tuple(map(translate, faces)))
+        for index, x in enumerate(("0 mm", "10 mm")):
+            self.row_change(
+                index, "surface", {"sheet": "launch", "at": [x, "0.5 um", "500 um"]}
+            )
+        _, study = self.assert_context_independent_reads()
+        for port, x in zip(self.ports(study), (0, 10), strict=True):
+            self.assertEqual(table(port.require("surface")).require("area_mm2"), 2)
+            line = table(port.require("line"))
+            self.assertEqual(line.require("from_mm"), (x, Decimal("0.0005"), 0))
+            self.assertEqual(line.require("to_mm"), (x, Decimal("0.0005"), 1))
+        self.row_change(1, "positive", "REF")
+        self.row_change(1, "reference", "SIG")
+        _, reversed_study = self.assert_context_independent_reads()
+        self.assertNotEqual(digest(reversed_study.semantic), digest(study.semantic))
+        line = table(self.ports(reversed_study)[1].require("line"))
+        self.assertEqual(line.require("from_mm"), (10, Decimal("0.0005"), 1))
+        self.assertEqual(line.require("to_mm"), (10, Decimal("0.0005"), 0))
+
+    def test_standalone_face_order_is_physical_but_inspection_is_authored(self):
+        original, _ = self.assert_context_independent_reads()
+        sheets = table(original.display.require("sheets"))
+        original_faces = sequence(table(sheets.require("launch")).require("faces"))
+        raw = load(self.geometry)
+        faces = sequence(table(table(raw.require("sheets")).require("launch")).require("faces"))
+        self.change(self.geometry, "sheets.launch.faces", faces[::-1])
+        reordered, _ = self.assert_context_independent_reads()
+        self.assertEqual(digest(reordered.semantic), digest(original.semantic))
+        display_sheets = table(reordered.display.require("sheets"))
+        self.assertEqual(
+            table(display_sheets.require("launch")).require("faces"), original_faces[::-1]
+        )
+
     def test_identity_unknown_fields_and_positive_impedance(self):
         for field, value, code in (
             ("name", "INPUT", "PORT_NAME_DUPLICATE"),
@@ -415,7 +512,7 @@ class EmPortTests(unittest.TestCase):
         self.assertEqual(dumps(loads(serialized)), serialized)
 
     def test_terminating_fraction_output_preserves_every_digit(self):
-        from plaineda.analysis.port_geometry import decimal
+        from plaineda.core.values import decimal_from_fraction
 
         values = (
             Fraction(1, 2**100),
@@ -427,7 +524,7 @@ class EmPortTests(unittest.TestCase):
             context.prec = 2
             for value in values:
                 with self.subTest(value=value):
-                    self.assertEqual(Fraction(decimal(value)), value)
+                    self.assertEqual(Fraction(decimal_from_fraction(value)), value)
 
     def test_inspection_preserves_long_decimal_bounds_and_area(self):
         tiny = Decimal((0, tuple(map(int, str(5**100))), -100))

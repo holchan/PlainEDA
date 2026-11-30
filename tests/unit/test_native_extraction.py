@@ -942,8 +942,12 @@ class NativeExtractionTests(unittest.TestCase):
                     report_path = Path(caught.exception.diagnostic.report_path)
                     self.assertTrue(caught.exception.diagnostic.code)
                 report = load(report_path)
-                self.assertEqual(report.require("operation_status"), expected_status)
-                self.assertEqual(report.require("failed_stage"), expected_stage)
+                diagnostic = {
+                    key: report.get(key)
+                    for key in ("error_code", "error_message", "error_type", "failed_stage")
+                }
+                self.assertEqual(report.require("operation_status"), expected_status, diagnostic)
+                self.assertEqual(report.require("failed_stage"), expected_stage, diagnostic)
                 if failure_point == "stage_exception":
                     self.assertEqual(report.require("error_code"), "RuntimeError")
                     self.assertEqual(report.require("error_type"), "RuntimeError")

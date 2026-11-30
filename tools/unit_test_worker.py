@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -210,7 +211,14 @@ class UnitTestReportPlugin:
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(staged, self.partial_output)
+            for attempt in range(5):
+                try:
+                    os.replace(staged, self.partial_output)
+                    break
+                except PermissionError as exc:
+                    if getattr(exc, "winerror", None) not in {5, 32, 33} or attempt == 4:
+                        raise
+                    time.sleep(0.05)
         finally:
             staged.unlink(missing_ok=True)
 

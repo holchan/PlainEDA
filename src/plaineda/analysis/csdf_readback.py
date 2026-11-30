@@ -586,8 +586,14 @@ def read(raw: bytes) -> Waveform:
         if field.name in {"NODES", "FORMAT", "DGTLDATA"}:
             continue
         other = next((f for f in digital.header if f.name == field.name), None)
-        if other is None or field.value != other.value:
-            raise invalid(other.line if other else digital.line, f"section mismatch: {field.name}")
+        if other is None:
+            raise invalid(digital.line, f"section mismatch: {field.name}")
+        if field.name in {"TEMPERATURE", "XBEGIN", "XEND"}:
+            agrees = Decimal(field.value) == Decimal(other.value)
+        else:
+            agrees = field.value == other.value
+        if not agrees:
+            raise invalid(other.line, f"section mismatch: {field.name}")
     if {f.name for f in analog.header} != {f.name for f in digital.header}:
         raise invalid(digital.line, "section header field mismatch")
     return Waveform(raw, analog, digital)

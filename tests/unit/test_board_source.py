@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import unittest
 from dataclasses import replace
@@ -24,7 +25,7 @@ from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, dumps, freeze, sequence, table
 from plaineda.core.geometry import Arc, Circle, Line, Point
 from plaineda.core.geometry import Path as GeometryPath
-from plaineda.core.resolution import EMPTY_RESOLVER
+from plaineda.core.resolution import EMPTY_RESOLVER, Provider, Reference, Resolver
 from plaineda.core.source_graph import SourceGraph
 from plaineda.core.source_reference import ReferenceRequest
 from plaineda.core.values import EntityId, Units
@@ -32,7 +33,7 @@ from plaineda.footprint.contacts import Drill, Pad, Padstack
 from plaineda.footprint.package import read as read_footprint
 from plaineda.native.allegro.board.port import preflight as board_preflight
 from tests.fixtures.board_component import component_board, component_sources
-from tests.support import temporary_directory
+from tests.support import directory_junction, temporary_directory
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -2026,6 +2027,9 @@ class BoardSourceTests(unittest.TestCase):
                 {item.path.name for item in graph.snapshot(parent).inputs},
                 {"a.toml", "b.toml", "c.toml"},
             )
+            self.assertEqual(
+                {item.alias.name for item in graph.snapshot(child).path_bindings}, {"a.toml"}
+            )
             self.assertEqual(len(graph.snapshot(child).edges), 1)
             self.assertEqual(len(graph.snapshot().inputs), 3)
             write(root / "b.toml", table(freeze({"value": "changed middle"})))
@@ -2050,6 +2054,174 @@ class BoardSourceTests(unittest.TestCase):
             )
             with self.assertRaises(PlainEDAError):
                 second.snapshot.verify()
+
+    def test_embedded_footprint_scopes_isolate_directory_alias_in_both_orders(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse), temporary_directory() as root:
+                coupon = root / "coupon"
+                shutil.copytree(ROOT / "tests/fixtures/analysis/board/coupon", coupon)
+                alias = coupon / "board.sources/footprints/connector-2"
+                first = root / "connector-first"
+                second = root / "connector-second"
+                alias.rename(first)
+                shutil.copytree(first, second)
+                directory_junction(alias, first)
+                try:
+                    path = coupon / "board.toml"
+                    if reverse:
+                        document = SourceGraph().document(path)
+                        write(
+                            path,
+                            document.with_field(
+                                "footprints",
+                                tuple(reversed(sequence(document.require("footprints")))),
+                            ),
+                        )
+                    loaded = source.load(path)
+                    children = {item.id.value: item.footprint for item in loaded.value.footprints}
+                    for name, child in children.items():
+                        own = (
+                            first
+                            if name == "connector-2"
+                            else (coupon / "board.sources/footprints/r0402")
+                        )
+                        sibling = children["r0402" if name == "connector-2" else "connector-2"]
+                        expected = {path.resolve() for path in own.rglob("*.toml")} | {path}
+                        self.assertEqual({item.path for item in child.snapshot.inputs}, expected)
+                        self.assertEqual({item for item, _ in child.inputs}, expected)
+                        for binding in child.snapshot.path_bindings:
+                            self.assertFalse(binding.target.is_relative_to(sibling.root))
+                            self.assertFalse(binding.alias.is_relative_to(sibling.root))
+                        self.assertTrue(
+                            any(
+                                edge.owner == str(path)
+                                and edge.target == str(child.manifest_path)
+                                and edge.relationship == "file"
+                                for edge in child.snapshot.edges
+                            )
+                        )
+                        for edge in child.snapshot.edges:
+                            self.assertFalse(Path(edge.target).is_relative_to(sibling.root))
+                        self.assertEqual(
+                            child.snapshot.owned_sources(child.manifest_path), expected - {path}
+                        )
+                    alias.rmdir()
+                    directory_junction(alias, second)
+                    children["r0402"].snapshot.verify()
+                    for snapshot in (loaded.snapshot, children["connector-2"].snapshot):
+                        with self.assertRaises(PlainEDAError) as caught:
+                            snapshot.verify()
+                        self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+                        self.assertTrue(
+                            Path(caught.exception.diagnostic.location).is_relative_to(alias)
+                        )
+                finally:
+                    if alias.is_junction():
+                        alias.rmdir()
+
+    def test_embedded_forwarder_is_guarded_without_changing_semantic_digest(self):
+        with temporary_directory() as root:
+            coupon = root / "coupon"
+            shutil.copytree(ROOT / "tests/fixtures/analysis/board/coupon", coupon)
+            target = root / "shared/r0402"
+            shutil.copytree(
+                ROOT / "tests/fixtures/analysis/occurrence-contact/footprints/r0402", target
+            )
+            forwarder = coupon / "board.sources/footprints/r0402/footprint.toml"
+            locator = Path(os.path.relpath(target / "footprint.toml", forwarder.parent)).as_posix()
+            write(forwarder, table(freeze({"ref": locator})))
+            loaded = source.load(coupon / "board.toml")
+            child = next(
+                item.footprint for item in loaded.value.footprints if item.id.value == "r0402"
+            )
+            self.assertIn(forwarder, {item.path for item in child.snapshot.inputs})
+            self.assertTrue(
+                any(
+                    edge.owner == str(forwarder) and edge.relationship == "ref"
+                    for edge in child.snapshot.edges
+                )
+            )
+            before = child.semantic_digest
+            forwarder.write_text(
+                forwarder.read_text() + "\n# selection comment\n", encoding="utf-8"
+            )
+            for snapshot in (loaded.snapshot, child.snapshot):
+                with self.assertRaises(PlainEDAError) as caught:
+                    snapshot.verify()
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+                self.assertEqual(caught.exception.diagnostic.location, str(forwarder))
+            fresh = source.load(coupon / "board.toml")
+            self.assertEqual(
+                before,
+                next(
+                    item.footprint.semantic_digest
+                    for item in fresh.value.footprints
+                    if item.id.value == "r0402"
+                ),
+            )
+
+    def test_embedded_library_selection_guards_indexes_and_preserves_ref(self):
+        with temporary_directory() as root:
+            coupon = root / "coupon"
+            shutil.copytree(ROOT / "tests/fixtures/analysis/board/coupon", coupon)
+            library = root / "library"
+            library.mkdir()
+            missing = root / "missing"
+            missing.mkdir()
+            index = library / "plaineda-library.toml"
+            write(
+                index,
+                table(
+                    freeze(
+                        {
+                            "schema": "plaineda/library-index/1",
+                            "artifacts": [
+                                {
+                                    "id": "footprint:r0402",
+                                    "path": (
+                                        "../coupon/board.sources/footprints/"
+                                        "r0402/footprint.toml"
+                                    ),
+                                }
+                            ],
+                        }
+                    )
+                ),
+            )
+            resolver = Resolver((Provider("missing", missing), Provider("parts", library)))
+            path = coupon / "board.toml"
+            document = SourceGraph().document(path)
+            rows = tuple(
+                table(row).without("file").with_field("ref", "footprint:r0402")
+                if table(row).get("id") == "r0402"
+                else row
+                for row in sequence(document.require("footprints"))
+            )
+            write(path, document.with_field("footprints", rows))
+            loaded = source.load(path, graph=resolver.source_graph())
+            child = next(
+                item.footprint for item in loaded.value.footprints if item.id.value == "r0402"
+            )
+            for selected in (index, missing / "plaineda-library.toml"):
+                self.assertIn(selected, {item.path for item in child.snapshot.inputs})
+            self.assertTrue(any(edge.relationship == "library" for edge in child.snapshot.edges))
+            written = source.write_source(loaded.value, root / "written/board.toml")
+            reopened = source.load(written, graph=resolver.source_graph())
+            self.assertEqual(loaded.document, reopened.document)
+            ref = next(
+                item.relationship for item in reopened.value.footprints if item.id.value == "r0402"
+            )
+            self.assertEqual(ref.locator, "footprint:r0402")
+            standalone_graph = resolver.source_graph()
+            selected = resolver.artifact(Reference.parse("footprint:r0402"), standalone_graph)
+            standalone = read_footprint(selected, graph=standalone_graph)
+            self.assertEqual(child.semantic_state, standalone.semantic_state)
+            index.write_text(index.read_text() + "\n# index changed\n", encoding="utf-8")
+            for snapshot in (loaded.snapshot, child.snapshot, standalone.snapshot):
+                with self.assertRaises(PlainEDAError) as caught:
+                    snapshot.verify()
+                self.assertEqual(caught.exception.diagnostic.code, "INPUT_CHANGED")
+                self.assertEqual(caught.exception.diagnostic.location, str(index))
 
     def test_inline_footprint_writer_preserves_nested_shared_ref_and_excludes_board_siblings(self):
         with temporary_directory() as root:

@@ -3,12 +3,15 @@
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from pathlib import Path
+from shutil import copytree
 from unittest.mock import patch
 
 from plaineda.board import model as m
 from plaineda.board.placement import _native_grid, component_pin_position
+from plaineda.board.source import load, write_source
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.geometry import Point
+from plaineda.core.geometry import Line, Point
 from plaineda.core.values import Units
 from plaineda.footprint.sources import Sources
 from plaineda.native.allegro.board import components
@@ -19,6 +22,56 @@ from tests.unit.test_board_connections import edited, graph
 
 
 class BoardPlacementTests(unittest.TestCase):
+    def test_mixed_unit_membership_and_exact_endpoint_assertions(self):
+        with temporary_directory() as root:
+            example = (
+                Path(__file__).resolve().parents[2] / "docs/examples/board/native-local-component"
+            )
+            copytree(example, root / "input")
+            manifest = root / "input/board.toml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8").replace('units = "mm"', 'units = "mil"'),
+                encoding="utf-8",
+            )
+            board = load(manifest).value
+            board = replace(board, logical=m.BoardLogical(nets=(m.Net("A", pins=("R1.1",)),)))
+            restored = load(write_source(board, root / "output/board.toml")).value
+            self.assertEqual(restored.logical, board.logical)
+            self.assertEqual(restored.footprints[0].footprint.units, Units("mm", 4))
+            for offset, start in ((".5", ".3150"), (".508", "0")):
+                sources = Sources.resolved(board.footprints[0].footprint)
+                sources = replace(
+                    sources,
+                    pins=tuple(
+                        replace(pin, position=Point(D(offset) * sign, D(0)))
+                        for pin, sign in zip(sources.pins, (-1, 1), strict=True)
+                    ),
+                )
+                footprint = sources.write(root / offset, root / (offset + "-state"))
+                current = replace(
+                    board, footprints=(m.FootprintDefinition(footprint.id, footprint),)
+                )
+                route = m.Route(
+                    "A",
+                    "TOP",
+                    D(1),
+                    (m.RouteSegment(Line(Point(D(start), D(20)), Point(D(1), D(20)))),),
+                )
+                replace(current, routing=m.BoardRouting((route,)))
+                asserted = replace(route, start_pin="R1.1")
+                if offset == ".508":
+                    replace(current, routing=m.BoardRouting((asserted,)))
+                    asserted = replace(
+                        asserted,
+                        segments=(
+                            m.RouteSegment(Line(Point(D(".0001"), D(20)), Point(D(1), D(20)))),
+                        ),
+                    )
+                with self.assertRaises(PlainEDAError) as caught:
+                    replace(current, routing=m.BoardRouting((asserted,)))
+                self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_ROUTE_ENDPOINT")
+                self.assertIn("R1.1", caught.exception.diagnostic.location)
+
     def test_native_reader_refuses_geometry_only_mirrors_and_noncanonical_angles(self):
         observed = edited(
             graph(),

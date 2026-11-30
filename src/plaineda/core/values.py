@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation, localcontext
 from fractions import Fraction
 from pathlib import PurePosixPath
 
@@ -85,7 +85,7 @@ class Units:
 
     @property
     def quantum(self) -> Decimal:
-        return Decimal(1).scaleb(-self.accuracy)
+        return Decimal((0, (1,), -self.accuracy))
 
     def convert(self, value: Decimal, target: Units) -> Decimal:
         val = number(value)
@@ -93,20 +93,15 @@ class Units:
             raise PlainEDAError("INVALID_NUMBER", "A finite, bounded decimal is required.")
         if self.name == target.name:
             return val
-        from fractions import Fraction
-
         exact = Fraction(val) * Fraction(self.millimeters) / Fraction(target.millimeters)
         den = exact.denominator
         while den % 2 == 0:
             den //= 2
         while den % 5 == 0:
             den //= 5
-        with localcontext() as context:
-            from decimal import Inexact, Rounded
-
-            context.prec = 128 if den == 1 else 100
-            context.traps[Inexact] = False
-            context.traps[Rounded] = False
+        with localcontext(
+            Context(prec=128 if den == 1 else 100, rounding=ROUND_HALF_EVEN, traps=[])
+        ):
             return number(Decimal(exact.numerator) / Decimal(exact.denominator))
 
 

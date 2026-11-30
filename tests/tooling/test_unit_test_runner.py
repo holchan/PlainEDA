@@ -22,6 +22,66 @@ from tests.support import temporary_directory
 
 
 class UnitTestRunnerTests(unittest.TestCase):
+    def test_atomic_publication_retries_transient_windows_errors(self):
+        for code in (5, 32, 33):
+            for failures in (0, 1, 4):
+                with self.subTest(code=code, failures=failures):
+                    self.check_atomic_publication(code, failures, succeeds=True)
+
+    def test_atomic_publication_preserves_prior_report_on_failure(self):
+        for code in (5, 32, 33):
+            with self.subTest(code=code):
+                self.check_atomic_publication(code, 5, succeeds=False)
+        unrelated = OSError("unrelated IO")
+        unrelated.winerror = 32
+        for error in (PermissionError("POSIX access denied"), unrelated):
+            with self.subTest(error=error):
+                self.check_atomic_publication(None, 1, succeeds=False, error=error)
+        self.check_atomic_publication(87, 1, succeeds=False)
+
+    def check_atomic_publication(self, code, failures, *, succeeds, error=None):
+        with temporary_directory() as root:
+            path = root / "report.json"
+            plugin = UnitTestReportPlugin(root, partial_output=path)
+            plugin.last_started_node_id = "tests/unit/test_new.py::test_new"
+            previous = path.read_bytes()
+            expected = plugin._partial_record()
+            replacement = os.replace
+            attempts = []
+            if error is None:
+                error = PermissionError("replacement refused")
+                error.winerror = code
+
+            def replace_staged(staged, destination):
+                self.assertEqual(path.read_bytes(), previous)
+                self.assertEqual(destination, path)
+                self.assertEqual(json.loads(staged.read_text(encoding="utf-8")), expected)
+                attempts.append(staged)
+                if len(attempts) <= failures:
+                    raise error
+                replacement(staged, destination)
+
+            with (
+                patch("unit_test_worker.os.replace", side_effect=replace_staged),
+                patch("unit_test_worker.time.sleep") as sleep,
+            ):
+                if succeeds:
+                    plugin._write_partial()
+                else:
+                    with self.assertRaises(type(error)) as caught:
+                        plugin._write_partial()
+                    self.assertIs(caught.exception, error)
+                self.assertEqual(len(attempts), failures + int(succeeds))
+                self.assertEqual(sleep.call_count, min(failures, 4) if code in (5, 32, 33) else 0)
+                for call in sleep.call_args_list:
+                    self.assertEqual(call.args, (0.05,))
+            self.assertEqual(len(set(attempts)), 1)
+            self.assertEqual(list(root.iterdir()), [path])
+            if succeeds:
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), expected)
+            else:
+                self.assertEqual(path.read_bytes(), previous)
+
     def invoke(self, root: Path, source: str, *, timeout: float = 5) -> object:
         script = root / "worker.py"
         script.write_text(source, encoding="utf-8")
