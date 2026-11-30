@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from decimal import Decimal
 from fractions import Fraction
 
@@ -97,6 +98,31 @@ def _via_spans_layer(via: m.Via, layer: str, stackup_layers: tuple[str, ...]) ->
     return l_up in (from_up, to_up)
 
 
+_ShortItem = tuple[
+    Decimal,
+    Decimal,
+    Decimal,
+    Decimal,
+    str,
+    Line | Arc | Circle | Path | m.CopperShape,
+    Decimal,
+    str,
+]
+
+
+def _short_candidate_pairs(items: list[_ShortItem]) -> Iterator[tuple[int, int]]:
+    """Yield broad-phase pairs with overlapping x and y bounds."""
+    active: list[int] = []
+    for idx in sorted(range(len(items)), key=lambda i: (items[i][0], i)):
+        current = items[idx]
+        active = [other for other in active if items[other][1] >= current[0]]
+        for other in active:
+            candidate = items[other]
+            if candidate[3] >= current[2] and current[3] >= candidate[2]:
+                yield min(other, idx), max(other, idx)
+        active.append(idx)
+
+
 def verify_no_new_shorts(orig_board: m.Board, conv_board: m.Board) -> None:
     layers: set[str] = set()
     for r in conv_board.routing.routes:
@@ -118,18 +144,7 @@ def verify_no_new_shorts(orig_board: m.Board, conv_board: m.Board) -> None:
         layers.update(lands)
 
     for layer in sorted(layers):
-        conv_items: list[
-            tuple[
-                Decimal,
-                Decimal,
-                Decimal,
-                Decimal,
-                str,
-                Line | Arc | Circle | Path | m.CopperShape,
-                Decimal,
-                str,
-            ]
-        ] = []
+        conv_items: list[_ShortItem] = []
         orig_items: list[tuple[Line | Arc | Circle | Path | m.CopperShape, Decimal]] = []
 
         for r_idx, r in enumerate(conv_board.routing.routes):
@@ -202,31 +217,25 @@ def verify_no_new_shorts(orig_board: m.Board, conv_board: m.Board) -> None:
         if len(conv_items) <= 1:
             continue
 
-        active: list[int] = []
-        for idx in sorted(range(len(conv_items)), key=lambda i: (conv_items[i][0], i)):
-            current = conv_items[idx]
-            active = [other for other in active if conv_items[other][1] >= current[0]]
-            for other in active:
-                idx1, idx2 = min(other, idx), max(other, idx)
-                c1, c2 = conv_items[idx1], conv_items[idx2]
-                net1, net2 = c1[4], c2[4]
-                if net1 == net2 or c2[3] < c1[2] or c2[2] > c1[3]:
-                    continue
+        for idx1, idx2 in _short_candidate_pairs(conv_items):
+            c1, c2 = conv_items[idx1], conv_items[idx2]
+            net1, net2 = c1[4], c2[4]
+            if net1 == net2:
+                continue
 
-                if contacts.item_touches(c1[5], c1[6], c2[5], c2[6]):
-                    o1 = orig_items[idx1]
-                    o2 = orig_items[idx2]
-                    if not contacts.item_touches(o1[0], o1[1], o2[0], o2[1]):
-                        msg = (
-                            f"Unit quantization caused distinct-net tracks '{net1}' "
-                            f"and '{net2}' to collide on layer '{layer}'."
-                        )
-                        raise PlainEDAError(
-                            "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
-                            msg,
-                            c1[7],
-                        )
-            active.append(idx)
+            if contacts.item_touches(c1[5], c1[6], c2[5], c2[6]):
+                o1 = orig_items[idx1]
+                o2 = orig_items[idx2]
+                if not contacts.item_touches(o1[0], o1[1], o2[0], o2[1]):
+                    msg = (
+                        f"Unit quantization caused distinct-net tracks '{net1}' "
+                        f"and '{net2}' to collide on layer '{layer}'."
+                    )
+                    raise PlainEDAError(
+                        "BOARD_UNIT_CONVERSION_ROUTE_COLLISION",
+                        msg,
+                        c1[7],
+                    )
 
 
 _TopologyItem = tuple[str, str, Line | Arc | Circle | m.CopperShape, Decimal, int]
