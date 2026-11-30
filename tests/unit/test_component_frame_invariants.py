@@ -195,8 +195,7 @@ def test_unrepresentable_exact_positions_refuse_instead_of_rounding(tmp_path: Pa
     with pytest.raises(PlainEDAError, match="bounded decimal"):
         component_pin_position(base, component, footprint, pin)
     inches = from_data(blank("Nonterminating conversion", "nonterminating", "in", 4))
-    with pytest.raises(PlainEDAError, match="not decimal"):
-        component_pin_position(inches, base.placement.components[0], footprint, pin)
+    assert component_pin_position(inches, base.placement.components[0], footprint, pin) is None
     for value in (D("1e101"), D("1e-101"), D("1." + "1" * 128)):
         with pytest.raises(PlainEDAError, match="bounded decimal"):
             Point(value, D(0))

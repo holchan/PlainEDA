@@ -1,13 +1,14 @@
 """Exact axis-aligned port neighborhood values and validated source boundary."""
 
 from dataclasses import dataclass
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 from typing import NoReturn
 
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, table
+from plaineda.core.values import decimal_from_fraction
 
 SCHEMA = "plaineda/port-geometry/1"
 LENGTH = {
@@ -56,13 +57,6 @@ def triple(value: Value | None, location: str) -> tuple[Value, ...]:
     if len(result) != 3:
         fail("EXPECTED_XYZ", location)
     return result
-
-
-def decimal(value: Fraction) -> Decimal:
-    """Convert a terminating rational without ambient Decimal rounding."""
-    with localcontext() as context:
-        context.prec = len(str(abs(value.numerator))) + value.denominator.bit_length() + 10
-        return Decimal(value.numerator) / Decimal(value.denominator)
 
 
 @dataclass(frozen=True)
@@ -159,7 +153,12 @@ def document(geometry: PortGeometry, *, sort_faces: bool = True) -> Table:
 
     def box(value: Box) -> Table:
         return table(
-            freeze({"min": tuple(map(decimal, value.low)), "max": tuple(map(decimal, value.high))})
+            freeze(
+                {
+                    "min": tuple(map(decimal_from_fraction, value.low)),
+                    "max": tuple(map(decimal_from_fraction, value.high)),
+                }
+            )
         )
 
     return table(

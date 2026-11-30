@@ -575,7 +575,7 @@ class SourceGraph:
         Resolution caches remain shared. Input verification still rechecks each
         actual read; a later full snapshot guards the complete parent closure.
         """
-        scope = SourceScope(path_bindings=dict(self._path_bindings))
+        scope = SourceScope()
         self._scopes.append(scope)
         try:
             yield scope

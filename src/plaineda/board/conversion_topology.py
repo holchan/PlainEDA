@@ -311,7 +311,12 @@ def component_contact_items(board: m.Board, start: int) -> list[_TopologyItem]:
             if component.side == m.Side.BOTTOM:
                 layer = "BOTTOM" if layer == "TOP" else "TOP"
             anchor = component_pin_position(board, component, footprint, pin)
-            assert anchor is not None
+            if anchor is None:
+                raise PlainEDAError(
+                    "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN",
+                    "Quantized component connectivity requires a certified Board-coordinate land.",
+                    f"placement.components[{component.refdes}].pins[{pin.number}]",
+                )
             scale = Fraction(units.millimeters) / Fraction(board.units.millimeters)
 
             def position(

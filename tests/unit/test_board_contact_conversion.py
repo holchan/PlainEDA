@@ -9,6 +9,7 @@ from pathlib import Path as FilePath
 import pytest
 
 from plaineda.board import model as m
+from plaineda.board.placement import component_pin_position
 from plaineda.board.source import data, from_data
 from plaineda.board.unit_conversion import convert_board_units
 from plaineda.core.diagnostics import PlainEDAError
@@ -18,6 +19,7 @@ from plaineda.core.values import EntityId, Units
 from plaineda.footprint.contacts import Drill, Pad, Padstack, PadstackRef, Pin, PinText
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.sources import Sources
+from tests.fixtures.board_component import component_board
 
 
 def point(x: str | int, y: str | int = 0) -> Point:
@@ -26,6 +28,37 @@ def point(x: str | int, y: str | int = 0) -> Point:
 
 def accepted(board: m.Board) -> m.Board:
     return from_data(data(board), footprints=board.footprints)
+
+
+def test_mixed_unit_land_requires_located_conversion_proof(tmp_path: FilePath) -> None:
+    board = component_board(tmp_path)
+    board = accepted(
+        replace(
+            board,
+            units=Units("mil", 4),
+            logical=m.BoardLogical(nets=(m.Net("A", pins=("R1.1",)), m.Net("B"))),
+        )
+    )
+    converted = convert_board_units(board, Units("mm", 4), source_only=True).board
+    footprint = converted.footprints[0].footprint
+    assert component_pin_position(
+        converted,
+        converted.placement.components[0],
+        footprint,
+        Sources.resolved(footprint).pins[0],
+    ) == point(".008", ".508")
+    assert Fraction("32.312") * Fraction(".0254") - Fraction(".0254") / 2 == Fraction(".8080248")
+    route = m.Route(
+        "B",
+        "TOP",
+        D(1),
+        (m.RouteSegment(Line(point(0, "32.312"), point(1, "32.312"))),),
+    )
+    board = accepted(replace(board, routing=m.BoardRouting((route,))))
+    with pytest.raises(PlainEDAError) as caught:
+        convert_board_units(board, Units("mm", 4), source_only=True)
+    assert caught.value.diagnostic.code == "BOARD_UNIT_CONVERSION_CONNECTIVITY_UNPROVEN"
+    assert caught.value.diagnostic.location == "placement.components[R1].pins[1]"
 
 
 def contact_board(root: FilePath, shape: str, *, override: bool = False) -> m.Board:

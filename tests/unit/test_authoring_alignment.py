@@ -91,6 +91,42 @@ class ReferenceAlignmentTests(unittest.TestCase):
 
 
 class SourceEncodingTests(unittest.TestCase):
+    def test_why_accepts_writer_bare_rail_keys_and_reuses_emitted_origins(self):
+        from pathlib import Path
+
+        fixture = (
+            Path(__file__).resolve().parents[1] / "fixtures/analysis/em-ports/geometry/launch.toml"
+        )
+        original = fixture.read_text(encoding="utf-8")
+        with temporary_directory() as root:
+            source = root / "launch.toml"
+
+            def query(field):
+                output = StringIO()
+                with redirect_stdout(output):
+                    code = main(["why", str(source), field, "--json"])
+                self.assertEqual(code, 0, output.getvalue())
+                return json.loads(output.getvalue())
+
+            for rail in ("3V3", "-VEE", "123"):
+                with self.subTest(rail=rail):
+                    source.write_text(
+                        original.replace("conductors.SIG", f"conductors.{rail}"),
+                        encoding="utf-8",
+                    )
+                    bare = query(f"conductors.{rail}.max")
+                    quoted = query(f'conductors."{rail}".max')
+                    self.assertEqual(bare["value"], [10, 1, 1.2])
+                    self.assertEqual(query("length_unit")["value"], "mm")
+                    self.assertEqual(quoted["value"], bare["value"])
+                    for reading in (bare, quoted):
+                        self.assertEqual(len(reading["origins"]), 1)
+                        origin = reading["origins"][0]
+                        self.assertEqual(Path(origin["source"]), source)
+                        repeated = query(origin["field"])
+                        self.assertEqual(repeated["value"], reading["value"])
+                        self.assertEqual(repeated["origins"], reading["origins"])
+
     def test_explicit_path_chain_preserves_curves_without_repeated_segment_starts(self):
         geometry = Path(
             (
@@ -188,7 +224,7 @@ class SourceEncodingTests(unittest.TestCase):
 
     def test_port_geometry_diff_distinguishes_literal_conductor_keys(self):
         header = 'schema = "plaineda/port-geometry/1"\nlength_unit = "mm"\nsheets = {}\n'
-        signal = '[conductors.SIG]\nmin = [0, 0, 0]\nmax = [10, 1, 1]\n'
+        signal = "[conductors.SIG]\nmin = [0, 0, 0]\nmax = [10, 1, 1]\n"
         dotted = '[conductors."SIG."]\nmin = [15, 0, 0]\nmax = [20, 1, 1]\n'
         with temporary_directory() as root:
             before, after, reordered = (

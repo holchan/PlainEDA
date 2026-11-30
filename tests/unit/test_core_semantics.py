@@ -184,9 +184,7 @@ class ComparisonTests(unittest.TestCase):
                 changes = compare(before, after, prefix)
                 self.assertEqual(len(changes), 1)
                 change = changes[0]
-                self.assertEqual(
-                    change.path, (prefix + "." if prefix else "") + 'rows[0][0]."x.y"'
-                )
+                self.assertEqual(change.path, (prefix + "." if prefix else "") + 'rows[0][0]."x.y"')
                 self.assertEqual(
                     change.document(),
                     document(
@@ -204,6 +202,60 @@ class ComparisonTests(unittest.TestCase):
 
 
 class CompositionTests(unittest.TestCase):
+    def test_writer_keys_roundtrip_through_field_lookup(self):
+        from plaineda.core.composition import field_path, lookup
+        from plaineda.core.document import format_key
+
+        keys = ("3V3", "-VEE", "-", "123", "", "VDD.3")
+        authored = document({key: index for index, key in enumerate(keys)})
+        for index, key in enumerate(keys):
+            with self.subTest(key=key):
+                self.assertEqual(lookup(authored, field_path(format_key(key))), index)
+
+    def test_bare_keys_and_literal_dotted_keys_select_distinct_edit_targets(self):
+        from plaineda.core.composition import field_path
+
+        authored = document({"VDD.3": 1, "VDD": {"3": 2}, "3V3": 3, "-VEE": 4})
+        for path, expected in (
+            ("VDD.3", {"VDD.3": 1, "VDD": {"3": 9}, "3V3": 3, "-VEE": 4}),
+            ('"VDD.3"', {"VDD.3": 9, "VDD": {"3": 2}, "3V3": 3, "-VEE": 4}),
+        ):
+            with self.subTest(path=path):
+                result = resolve(
+                    Composition((Edit(EditKind.SET, field_path(path), 9),)),
+                    authored,
+                    lambda _: authored,
+                )
+                self.assertEqual(result.document, document(expected))
+        result = resolve(
+            Composition((Source("rails", include=(field_path("3V3"), field_path("-VEE"))),)),
+            document({}),
+            lambda _: authored,
+        )
+        self.assertEqual(result.document, document({"3V3": 3, "-VEE": 4}))
+
+    def test_numeric_fields_identity_selectors_and_structural_indices_are_distinct(self):
+        from plaineda.core.composition import field_path, lookup
+
+        authored = document(
+            {"0": {"value": 10}, "rows": [{"id": "first", "value": 20}, {"id": "0", "value": 30}]}
+        )
+        for path, expected in (("0.value", 10), ("rows[0].value", 30), ("rows[index=0].value", 20)):
+            with self.subTest(path=path):
+                self.assertEqual(lookup(authored, field_path(path)), expected)
+        for path, code in (
+            ("", "INVALID_EDIT_PATH"),
+            (".0", "INVALID_EDIT_PATH"),
+            ("0.", "INVALID_EDIT_PATH"),
+            ("0..value", "INVALID_EDIT_PATH"),
+            ("rows[index=-1]", "INVALID_FIELD_SELECTOR"),
+            ("rows[index=1.5]", "INVALID_FIELD_SELECTOR"),
+            ("rows[index=zero]", "INVALID_FIELD_SELECTOR"),
+        ):
+            with self.subTest(path=path), self.assertRaises(PlainEDAError) as caught:
+                field_path(path)
+            self.assertEqual(caught.exception.diagnostic.code, code)
+
     def test_sources_and_edits_are_one_ordered_stream(self):
         zero = document({"display": {"color": 0}, "rows": []})
         source = document({"display": {"color": 4}, "rows": [{"id": "text:a", "width": 1}]})

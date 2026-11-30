@@ -2,14 +2,18 @@
 
 import shutil
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
 from decimal import Decimal as D
+from io import StringIO
+from pathlib import Path
 
 from plaineda.board import model as m
 from plaineda.board import source
 from plaineda.board.comparison import compare
 from plaineda.board.placement import component_pin_position
 from plaineda.board.unit_conversion import convert_board_units
+from plaineda.cli import main
 from plaineda.commands.refactor import prepare
 from plaineda.core.constraints import ConstraintRule, CSet
 from plaineda.core.diagnostics import PlainEDAError
@@ -17,7 +21,9 @@ from plaineda.core.document import Table, dumps, load, sequence, table
 from plaineda.core.geometry import Circle, Line, Point
 from plaineda.core.resolution import EMPTY_RESOLVER
 from plaineda.core.values import EntityId, Units
+from plaineda.core.workspace import initialize_workspace
 from plaineda.footprint.contacts import Pin
+from plaineda.footprint.package import read as read_footprint
 from tests.fixtures.board_component import component_board
 from tests.support import temporary_directory
 
@@ -74,6 +80,67 @@ def class_spelling(document, field, *, shadow=False):
 
 
 class BoardSourceTransformationTests(unittest.TestCase):
+    def test_public_conversion_preserves_owned_footprint_required_profile(self):
+        with temporary_directory() as root:
+            workspace, _ = initialize_workspace(root / "workspace")
+            path = source.write_source(
+                component_board(root / "definition"), root / "authored/board.toml"
+            )
+            row = table(sequence(load(path).require("footprints"))[0])
+            manifest = path.parent / str(row.require("file"))
+            document = load(manifest)
+            write(
+                manifest,
+                document.with_field(
+                    "requires",
+                    table(document.require("requires")).with_field(
+                        "allegro_profile", "25.1-2025-s011"
+                    ),
+                ),
+            )
+            before = tree(root / "authored")
+            original_pins = Pin.read_all(read_footprint(manifest).section("pins"))
+            output = StringIO()
+            with redirect_stdout(output):
+                code = main(
+                    [
+                        "convert",
+                        str(path),
+                        "--unit",
+                        "um",
+                        "--accuracy",
+                        "4",
+                        "--output",
+                        str(root / "converted"),
+                        "--workspace",
+                        str(workspace.root),
+                    ],
+                    checkout=Path(__file__).resolve().parents[2],
+                )
+            self.assertEqual(code, 0, output.getvalue())
+            self.assertEqual(tree(root / "authored"), before)
+            shutil.move(root / "converted", root / "relocated")
+            shutil.rmtree(root / "authored")
+            shutil.rmtree(root / "definition")
+            loaded = source.load(root / "relocated/board.toml")
+            self.assertTrue(
+                all(item.path.is_relative_to(root / "relocated") for item in loaded.snapshot.inputs)
+            )
+            child = loaded.value.footprints[0].footprint
+            self.assertEqual(child.units, Units("um", 4))
+            self.assertEqual(
+                table(child.manifest.require("requires")).require("allegro_profile"),
+                "25.1-2025-s011",
+            )
+            pins = Pin.read_all(child.section("pins"))
+            self.assertEqual(len(pins), len(original_pins))
+            for original, converted in zip(original_pins, pins, strict=True):
+                self.assertEqual(converted.number, original.number)
+                self.assertEqual(
+                    converted.position,
+                    Point(original.position.x * 1000, original.position.y * 1000),
+                )
+
     def test_class_rename_closes_both_accepted_spellings_and_preserves_shadowed_field(self):
         for field, shadow in (("class", False), ("class_name", False), ("class", True)):
             for inline in (False, True):

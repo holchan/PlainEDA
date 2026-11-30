@@ -4,6 +4,7 @@ from decimal import ROUND_FLOOR, ROUND_HALF_UP, Context, Decimal, localcontext
 from fractions import Fraction
 
 from plaineda.board import model as m
+from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.geometry import Point
 from plaineda.core.values import decimal_from_fraction
 from plaineda.footprint.contacts import Pin
@@ -88,10 +89,14 @@ def component_pin_position(
             x = -x
         for _ in range(int(turns) % 4):
             x, y = -y, x
-        return Point(
-            decimal_from_fraction(Fraction(component.at.x) + x),
-            decimal_from_fraction(Fraction(component.at.y) + y),
-        )
+        try:
+            board_x = decimal_from_fraction(Fraction(component.at.x) + x)
+            board_y = decimal_from_fraction(Fraction(component.at.y) + y)
+        except PlainEDAError as error:
+            if error.diagnostic.code != "NON_TERMINATING_DECIMAL":
+                raise
+            return None
+        return Point(board_x, board_y)
 
     with localcontext(Context(prec=200)):
         x = footprint.units.convert(pin.position.x, board.units)

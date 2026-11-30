@@ -6,12 +6,15 @@ import hashlib
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import FrozenInstanceError
 from decimal import ROUND_UP, Decimal, DefaultContext, Inexact, Rounded, localcontext
+from io import StringIO
 from pathlib import Path
 
 from plaineda.analysis.csdf_readback import parse_time, read
 from plaineda.analysis.readback import ReportError
+from plaineda.cli import main
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/csdf/osc-excerpt.csd"
 RAW = FIXTURE.read_bytes()
@@ -19,6 +22,138 @@ ZERO = Decimal("0")
 
 
 class CsdfReadbackTests(unittest.TestCase):
+    def test_numeric_section_headers_compare_exact_values_and_preserve_spelling(self):
+        original = read(RAW)
+        analog, digital = RAW.split(b"#;", 1)
+        replacements = {
+            "TEMPERATURE": "27",
+            "XBEGIN": "-0",
+            "XEND": "0.00001",
+        }
+        for name, token in replacements.items():
+            field = original.digital.field(name)
+            digital = digital.replace(
+                f"{name}='{field.token}'".encode(), f"{name}='{token}'".encode(), 1
+            )
+        raw = analog + b"#;" + digital
+        wave = read(raw)
+        inventory = wave.inventory()
+        lines = raw.decode("ascii").splitlines()
+        for index, section in enumerate((wave.analog, wave.digital)):
+            for name, token in replacements.items():
+                field = section.field(name)
+                self.assertEqual(
+                    field.token, original.analog.field(name).token if index == 0 else token
+                )
+                self.assertEqual(
+                    field.line,
+                    original.digital.field(name).line
+                    if index
+                    else original.analog.field(name).line,
+                )
+                self.assertTrue(
+                    lines[field.line - 1][field.column - 1 :].startswith(f"{name}='{field.token}'")
+                )
+                self.assertIn(
+                    {
+                        "name": name,
+                        "token": field.token,
+                        "line": field.line,
+                        "column": field.column,
+                    },
+                    inventory["sections"][index]["header"],
+                )
+        self.assertEqual(wave.voltage("R1:1", "R1:2", ZERO).value, "2.8434")
+        self.assertEqual(
+            [
+                (r.words[0].index, r.words[0].token)
+                for r in wave.events(parse_time("46 ns")).records
+            ],
+            [(3, "+361"), (5, "+361")],
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "quantities.csd"
+            path.write_bytes(raw)
+            for query in (
+                [],
+                ["--voltage", "R1:1", "R1:2", "--at", "0 s"],
+                ["--events", "--at", "46 ns"],
+            ):
+                with self.subTest(query=query), redirect_stdout(StringIO()) as output:
+                    self.assertEqual(main(["result", str(path), *query, "--json"]), 0)
+                    result = json.loads(output.getvalue())
+                    self.assertEqual(
+                        result["sections"], json.loads(json.dumps(inventory["sections"]))
+                    )
+                    if "--voltage" in query:
+                        self.assertEqual((result["value"], result["unit"]), ("2.8434", "V"))
+                    if "--events" in query:
+                        self.assertEqual(
+                            [r["words"][0]["column"] for r in result["records"]], [3, 5]
+                        )
+
+    def test_numeric_section_mismatches_are_exact_and_locate_digital_headers(self):
+        original = read(RAW)
+        analog, digital = RAW.split(b"#;", 1)
+        cases = (
+            (
+                "TEMPERATURE",
+                digital.replace(b"TEMPERATURE='2.700E01'", b"TEMPERATURE='27.0000000000000001'", 1),
+            ),
+            (
+                "XEND",
+                digital.replace(b"XEND='1.000E-05'", b"XEND='0.00002'", 1).replace(
+                    b"#C 1.0000000000E-05 26", b"#C 2.0000000000E-05 26", 1
+                ),
+            ),
+        )
+        with localcontext() as context:
+            context.prec = 2
+            context.rounding = ROUND_UP
+            context.traps[Inexact] = True
+            context.traps[Rounded] = True
+            for name, changed in cases:
+                with self.subTest(field=name), self.assertRaises(ReportError) as caught:
+                    read(analog + b"#;" + changed)
+                self.assertEqual(caught.exception.diagnostic.code, "RESULT_CSDF_INVALID")
+                self.assertEqual(caught.exception.line, original.digital.field(name).line)
+                self.assertEqual(caught.exception.diagnostic.message, f"section mismatch: {name}")
+            self.assertFalse(any(context.flags.values()))
+
+    def test_textual_section_identity_and_analog_endpoint_remain_required(self):
+        original = read(RAW)
+        analog, digital = RAW.split(b"#;", 1)
+        for name, left, right in (
+            ("TITLE", "osc-TRAN excerpt", "different"),
+            ("SERIALNO", "007", "7"),
+        ):
+            if name == "TITLE":
+                raw = (
+                    analog
+                    + b"#;"
+                    + digital.replace(f"TITLE='{left}'".encode(), f"TITLE='{right}'".encode(), 1)
+                )
+                line = original.digital.field(name).line
+            else:
+                raw = analog.replace(b"SUBTITLE=''", f"SUBTITLE='' SERIALNO='{left}'".encode())
+                raw += b"#;" + digital.replace(
+                    b"SUBTITLE=''", f"SUBTITLE='' SERIALNO='{right}'".encode()
+                )
+                line = original.digital.field("SUBTITLE").line
+            with self.subTest(field=name), self.assertRaises(ReportError) as caught:
+                read(raw)
+            self.assertEqual(caught.exception.diagnostic.code, "RESULT_CSDF_INVALID")
+            self.assertEqual(caught.exception.line, line)
+            self.assertEqual(caught.exception.diagnostic.message, f"section mismatch: {name}")
+        incomplete = analog.rsplit(b"#C", 1)[0] + b"#;" + digital
+        with self.assertRaises(ReportError) as caught:
+            read(incomplete)
+        self.assertEqual(caught.exception.diagnostic.code, "RESULT_CSDF_INVALID")
+        self.assertEqual(caught.exception.line, original.analog.line)
+        self.assertEqual(
+            caught.exception.diagnostic.message, "analog section missing coverage endpoint"
+        )
+
     def test_empty_title_and_unsupported_version_locate_their_own_field(self):
         waveform = read(RAW)
         for name, replacement in (("TITLE", ""), ("VERSION", "unsupported")):

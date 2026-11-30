@@ -10,15 +10,81 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
+from unittest.mock import patch
 
 from tests.support import temporary_directory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from run_unit_tests import ProcessResult, _aggregate_mode, _validate_shards, run_process
+from run_unit_tests import (
+    ProcessResult,
+    _aggregate_mode,
+    _validate_shards,
+    _write_json,
+    run_process,
+)
 
 
 class ParallelUnitRunnerTests(unittest.TestCase):
+    def test_atomic_publication_retries_transient_windows_errors(self):
+        for code in (5, 32, 33):
+            for failures in (0, 1, 4):
+                with self.subTest(code=code, failures=failures):
+                    self.check_atomic_publication(code, failures, succeeds=True)
+
+    def test_atomic_publication_preserves_prior_report_on_failure(self):
+        for code in (5, 32, 33):
+            with self.subTest(code=code):
+                self.check_atomic_publication(code, 5, succeeds=False)
+        unrelated = OSError("unrelated IO")
+        unrelated.winerror = 32
+        for error in (PermissionError("POSIX access denied"), unrelated):
+            with self.subTest(error=error):
+                self.check_atomic_publication(None, 1, succeeds=False, error=error)
+        self.check_atomic_publication(87, 1, succeeds=False)
+
+    def check_atomic_publication(self, code, failures, *, succeeds, error=None):
+        with temporary_directory() as root:
+            path = root / "report.json"
+            path.write_text(json.dumps({"old": True}), encoding="utf-8")
+            previous = path.read_bytes()
+            expected = {"new": True}
+            replacement = os.replace
+            attempts = []
+            if error is None:
+                error = PermissionError("replacement refused")
+                error.winerror = code
+
+            def replace_staged(staged, destination):
+                self.assertEqual(path.read_bytes(), previous)
+                self.assertEqual(destination, path)
+                self.assertEqual(json.loads(staged.read_text(encoding="utf-8")), expected)
+                attempts.append(staged)
+                if len(attempts) <= failures:
+                    raise error
+                replacement(staged, destination)
+
+            with (
+                patch("run_unit_tests.os.replace", side_effect=replace_staged),
+                patch("run_unit_tests.time.sleep") as sleep,
+            ):
+                if succeeds:
+                    _write_json(path, {"new": True})
+                else:
+                    with self.assertRaises(type(error)) as caught:
+                        _write_json(path, {"new": True})
+                    self.assertIs(caught.exception, error)
+                self.assertEqual(len(attempts), failures + int(succeeds))
+                self.assertEqual(sleep.call_count, min(failures, 4) if code in (5, 32, 33) else 0)
+                for call in sleep.call_args_list:
+                    self.assertEqual(call.args, (0.05,))
+            self.assertEqual(len(set(attempts)), 1)
+            self.assertEqual(list(root.iterdir()), [path])
+            if succeeds:
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), expected)
+            else:
+                self.assertEqual(path.read_bytes(), previous)
+
     def prepare(self, root, source):
         (root / "tools").mkdir()
         (root / "tests/unit").mkdir(parents=True)
@@ -331,9 +397,10 @@ def test_d_failure(): pytest.fail("complete assertion control")
             self.prepare(
                 root,
                 'import time\ndef test_wait():\n    print("partial", flush=True)\n'
-                "    time.sleep(10)\n",
+                "    time.sleep(30)\n",
             )
-            result = self.invoke(root, "--timeout", "1", "--jobs", "2", expected=1)
+            # Allow interpreter and pytest startup before testing retained output.
+            result = self.invoke(root, "--timeout", "5", "--jobs", "2", expected=1)
             self.assertEqual(result["runner_status"], "TIMED_OUT")
             self.assertEqual(len(result["modes"]), 2)
             self.assertTrue(all(mode["runner_status"] == "TIMED_OUT" for mode in result["modes"]))
@@ -342,7 +409,7 @@ def test_d_failure(): pytest.fail("complete assertion control")
                 (failure,) = mode["process_failures"]
                 self.assertEqual(failure["mode"], mode["mode"])
                 self.assertEqual(failure["shard_index"], 0)
-                self.assertIn("1s process-exit deadline", failure["error"])
+                self.assertIn("5s process-exit deadline", failure["error"])
                 log = root / result["evidence_root"] / failure["logs"]["stdout"]["path"]
                 self.assertIn("partial", log.read_text())
 

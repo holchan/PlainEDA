@@ -378,9 +378,9 @@ def _inspection(study: Study) -> Table:
 def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
     """Adapt one validated typed study to the existing shared application surface."""
     _ = context
-    root = graph.document(path)
+    root = graph.resolve_table(path)
     if root.get("schema") == port_geometry.SCHEMA:
-        geometry = port_geometry.parse(root, path)
+        geometry = port_geometry.parse(root, graph.owner(root, path))
         facts = port_geometry.document(geometry)
         return Loaded(
             "analysis",
@@ -389,10 +389,7 @@ def load(path: Path, context: Context, graph: SourceGraph) -> Loaded:
             graph.snapshot(),
             inspection=port_geometry.document(geometry, sort_faces=False),
         )
-    if (
-        root.get("schema") != SCHEMA
-        and graph.resolve_table(path).get("schema") == dielectric.SCHEMA
-    ):
+    if root.get("schema") == dielectric.SCHEMA:
         model = dielectric.load(path.name, path, "", graph)
         facts = dielectric.document(model)
         return Loaded("analysis", model.document, facts, graph.snapshot(), inspection=facts)
@@ -530,7 +527,7 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     graph, owner = value.graph, value.path
     value.snapshot.verify()
     if value.document.get("schema") == port_geometry.SCHEMA:
-        return explain(graph, value.document, path, owner)
+        return explain(graph, graph.document(owner), path, owner)
     if value.document.get("schema") == dielectric.SCHEMA:
         return dielectric.provenance(graph, owner, value.display, path)
     study = resolve_study(owner, graph)

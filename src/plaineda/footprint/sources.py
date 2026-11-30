@@ -143,6 +143,7 @@ class Sources:
     assets: tuple[Asset, ...] = field(default=(), compare=False)
     vias: tuple[Via, ...] = ()
     font_styles: tuple[FontStyle, ...] = ()
+    allegro_profile: str = "25.1-2025-s010"
 
     def __post_init__(self) -> None:
         # Dictionary declarations are keyed by name; declaration order has no meaning.
@@ -340,6 +341,9 @@ class Sources:
             assets=footprint.assets,
             vias=Via.read_all(footprint.section("pins")),
             font_styles=font_styles,
+            allegro_profile=text(
+                table(footprint.manifest.require("requires")).require("allegro_profile")
+            ),
         )
 
     def documents(self) -> tuple[tuple[str, Table], ...]:
@@ -763,7 +767,7 @@ class Sources:
                     "schema": "plaineda/footprint/1",
                     "id": self.id.value,
                     "name": self.name,
-                    "requires": {"allegro_profile": "25.1-2025-s010"},
+                    "requires": {"allegro_profile": self.allegro_profile},
                     "domains": domains,
                 }
             )
