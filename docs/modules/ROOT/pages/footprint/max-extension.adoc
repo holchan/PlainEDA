@@ -72,9 +72,6 @@ to check strict containment. An edited circular void must also keep positive sep
 from circular siblings. A one-grid-step web is sufficient; tangency and crossing fail
 with `MAX_TOPOLOGY_CHANGED`, preserving source and the correctable live edit.
 Ambiguous ownership and unsupported boundary pairs remain refused.
-These rules have offline public-operation coverage. Installed Max acceptance and
-independent Allegro reopen of the saved one-step web remain pending for this change;
-historical host characterization does not establish changed-implementation conformance.
 This scoped editing behavior does not make the Max projection part of the lossless native proof.
 Max renderability and preview thickness do not determine semantic width.
 LINE paths can retain a separate stroke width for each segment.
