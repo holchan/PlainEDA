@@ -66,6 +66,10 @@ def _collect(index: Index, path: Path, resolver: Resolver) -> None:
         from plaineda.board.refactor import collect
 
         collect(index, path)
+    elif schema == "plaineda/analysis/1":
+        from plaineda.analysis.refactor import collect
+
+        collect(index, path)
     elif schema in {"plaineda/symbol/1", "plaineda/collection/1", "plaineda/symbol-unit/1"}:
         from plaineda.symbol.images import provider
         from plaineda.symbol.refactor import collect
