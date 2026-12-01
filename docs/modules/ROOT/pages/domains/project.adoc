@@ -61,6 +61,27 @@ the Project are excluded. JSON reports `domain = "project"`, `snapshot_digest`, 
 `inputs` with digests, and `edges`. It does not report an assembly `valid` verdict,
 component count or net count.
 
+The JSON digest fields answer different questions:
+
+* `semantic_digest` retains the Project manifest digest. Its
+  `semantic_digest_scope = "project_manifest"` label identifies that scope: declared
+  locators and preferences, rather than the resolved designs.
+* `design_semantic_digests` contains only declared roles, keyed by `schematic` and/or
+  `board`. Each value uses the same typed semantic representation as that design's
+  standalone `graph` or `refs` digest. A preferences-only Project reports `{}`;
+  a Board-only Project reports just `board`.
+* `snapshot_digest` detects changes to resolved input paths and bytes across the
+  selected closure. Per-file `inputs` digests identify the changed bytes.
+
+Compare role digests to detect design changes. For example, editing an owned route's
+width changes the Board digest and snapshot, while preserving the Schematic and
+manifest digests. A routing comment changes only the snapshot and that file's input
+digest. A Project unit preference changes the manifest digest and snapshot without
+converting either design. Relocating an intact relative closure changes the snapshot's
+resolved paths while preserving the design and manifest digests.
+`graph` and `refs` report the same JSON digest fields, including when assembly
+connectivity disagrees. Those digests do not establish assembly agreement.
+
 A preferences-only Project has only its manifest as an input. Declaring just one design
 adds that design's dependency closure. Two valid designs can be traced even when their
 components or connectivity disagree; use `validate` to check their agreement.
