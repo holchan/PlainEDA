@@ -110,8 +110,6 @@ class NativeRouteAssertionTests(unittest.TestCase):
                         directory / "extracted",
                         "--timeout",
                         "240",
-                        "--artifacts",
-                        "full",
                     )
                     extracted = directory / "extracted/board.toml"
                     decoded = source.load(extracted).value
