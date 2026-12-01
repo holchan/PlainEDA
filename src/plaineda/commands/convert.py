@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+from contextlib import nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -225,8 +226,29 @@ def _publish_source_conversion(
         inputs=inputs,
         input_guard=preferences.verify_bindings if preferences is not None else None,
     )
-    report_publication = Publication(report_path, state)
-    with PublicationGroup((package_publication, report_publication)) as group:
+    unchanged_board = (
+        conversion.domain == "board" and conversion.source_units == conversion.target_units
+    )
+    keep_in_place = in_place and unchanged_board
+
+    def verify_unchanged_inputs() -> None:
+        package_publication.guard_destination_bindings()
+        conversion.snapshot.verify_bindings()
+        package_publication.verify_inputs()
+
+    report_publication = Publication(
+        report_path,
+        state,
+        inputs=inputs if keep_in_place else (),
+        input_guard=verify_unchanged_inputs if keep_in_place else None,
+    )
+    publications = (
+        (report_publication,) if keep_in_place else (package_publication, report_publication)
+    )
+    with (
+        package_publication if keep_in_place else nullcontext(),
+        PublicationGroup(publications) as group,
+    ):
         if conversion.domain == "footprint":
             if conversion.converted_footprint is None or conversion.footprint is None:
                 raise PlainEDAError(
@@ -258,12 +280,36 @@ def _publish_source_conversion(
         else:
             if conversion.converted_board is None:
                 raise PlainEDAError("CONVERSION_STATE_INVALID", "Missing converted Board state.")
-            board_source.write_source(
-                conversion.converted_board.board,
-                package_publication.staged / "board.toml",
-                final_manifest=destination / "board.toml",
-                authored_routing=True,
-            )
+            if unchanged_board:
+                board = conversion.converted_board.board
+                package = clone(
+                    conversion.graph,
+                    manifest,
+                    destination / manifest.name,
+                    identity=board.id.value,
+                    name=board.name,
+                    rewrite_document=clone_document,
+                    snapshot=conversion.snapshot,
+                )
+                package.write(package_publication.staged)
+                for path in source_root.rglob("*"):
+                    if path.is_symlink() or path.is_junction():
+                        raise PlainEDAError(
+                            "SYMLINK_NOT_ALLOWED",
+                            "Source package entries cannot be links.",
+                            str(path),
+                        )
+                    if path.is_dir():
+                        (package_publication.staged / path.relative_to(source_root)).mkdir(
+                            parents=True, exist_ok=True
+                        )
+            else:
+                board_source.write_source(
+                    conversion.converted_board.board,
+                    package_publication.staged / "board.toml",
+                    final_manifest=destination / "board.toml",
+                    authored_routing=True,
+                )
             _preserve_unrelated_files(
                 source_root, package_publication.staged, conversion.snapshot, manifest
             )
@@ -272,6 +318,8 @@ def _publish_source_conversion(
                 package_publication.staged / "board.toml",
                 resolver.source_graph(locations=((package_publication.staged, destination),)),
             )
+            board_candidate.snapshot.verify()
+            conversion.snapshot.verify()
             changes = board_comparison.compare_source(
                 conversion.converted_board.board, board_candidate.value
             )
