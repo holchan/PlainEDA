@@ -155,9 +155,7 @@ class RecursiveReferenceTests(unittest.TestCase):
         exported = self.description("analysis", "plaineda/analysis/1")
         self.assertEqual(exported["format"], "plaineda/source-reference/1")
         self.assertEqual(exported["schema"], "plaineda/analysis/1")
-        self.assertEqual(
-            {field["name"] for field in exported["fields"]}, {"schema", "kind"}
-        )
+        self.assertEqual({field["name"] for field in exported["fields"]}, {"schema", "kind"})
         family = exported["types"]["plaineda/analysis/1"]
         self.assertEqual(
             [variant["ref"] for variant in family["variants"]],
@@ -217,6 +215,29 @@ class RecursiveReferenceTests(unittest.TestCase):
             self.assertEqual(ref["relationships"], ["ref"])
             self.assertEqual(ref["type"], {"kind": "string"})
 
+    def test_dc_design_locator_and_conditional_scalar_contacts_are_at_their_owners(self):
+        for section in ("plaineda/analysis/1", "board-dc-drop"):
+            exported = self.description("analysis", section)
+            types = exported["types"]
+            self.assertIn(
+                "exactly one design locator, board or project", types["board-dc-drop"]["validation"]
+            )
+            fields = {field["name"]: field for field in types["board-dc-drop"]["fields"]}
+            self.assertFalse(fields["board"]["required"])
+            self.assertFalse(fields["project"]["required"])
+            for field in types["CurrentSink"]["fields"]:
+                if field["name"] not in {"positive", "negative"}:
+                    continue
+                scalars = [v for v in field["type"]["variants"] if v.get("kind") == "string"]
+                self.assertEqual(
+                    [v["format"] for v in scalars], ["component.physical-pin", "Symbol-pin-id"]
+                )
+                self.assertIn("Without sink.occurrence", scalars[0]["validation"])
+                self.assertIn("With sink.occurrence", scalars[1]["validation"])
+            for field in types["VoltageSource"]["fields"][:2]:
+                self.assertEqual(field["type"]["format"], "component.physical-pin")
+        self.assertIn("exactly one design locator, board or project", exported["reference"])
+
     def test_analysis_family_examples_match_one_branch_and_nearby_edits_match_none(self):
         from plaineda.core.document import load
 
@@ -247,9 +268,9 @@ class RecursiveReferenceTests(unittest.TestCase):
                 fields = {field["name"]: field for field in branch["fields"]}
                 if not set(value) <= set(fields):
                     continue
-                if not {
-                    field["name"] for field in fields.values() if field["required"]
-                } <= set(value):
+                if not {field["name"] for field in fields.values() if field["required"]} <= set(
+                    value
+                ):
                     continue
                 kind = fields["kind"]["type"].get("const")
                 if value.get("kind") != kind:
@@ -265,9 +286,7 @@ class RecursiveReferenceTests(unittest.TestCase):
         network = load(examples[3])
         self.assertEqual(matching(network), ["board-network"])
         self.assertEqual(matching(network.without("sweep")), [])
-        self.assertEqual(
-            matching(network.with_field("kind", "circuit-transient")), []
-        )
+        self.assertEqual(matching(network.with_field("kind", "circuit-transient")), [])
 
         direct = self.description("analysis", "board-network")
         family_branch = types["board-network"]
