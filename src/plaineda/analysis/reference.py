@@ -148,7 +148,17 @@ _PIN_CURRENT_TYPE = _record(
 _SINK_CONTACT = node(
     "union",
     variants=(
-        node("string", format="component.physical-pin"),
+        node(
+            "string",
+            format="component.physical-pin",
+            validation="Without sink.occurrence, including with a Project locator.",
+        ),
+        node(
+            "string",
+            format="Symbol-pin-id",
+            validation="With sink.occurrence; exact logical Symbol pin ID, not display name "
+            "or physical pin number.",
+        ),
         node("array", items=node("string")),
         reference("NetPinGroup"),
         node("array", items=reference("PinCurrent")),
@@ -173,7 +183,7 @@ _SINK_TYPE = _record(
             ),
         ),
     ),
-    "Choose exactly one design locator, board or project. With occurrence, a Project is required; "
+    "With occurrence, a Project is required; "
     "use a full primitive path and scalar Symbol pin IDs, without component or distribution. "
     "Without component or occurrence, contacts are physical scalars and distribution is absent. "
     "With component, "
@@ -339,7 +349,10 @@ _CONTRACTS = {
                 structure=node("map", values=reference("MetalBinding")),
             ),
         ),
-        "Differential Board DC experiment; source inspection only.",
+        "Choose exactly one design locator, board or project. "
+        "Differential Board DC experiment; source inspection only. "
+        "Source force contacts remain physical Board component.physical-pin selectors "
+        "with either locator, including with sink.occurrence.",
         natural_key="kind",
     ),
     "board-network": Contract(
@@ -421,6 +434,10 @@ def _graph(contracts: tuple[Contract, ...], root: Contract, union: bool = False)
         )
     else:
         graph.record(root.section, root.fields, natural_key=root.natural_key)
+    if "board-dc-drop" in graph.records:
+        graph.records["board-dc-drop"] = graph.records["board-dc-drop"].with_field(
+            "validation", _CONTRACTS["board-dc-drop"].reference
+        )
     graph.check()
     return graph
 
@@ -439,8 +456,7 @@ def _document(contract: Contract, contracts: tuple[Contract, ...], union: bool =
 
 _EM_CONTRACT = em_reference.CONTRACT
 _SECTION_CONTRACTS = tuple(
-    _EM_CONTRACT if name == "em-lumped-ports" else _CONTRACTS[name]
-    for name in _FAMILY_KINDS
+    _EM_CONTRACT if name == "em-lumped-ports" else _CONTRACTS[name] for name in _FAMILY_KINDS
 )
 _FAMILY_CONTRACT = Contract(
     "plaineda/analysis/1",
