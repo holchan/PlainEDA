@@ -75,23 +75,35 @@ plaineda reference board --schema routing
 == Power maps before and after placement
 
 Inspect a component's rectangular heat loads before a Board exists.
-Save the reference blank as the only source in a new directory:
+From an empty directory outside a workspace, use the installed CLI:
 
 [source,shell]
 ----
-python plaineda.py reference analysis --blank power-map > power-map.toml
-python plaineda.py validate --portable power-map.toml
-python plaineda.py inspect power-map.toml
-python plaineda.py graph power-map.toml
+plaineda analysis new power-map
+plaineda validate --portable power-map.toml
+plaineda inspect power-map.toml
+plaineda graph power-map.toml
+plaineda why power-map.toml "blocks[name=core].power"
 ----
 
 The blank declares Footprint identity `package-id` and one `core` block dissipating
 1 W over 1 mm2. Its center is `(0.5, 0.5)` mm in `frame = "footprint-xy"`.
 Standalone validation needs only the map; its Footprint identity does not load a package.
+Change `power = 1` to `power = 2` in a text editor and repeat inspection and `why`
+to read the new 2 W value and its declaration. Creation writes UTF-8 TOML directly
+in PowerShell or cmd.exe and reports its path. `--output "studies with spaces/map.toml"`
+chooses a current-directory-relative destination; `--json` reports `created` and
+`path`. An occupied destination is refused without changing its bytes.
+Use `plaineda analysis new board-dc-drop --output dc.toml` or
+`plaineda analysis new thermal-power-map --output thermal.toml` for study starters;
+fill in their study-relative design paths and selectors before validation.
+Follow xref:domains/analysis.adoc[Analysis] for the scalar DC, Project occurrence
+and matching Footprint thermal starter walkthroughs. `reference analysis --blank KIND`
+continues to emit the same source on stdout.
 Inspection normalizes block origins, sizes, centers and corners to mm, powers to W,
 areas to mm2 and densities to W/mm2. It also reports total power and the peak blocks.
 
-For several loads and two placements of one package, use the checked thermal example:
+For several loads and two placements of one package, use the checkout-only thermal example:
 
 [source,shell]
 ----
