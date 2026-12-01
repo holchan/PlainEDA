@@ -141,6 +141,22 @@ Validation compares physical terminal numbers, not the opaque logical `Pin.id` u
 A missing mapping entry is not a physical package number and cannot satisfy a required Board numbered terminal.
 Ordinary `NoConnect` terminals remain excluded from Schematic-to-Board net membership, while eligible named scalar primitive global terminals with an effective `NoConnect` marker retain their scoped global net membership in Project net-partition and physical pin-membership checks.
 Net pairing uses the source net names; geometry is not used to invent another binding.
+
+When a matched net has different physical members, `PROJECT_CONNECTIVITY_MISMATCH`
+reports the net name and both member lists. Its repair hint identifies the number
+assignments supplying the differing Schematic terminals and the corresponding Board
+membership entries. A Schematic location retains the full occurrence path and logical
+pin ID, then follows the effective number to the occurrence override, instance override
+or selected Symbol mapping. A Board location follows the selected source relationship,
+including an owned split logical file. Locations use the captured inputs and follow
+reordered declarations; validation does not rewrite those inputs.
+
+For example, a swapped occurrence can report Schematic `R201.1` at logical pin `lo`
+through `schematic.toml:occurrence_overrides[index=1].pins[index=1].number`, alongside
+Board `R201.2` through `logical.toml:nets[index=1].pins[index=2]`.
+Compare both declarations: either may be intentional. If a contributor has no addressable
+source, the mismatch and any verified locations remain available. JSON, terminal output
+and a study that validates the same Project carry the same diagnostic and repair hint.
 Validation does not require native extraction or native reconstruction evidence.
 Only a source-level cross-domain relationship is established.
 
