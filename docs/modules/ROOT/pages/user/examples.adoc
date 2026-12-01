@@ -3,8 +3,10 @@
 :page-doc-type: Tutorial
 
 The examples demonstrate complete source files and explicit ownership.
-Repository validation checks their codecs, schemas, dependencies, exact writer output and stable second generation.
-Legacy compatibility examples belong to test fixtures; official examples use the canonical generated forms.
+Repository validation checks their schemas, typed models and declared dependencies.
+Teaching sources can include explanatory comments and use owned File paths chosen for the example; update the declaring locator when moving a file.
+Validation preserves the authored files and checks writer semantics and byte stability between two generated packages in scratch storage.
+Legacy compatibility examples belong to test fixtures.
 Native execution coverage is recorded separately in xref:developer/support.adoc[Implementation support].
 
 == Footprints
