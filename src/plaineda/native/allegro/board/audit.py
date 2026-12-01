@@ -185,6 +185,27 @@ def records(observation: Observation) -> dict[str, Token]:
 
     def unordered_membership(item: NativeObject, name: str) -> bool:
         kind = item.attributes.get("objType")
+        if kind == "line" and name == "startEnd":
+            fields = dict(item.attributes.entries)
+            parent = fields.get("parent")
+            if (
+                fields.get("isEtch") is True
+                and isinstance(parent, Foreign)
+                and not any(
+                    fields.get(field) is not None
+                    for field in ("taperEndWidth", "taperLength", "filletRadius")
+                )
+            ):
+                owner = dict(observation.object(parent.representation).attributes.entries)
+                if (
+                    owner.get("objType") == "path"
+                    and owner.get("isEtch") is True
+                    and owner.get("segments") == (Foreign(item.locator),)
+                ):
+                    # One uniform straight CLINE has an undirected native segment
+                    # endpoint pair. Keep both endpoints and every other field;
+                    # authored direction/assertions are independently reconciled.
+                    return True
         if (
             kind == "group"
             and dict(item.attributes.entries).get("type") in {"DIFF_PAIR", "BUS"}

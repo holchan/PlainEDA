@@ -15,7 +15,7 @@ from plaineda.board.comparison import compare
 from plaineda.board.route_assertions import physical, verified_board
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.transactions import content_digest
-from plaineda.native.allegro.board import route_assertions
+from plaineda.native.allegro.board import connections, route_assertions
 from plaineda.native.allegro.board.observation import observe
 from plaineda.native.allegro.board.port import AllegroBoardPort
 from plaineda.native.allegro.observation import Fields, Foreign
@@ -155,14 +155,7 @@ class NativeRouteAssertionTests(unittest.TestCase):
         reader = route_assertions.read
 
         def without_asserted_pin(decoded, raw):
-            pins = [
-                item
-                for item in raw.objects
-                if dict(item.attributes.entries).get("objType") == "pin"
-                and dict(item.attributes.entries).get("number") == "1"
-            ]
-            self.assertEqual(len(pins), 1)
-            removed = pins[0]
+            removed = connections.pins(raw)["R1.1"]
             branch = removed.attributes.get("branch")
             self.assertIsInstance(branch, Foreign)
             objects = tuple(
@@ -208,3 +201,14 @@ class NativeRouteAssertionTests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code, "BOARD_NATIVE_ROUTE_ASSERTION_UNPROVED")
         self.assertEqual(caught.exception.diagnostic.location, "routing.routes[index=0].start_pin")
         self.assertFalse(destination.exists())
+        (directory / "missing-participant-result.json").write_text(
+            json.dumps(
+                {
+                    "code": caught.exception.diagnostic.code,
+                    "location": caught.exception.diagnostic.location,
+                    "published": destination.exists(),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )

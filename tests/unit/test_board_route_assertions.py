@@ -9,9 +9,12 @@ from plaineda.board.comparison import compare
 from plaineda.board.ports import BoardObservation, RouteContact
 from plaineda.board.route_assertions import physical, reversed_line, verified_board
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.native.allegro.board.audit import differences
 from plaineda.native.allegro.board.port import PROFILE, preflight
+from plaineda.native.allegro.observation import Fields, Foreign, NativeObject
 from tests.fixtures.board_route_assertions import asserted_board
 from tests.support import temporary_directory
+from tests.unit.test_board_native import observation
 
 
 def measured(board, reverse=False):
@@ -28,6 +31,66 @@ def measured(board, reverse=False):
 
 
 class RouteAssertionTests(unittest.TestCase):
+    def test_native_single_uniform_etch_line_endpoint_pair_is_undirected(self):
+        base = observation()
+        path = NativeObject(
+            "path",
+            Fields(
+                (
+                    ("objType", "path"),
+                    ("isEtch", True),
+                    ("segments", (Foreign("line"),)),
+                )
+            ),
+            None,
+        )
+        line = NativeObject(
+            "line",
+            Fields(
+                (
+                    ("objType", "line"),
+                    ("isEtch", True),
+                    ("parent", Foreign("path")),
+                    ("startEnd", ((D(0), D(0)), (D(5), D(0)))),
+                    ("width", D(".2")),
+                    ("net", None),
+                    ("layer", "ETCH/TOP"),
+                )
+            ),
+            None,
+        )
+
+        def sample(segment=line, owner=path):
+            return replace(base, objects=(*base.objects, owner, segment))
+
+        def changed(item, **fields):
+            return replace(
+                item, attributes=Fields(tuple({**dict(item.attributes.entries), **fields}.items()))
+            )
+
+        reverse = changed(line, startEnd=((D(5), D(0)), (D(0), D(0))))
+        self.assertEqual(differences(sample(), sample(reverse)), ())
+        for field, value in (
+            ("width", D(".3")),
+            ("layer", "ETCH/BOTTOM"),
+            ("net", Foreign(base.root)),
+            ("startEnd", ((D(6), D(0)), (D(0), D(0)))),
+        ):
+            with self.subTest(field=field):
+                self.assertNotEqual(
+                    differences(sample(), sample(changed(reverse, **{field: value}))), ()
+                )
+        for segment, owner in (
+            (changed(line, isEtch=False), path),
+            (changed(line, taperEndWidth=D(".4")), path),
+            (line, changed(path, segments=(Foreign("line"), Foreign("line")))),
+        ):
+            reversed_segment = changed(segment, startEnd=((D(5), D(0)), (D(0), D(0))))
+            with self.subTest(segment=segment, owner=owner):
+                self.assertNotEqual(
+                    differences(sample(segment, owner), sample(reversed_segment, owner)), ()
+                )
+
     def test_offline_four_variants_and_source_roundtrip(self):
         for pin, via in ((False, False), (True, False), (False, True), (True, True)):
             with self.subTest(pin=pin, via=via), temporary_directory() as root:
