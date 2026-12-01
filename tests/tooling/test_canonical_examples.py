@@ -1,7 +1,10 @@
 """Teaching sources stay editable while generated writers preserve stable semantics."""
 
 import builtins
+import contextlib
 import importlib
+import io
+import json
 import shutil
 import sys
 import unittest
@@ -14,9 +17,15 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import canonical_examples
 import validate_examples
+from jsonschema import Draft202012Validator
 
-from plaineda.core.document import dumps, load, sequence, table
+from plaineda.cli import main
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import dumps, freeze, load, sequence, table
+from plaineda.footprint import artwork_io
 from plaineda.footprint.package import read
+from plaineda.schematic.source import load_page
+from plaineda.symbol.source import representation_views
 from tests.support import temporary_directory
 
 
@@ -119,6 +128,99 @@ class CanonicalExampleTests(unittest.TestCase):
             )
             errors = self.validate_authored(root)
             self.assertTrue(any("unknown_teaching_field" in error for error in errors), errors)
+
+    def test_standalone_artwork_checks_typed_semantics_after_schema(self):
+        document = {
+            "schema": "plaineda/artwork/1",
+            "units": "mm",
+            "accuracy": 4,
+            "layer": "PACKAGE GEOMETRY/SILKSCREEN_TOP",
+            "entities": [
+                {"kind": "CIRCLE", "geometry": {"type": "circle", "center": [0, 0], "radius": 1}}
+            ],
+        }
+        schema = Draft202012Validator(validate_examples.schemas()[document["schema"]])
+        for malformed, code in (
+            ({"kind": "LINE"}, "GEOMETRY_KIND_MISMATCH"),
+            ({"layer": "PACKAGE GEOMETRY/ASSEMBLY_TOP"}, "ARTWORK_LAYER_MISMATCH"),
+        ):
+            with self.subTest(code=code), temporary_directory() as root:
+                path = root / "docs/examples/standalone/artwork.toml"
+                path.parent.mkdir(parents=True)
+                valid = dumps(table(freeze(document)))
+                path.write_text("# Explain the circle.\n" + valid, encoding="utf-8")
+                self.assertEqual(self.validate_authored(root), [])
+                self.assert_public_validation(path, 0)
+                entity = document["entities"][0] | malformed
+                invalid = document | {"entities": [entity]}
+                self.assertEqual(list(schema.iter_errors(invalid)), [])
+                path.write_text(dumps(table(freeze(invalid))), encoding="utf-8")
+                with self.assertRaises(PlainEDAError) as caught:
+                    artwork_io.read(path)
+                self.assertEqual(caught.exception.diagnostic.code, code)
+                self.assert_standalone_rejected(root, path, caught.exception, code)
+
+    def test_standalone_unit_and_page_keep_existing_typed_checks(self):
+        for name, document, decode, code in (
+            (
+                "unit",
+                {
+                    "schema": "plaineda/symbol-unit/1",
+                    "id": "main",
+                    "pins": [
+                        {"id": "p", "name": "P", "position": -1, "start": [0, 0], "hotspot": [0, 0]}
+                    ],
+                },
+                lambda path: representation_views(load(path)),
+                "INVALID_PIN",
+            ),
+            (
+                "page",
+                {
+                    "schema": "plaineda/schematic-page/1",
+                    "id": "main",
+                    "name": "Main",
+                    "instances": [
+                        {"reference": "R1", "definition": "missing", "unit": "main", "at": [0, 0]}
+                    ],
+                },
+                load_page,
+                "REFERENCE_NOT_FOUND",
+            ),
+        ):
+            with self.subTest(name=name), temporary_directory() as root:
+                path = root / f"docs/examples/standalone/{name}.toml"
+                path.parent.mkdir(parents=True)
+                path.write_text(dumps(table(freeze(document))), encoding="utf-8")
+                with self.assertRaises(PlainEDAError) as caught:
+                    decode(path)
+                self.assertEqual(caught.exception.diagnostic.code, code)
+                self.assert_standalone_rejected(root, path, caught.exception, code)
+
+    def assert_public_validation(self, path, status, code=None):
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            actual = main(["--json", "validate", str(path)])
+        self.assertEqual(actual, status, stream.getvalue())
+        if code is not None:
+            self.assertEqual(json.loads(stream.getvalue())["error"], code)
+
+    def assert_standalone_rejected(self, root, path, failure, code):
+        before = canonical_examples.tree(root / "docs/examples")
+        schemas = validate_examples.schemas()
+        with (
+            patch.object(validate_examples, "ROOT", root),
+            patch.object(validate_examples, "schemas", return_value=schemas),
+        ):
+            for canonical in (False, True):
+                with self.subTest(canonical=canonical):
+                    errors = validate_examples.validate(canonical=canonical)
+                    self.assertTrue(
+                        any(path.name in error and str(failure) in error for error in errors),
+                        errors,
+                    )
+        self.assert_public_validation(path, 1, code)
+        self.assertEqual(canonical_examples.tree(root / "docs/examples"), before)
 
     def test_writer_package_drift_is_still_detected(self):
         with temporary_directory() as root:
