@@ -58,8 +58,67 @@ See xref:reference/capture-sources.adoc[Capture source relationships] and xref:u
 
 == Boards
 
+=== Trace and edit a route width
+
+In a fresh directory, save this complete source as `board.toml`.
+It declares one named net and one straight segment; no other input files are needed.
+
+[source,toml]
+----
+schema = "plaineda/board/1"
+id = "route-width-lesson"
+name = "Route width lesson"
+units = "mm"
+accuracy = 4
+
+[logical]
+schema = "plaineda/board-logical/1"
+
+[[logical.nets]]
+name = "SIGNAL"
+
+[routing]
+schema = "plaineda/board-routing/1"
+
+[[routing.routes]]
+net = "SIGNAL"
+layer = "TOP"
+start = [0, 0]
+width = 0.2
+
+[[routing.routes.segments]]
+kind = "line"
+to = [5, 0]
+width = 0.25
+----
+
+From that directory, validate the source and trace the segment's effective width:
+
+[source,shell]
+----
+plaineda validate --portable board.toml
+plaineda board why board.toml 'routing.routes[index=0].segments[index=0].width'
+----
+
+Validation succeeds. The width reading is 0.25 mm, and its origin points to
+`routing.routes[index=0].segments[index=0].width` in `board.toml`: the segment's override.
+
+Delete only `width = 0.25` under `[[routing.routes.segments]]` and repeat both commands.
+The width is now 0.2 mm. Its origin points to `routing.routes[index=0].width` in
+`board.toml`, the route default that now controls the segment.
+
+Change `width = 0.2` under `[[routing.routes]]` to `width = 0.3` and repeat both commands.
+Validation still succeeds. The same segment query now reads 0.3 mm, with its
+origin still at `routing.routes[index=0].width`.
+Keeping an explicit segment width would make that assignment control the segment
+instead of inheriting later changes to the route default.
+
+=== Checkout examples
+
+The following examples require a source checkout; run these commands from its root.
 `docs/examples/board/blank/` contains a single minimal root file.
-`two-components-routed/` adds local Footprints, named pin membership, placement, mixed route widths, static copper and an outline.
+`two-components-routed/` is a two-component checkout example with local Footprints,
+named pin membership, placement, mixed route widths, static copper and an outline.
 `rigid-flex/` shows named stackups and a zone boundary; `managed-routing/` shows taper, RouteTab and dynamic-fillet policy.
 `native-rigid-flex/` stays within the bounded Allegro named-stackup/rectangular-zone profile, alongside connected routes and declared circular copper.
 All examples are parsed, resolved and checked against their canonical package writers through two generations.
