@@ -7,7 +7,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast, overload
+from typing import NoReturn, cast, overload
 
 from plaineda.commands import analysis as analysis_commands
 from plaineda.commands import artifacts as artifact_commands
@@ -35,6 +35,12 @@ from plaineda.core.workspace import (
 from plaineda.documentation import manual_path, serve_manual
 
 from . import __version__
+
+
+class _ArgumentFailure(Exception):
+    def __init__(self, parser: argparse.ArgumentParser, message: str) -> None:
+        super().__init__(message)
+        self.parser = parser
 
 
 class ProductParser(argparse.ArgumentParser):
@@ -72,9 +78,42 @@ class ProductParser(argparse.ArgumentParser):
             else:
                 remaining.append(token)
             index += 1
-        return super().parse_args(
-            [*shared, *remaining], argparse.Namespace() if namespace is None else namespace
-        )
+        try:
+            return super().parse_args(
+                [*shared, *remaining], argparse.Namespace() if namespace is None else namespace
+            )
+        except _ArgumentFailure as exc:
+            # Parse the option, including argparse's separator and attached-value rules.
+            presentation = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+            presentation.add_argument(
+                *self._option_string_actions["--json"].option_strings, action="store_true"
+            )
+            try:
+                machine, _ = presentation.parse_known_args(tokens)
+            except argparse.ArgumentError:
+                machine = argparse.Namespace(json=False)
+            if machine.json:
+                print(
+                    canonical_json(
+                        table(
+                            freeze(
+                                {
+                                    "ok": False,
+                                    "error": "ARGUMENT_ERROR",
+                                    "message": str(exc),
+                                    "location": exc.parser.prog,
+                                    "remedy": f"Run {exc.parser.prog} --help for usage.",
+                                }
+                            )
+                        )
+                    )
+                )
+                self.exit(2)
+            argparse.ArgumentParser.error(exc.parser, str(exc))
+
+    def error(self, message: str) -> NoReturn:
+        """Defer argument failure presentation until the shared JSON option is parsed."""
+        raise _ArgumentFailure(self, message)
 
 
 @dataclass(frozen=True)

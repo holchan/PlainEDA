@@ -6,6 +6,19 @@ Common operations select a domain from the declared source schema or native inpu
 They accept explicit source paths without requiring a project or workspace.
 Executable syntax is generated from the parser in xref:reference/cli.adoc[Commands].
 
+== Argument diagnostics
+
+Shared `--json` selects machine output before or after command arguments.
+Argument failures return exit status 2 and one JSON object on stdout, with empty
+stderr. The diagnostic contains `ok = false`, `error = "ARGUMENT_ERROR"`, the
+parser's actionable `message`, the command in `location`, and a help `remedy`.
+Without `--json`, argument failures retain usage and error text on stderr.
+An option value containing `--json`, such as `--schema=--json`, and tokens after
+`--` keep their argument meaning; they do not select machine output.
+Explicit help returns the command help and exit status 0. Domain failures retain
+their diagnostic codes and exit status 1, including `UNKNOWN_SECTION` for an
+unknown source reference section.
+
 == Read and validate
 
 [source,shell]
