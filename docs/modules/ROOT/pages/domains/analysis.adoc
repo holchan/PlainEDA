@@ -471,12 +471,27 @@ The complete portable example includes the Board and Footprint closure:
 plaineda validate --portable docs/examples/analysis/thermal-power-map/study.toml
 plaineda inspect docs/examples/analysis/thermal-power-map/study.toml
 plaineda graph docs/examples/analysis/thermal-power-map/study.toml
-plaineda why docs/examples/analysis/thermal-power-map/study.toml power_map.blocks[name=core].center
+plaineda why docs/examples/analysis/thermal-power-map/power-map.toml 'blocks[name=core].center'
+plaineda why docs/examples/analysis/thermal-power-map/study.toml 'power_map.blocks[name=core].center'
+plaineda --json why docs/examples/analysis/thermal-power-map/study.toml 'power_map.blocks[name=core].corners'
+plaineda why docs/examples/analysis/thermal-power-map/study.toml 'power_map.blocks[name=core].density'
 plaineda reference analysis --schema thermal-power-map
 plaineda reference analysis --schema power-map
 plaineda reference analysis --blank thermal-power-map
 plaineda reference analysis --blank power-map
 ----
+
+The local core center reads `[0.5,0.5] mm (footprint-xy)`; the U1 study reads
+`[9.5,5.5] mm (board-xy)`. The study's ordered core corners are
+`[[10,5],[10,6],[9,6],[9,5]]` in `mm` and `board-xy`.
+Both terminal and JSON `why` replies include the coordinate unit and frame;
+JSON retains the coordinate arrays as `value` and adds `unit` and `frame`.
+Density reads `0.6 W/mm2` in either view. Selecting the displayed
+`blocks[index=0]` row gives the same core reading and origins as `blocks[name=core]`.
+Changing only the study's `power_map.component` to `U10` gives the center
+`[19.5,8.5] mm (board-xy)` and ordered corners
+`[[20,8],[19,8],[19,9],[20,9]]`; coordinate origins follow U10's pose.
+Power, area and density retain their intrinsic map origins.
 
 Relocation changes input-byte identity but preserves the resolved study semantics.
 Reordering blocks or expressing the map in equivalent units preserves its semantic digest; changing the power distribution changes it even if total watts remain equal.

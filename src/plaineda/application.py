@@ -281,11 +281,12 @@ class Result:
 
 @dataclass(frozen=True)
 class FieldReading:
-    """A read-only value with its controlling origins and optional dimensional unit."""
+    """A read-only value with controlling origins, an optional unit and coordinate frame."""
 
     value: Value
     origins: tuple[Provenance, ...]
     unit: str = ""
+    frame: str = ""
 
 
 @dataclass(frozen=True)

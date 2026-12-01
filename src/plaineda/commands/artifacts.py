@@ -309,6 +309,8 @@ def source_operation(
         )
         if reading.unit:
             output = output.with_field("unit", reading.unit)
+        if reading.frame:
+            output = output.with_field("frame", reading.frame)
     else:
         output = table(
             freeze(
@@ -370,9 +372,13 @@ def human(value: Loaded, action: str, output: Table, path: Path) -> str:
     rows = [f"{label.replace('-', ' ').title()}: {title}"]
     if action == "why":
         unit = output.get("unit", "")
+        frame = output.get("frame", "")
+        selected = output.get("value")
+        display = canonical_json(selected) if frame and selected is not None else _display(selected)
         rows.append(
-            f"{output.require('field')} = {_display(output.get('value'))}"
+            f"{output.require('field')} = {display}"
             + (f" {unit}" if unit else "")
+            + (f" ({frame})" if frame else "")
         )
         origins = tuple(table(row) for row in sequence(output.require("origins")))
         labels = {

@@ -4,7 +4,7 @@ import io
 import json
 import shutil
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from decimal import Decimal, Inexact, Rounded, localcontext
 from pathlib import Path
 
@@ -105,6 +105,125 @@ class PowerMapSourceTests(unittest.TestCase):
             " mm2",
         ):
             self.assertIn(reading, output.getvalue())
+
+    def terminal(self, *args, status=0):
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(output):
+            actual = main(list(map(str, args)))
+        self.assertEqual(actual, status, output.getvalue())
+        return output.getvalue()
+
+    def test_why_thermal_readings_render_resolved_coordinates_units_and_origins(self):
+        study_bytes = self.study.read_bytes()
+        intrinsic = {
+            'blocks[name="core"].power',
+            'blocks[name="core"].size',
+            "power_unit",
+            "length_unit",
+        }
+        density_origins = None
+        cases = (
+            (None, "footprint-xy", "[0.5,0.5]", [[0, 0], [1, 0], [1, 1], [0, 1]]),
+            ("U1", "board-xy", "[9.5,5.5]", [[10, 5], [10, 6], [9, 6], [9, 5]]),
+            ("U10", "board-xy", "[19.5,8.5]", [[20, 8], [19, 8], [19, 9], [20, 9]]),
+        )
+        for component, frame, center_text, corners in cases:
+            with self.subTest(component=component):
+                if component:
+                    self.study.write_bytes(
+                        study_bytes.replace(
+                            b'component = "U1"', f'component = "{component}"'.encode()
+                        )
+                    )
+                source = self.study if component else self.map
+                prefix = "power_map." if component else ""
+                before = {
+                    path: path.read_bytes() for path in self.package.rglob("*") if path.is_file()
+                }
+                inspection = self.cli("inspect", source)
+                view = inspection["power_map"] if component else inspection
+                index = next(i for i, row in enumerate(view["blocks"]) if row["name"] == "core")
+                for leaf, expected, display, unit in (
+                    ("center", json.loads(center_text, parse_float=Decimal), center_text, "mm"),
+                    ("corners", corners, json.dumps(corners, separators=(",", ":")), "mm"),
+                    ("density", Decimal(".6"), "0.6", "W/mm2"),
+                ):
+                    named = f"{prefix}blocks[name=core].{leaf}"
+                    indexed = f"{prefix}blocks[index={index}].{leaf}"
+                    reading = self.cli("why", source, named)
+                    by_index = self.cli("why", source, indexed)
+                    self.assertEqual(reading["value"], expected)
+                    self.assertEqual(reading["unit"], unit)
+                    self.assertEqual(
+                        {k: v for k, v in reading.items() if k != "field"},
+                        {k: v for k, v in by_index.items() if k != "field"},
+                    )
+                    suffix = f" ({frame})" if leaf != "density" else ""
+                    for selector in (named, indexed):
+                        self.assertIn(
+                            f"{selector} = {display} {unit}{suffix}",
+                            self.terminal("why", source, selector),
+                        )
+                    fields = {o["field"] for o in reading["origins"]}
+                    if leaf == "density":
+                        self.assertNotIn("frame", reading)
+                        self.assertEqual(fields, intrinsic)
+                        self.assertEqual(
+                            {Path(o["source"]) for o in reading["origins"]}, {self.map}
+                        )
+                        inputs = [
+                            (o["source"], o["field"], o.get("line")) for o in reading["origins"]
+                        ]
+                        if density_origins is None:
+                            density_origins = inputs
+                        self.assertEqual(inputs, density_origins)
+                    else:
+                        self.assertEqual(reading["frame"], frame)
+                        geometry = {
+                            'blocks[name="core"].origin',
+                            'blocks[name="core"].size',
+                            "length_unit",
+                        }
+                        if component:
+                            self.assertEqual(
+                                fields,
+                                geometry
+                                | {
+                                    "power_map.component",
+                                    "units",
+                                    *(
+                                        f'components[refdes="{component}"].{f}'
+                                        for f in ("at", "side", "rotation")
+                                    ),
+                                },
+                            )
+                        else:
+                            self.assertEqual(fields, geometry)
+                        # Indexing a coordinate or a corner retains the view's metadata.
+                        member = self.cli("why", source, named + "[index=0]")
+                        self.assertEqual(member["value"], expected[0])
+                        self.assertEqual((member["unit"], member["frame"]), ("mm", frame))
+                        self.assertEqual(member["origins"], reading["origins"])
+                missing = f"{prefix}blocks[name=missing].center"
+                failure = self.cli("why", source, missing, status=1)
+                self.assertEqual(
+                    (failure["error"], failure["location"]), ("FIELD_NOT_FOUND", missing)
+                )
+                self.assertIn(missing, self.terminal("why", source, missing, status=1))
+                self.assertEqual(before, {path: path.read_bytes() for path in before})
+
+    def test_why_unrelated_collections_keep_compact_terminal_output(self):
+        for source, selector, compact in (
+            (self.map, "blocks", "3 items"),
+            (self.map, "blocks[name=core].origin", "2 items"),
+            (self.map, "peak_blocks", "1 items"),
+            (self.study, "power_map.blocks", "3 items"),
+        ):
+            with self.subTest(selector=selector):
+                reading = self.cli("why", source, selector)
+                self.assertNotIn("frame", reading)
+                self.assertNotIn("unit", reading)
+                self.assertIn(f"{selector} = {compact}", self.terminal("why", source, selector))
 
     def test_diff_normalizes_units_and_order_but_compares_identity_and_named_geometry(self):
         metric = self.root / "metric.toml"
