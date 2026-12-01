@@ -1,0 +1,130 @@
+"""Discriminate optional source assertions from independently observed contacts."""
+
+import unittest
+from dataclasses import replace
+from decimal import Decimal as D
+
+from plaineda.board import engine, source
+from plaineda.board.comparison import compare
+from plaineda.board.ports import BoardObservation, RouteContact
+from plaineda.board.route_assertions import physical, reversed_line, verified_board
+from plaineda.core.diagnostics import PlainEDAError
+from plaineda.native.allegro.board.port import PROFILE, preflight
+from tests.fixtures.board_route_assertions import asserted_board
+from tests.support import temporary_directory
+
+
+def measured(board, reverse=False):
+    route = physical(board.routing.routes[0])
+    if reverse:
+        route = reversed_line(route)
+    actual = replace(board, routing=replace(board.routing, routes=(route,)))
+    asserted = asserted_board().routing.routes[0]
+    contacts = (
+        RouteContact(route, asserted.segments[0].geometry.start, pin="R1.1"),
+        RouteContact(route, asserted.segments[-1].geometry.end, via=asserted.end_via),
+    )
+    return BoardObservation(actual, PROFILE.name, route_contacts=contacts)
+
+
+class RouteAssertionTests(unittest.TestCase):
+    def test_offline_four_variants_and_source_roundtrip(self):
+        for pin, via in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(pin=pin, via=via), temporary_directory() as root:
+                board = asserted_board(pin, via)
+                manifest = source.write_source(board, root / "board.toml")
+                reloaded = source.load(manifest).value
+                preflight(reloaded)
+                self.assertEqual(compare(board, reloaded), ())
+                self.assertEqual(compare(board, verified_board(board, measured(board))), ())
+
+    def test_source_diff_retains_assertions_and_direction(self):
+        both = asserted_board()
+        self.assertNotEqual(compare(both, asserted_board(False, False)), ())
+        self.assertNotEqual(compare(both, asserted_board(reverse=True)), ())
+        for reverse in (False, True):
+            requested = asserted_board(reverse=reverse)
+            self.assertEqual(
+                compare(requested, verified_board(requested, measured(requested, True))), ()
+            )
+
+    def test_wrong_net_and_mismatched_via_locate_authored_field(self):
+        board = asserted_board()
+        route = board.routing.routes[0]
+        for field, value, code in (
+            ("start_pin", "R1.2", "BOARD_INVALID_ROUTE_ENDPOINT"),
+            ("end_via", replace(route.end_via, padstack="MISSING"), "BOARD_INVALID_VIA_LOCATOR"),
+        ):
+            with self.subTest(field=field), self.assertRaises(PlainEDAError) as caught:
+                replace(
+                    board,
+                    routing=replace(board.routing, routes=(replace(route, **{field: value}),)),
+                )
+            self.assertEqual(caught.exception.diagnostic.code, code)
+            self.assertEqual(
+                caught.exception.diagnostic.location, f"routing.routes[index=0].{field}"
+            )
+
+    def test_portable_pin_on_other_conductor_is_native_field_refusal(self):
+        board = asserted_board(pin=True, via=False)
+        route = replace(board.routing.routes[0], layer="TOP")
+        invalid = replace(board, routing=replace(board.routing, routes=(route,)))
+        source.from_data(source.data(invalid), footprints=invalid.footprints)
+        with self.assertRaises(PlainEDAError) as caught:
+            preflight(invalid)
+        self.assertEqual(caught.exception.diagnostic.location, "routing.routes[index=0].start_pin")
+
+    def test_missing_duplicate_wrong_endpoint_and_changed_route_fail_closed(self):
+        board = asserted_board()
+        observed = measured(board)
+        contact = observed.route_contacts[0]
+        for contacts in (
+            (),
+            observed.route_contacts[1:],
+            (*observed.route_contacts, contact),
+            (replace(contact, at=board.routing.vias[0].at), observed.route_contacts[1]),
+        ):
+            with self.subTest(contacts=contacts), self.assertRaises(PlainEDAError) as caught:
+                verified_board(board, replace(observed, route_contacts=contacts))
+            self.assertEqual(
+                caught.exception.diagnostic.location, "routing.routes[index=0].start_pin"
+            )
+        changed = replace(observed.board.routing.routes[0], width=D("0.3"))
+        with self.assertRaises(PlainEDAError):
+            verified_board(
+                board,
+                replace(
+                    observed,
+                    board=replace(
+                        observed.board, routing=replace(observed.board.routing, routes=(changed,))
+                    ),
+                ),
+            )
+
+    def test_unverified_assertion_cannot_publish_or_replace_destination(self):
+        class MissingContactPort:
+            profile = PROFILE
+
+            def preflight(self, board):
+                preflight(board)
+
+            def materialize(self, plan, staging):
+                native = staging / "candidate.brd"
+                native.write_bytes(b"unpublished native candidate")
+                return native
+
+            def observe_reopened(self, native, staging):
+                return replace(measured(asserted_board()), route_contacts=())
+
+        with temporary_directory() as root:
+            manifest = source.write_source(asserted_board(), root / "source/board.toml")
+            destination = root / "result.brd"
+            destination.write_bytes(b"existing destination")
+            with self.assertRaises(PlainEDAError) as caught:
+                engine.build(
+                    manifest, destination, root / "state", MissingContactPort(), replace=True
+                )
+            self.assertEqual(
+                caught.exception.diagnostic.code, "BOARD_NATIVE_ROUTE_ASSERTION_UNPROVED"
+            )
+            self.assertEqual(destination.read_bytes(), b"existing destination")

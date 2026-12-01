@@ -418,7 +418,14 @@ Routes, static and dynamic copper, and explicitly named via-span endpoints must 
 The bounded transform evidence covers asymmetric off-axis pins at 15, 37.5, 123 and 225.5 degrees on both TOP and BOTTOM, plus 0.001-degree boundary probes. Full native build, connected pin/via/copper routing, extraction and source-only generation two cover TOP 37.5 and BOTTOM 123 degrees. Other native mirror modes, unmeasured design-unit grids and occurrence controls remain gated.
 `native-component-routing` demonstrates a complete connected source package.
 Independent native verification checks the pin, route, via and copper as members of one branch, including generation two.
-The native adapter currently refuses explicit endpoint assertion fields; geometry and net membership express this characterized route.
+A bounded direct straight route may also assert its placed SMD pin and/or its uniquely selected plated TOP-to-BOTTOM via.
+The pin must coincide with the endpoint on its component-side conductor and belong to the route net.
+Independent reopen proves the path and asserted participants share one branch, with reciprocal membership, matching coordinates and net.
+The adapter matches forward or reversed native direction before verifying each authored endpoint.
+An unproved assertion refuses publication at that endpoint field; it is never dropped to make comparison pass.
+Native-only extraction records observed geometry and net connectivity, without inventing the original optional source assertions.
+The authored package and its assertions remain unchanged by build.
+See xref:user/examples.adoc#board-route-assertions[Build a route with endpoint assertions].
 
 Tapers, static fillets and RouteTabs belong to their owning segment or transition.
 RouteTab preserves its authored GRAFT payload and CLIP_DRAWING distinction.

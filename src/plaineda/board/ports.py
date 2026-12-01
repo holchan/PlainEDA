@@ -9,7 +9,18 @@ from typing import TYPE_CHECKING, Protocol
 from plaineda.board.capabilities import Feature, Profile
 
 if TYPE_CHECKING:
-    from plaineda.board.model import Board, BoardTechnology
+    from plaineda.board.model import Board, BoardTechnology, Route, ViaLocator
+    from plaineda.core.geometry import Point
+
+
+@dataclass(frozen=True)
+class RouteContact:
+    """An independently observed branch participant at a physical route endpoint."""
+
+    route: Route
+    at: Point
+    pin: str = ""
+    via: ViaLocator | None = None
 
 
 @dataclass(frozen=True)
@@ -25,6 +36,7 @@ class BoardObservation:
     profile: str
     unknowns: tuple[UnknownPersistent, ...] = ()
     technology_defaults: BoardTechnology | None = None
+    route_contacts: tuple[RouteContact, ...] = ()
 
 
 @dataclass(frozen=True)

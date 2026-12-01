@@ -154,5 +154,9 @@ Source validity alone does not establish native support; unsupported required se
 |One named Net in a populated Physical NetClass with inherited global width_min. Allegro 25.1-2025 runtime (maintenance level not emitted in this run) distinguishes inherited-only absence from explicit MIN_LINE_WIDTH even when equal to the inherited value; a different value and deletion are observed after independent reopen. The Product source route survives extraction and source-only generation two. This does not cover simultaneous min/max, multiple targets, Regions, or DRC precedence
 |Allegro 25.1-2025 (maintenance level not emitted in this run)
 |This does not cover simultaneous min/max, multiple targets, Regions, or DRC precedence.
+|[[board-route-assertions]]`board-route-assertions`
+|One direct straight route from a transformed placed SMD origin on its conductor to a uniquely selected plated TOP-to-BOTTOM via. Offline unasserted/pin-only/via-only/both controls retain source intent and locate wrong-net, mismatched-via and other-conductor refusals. Native both/unasserted/reversed cases require independently reopened reciprocal pin/path/via branch membership, coordinates, net and endpoint direction. A missing-participant readback fault refuses before publication. Native-only BRD extraction and source-isolated generation two preserve the observed branch and original authored source bytes. No source attachments supply proof
+|Allegro 25.1-2025 S010
+|Asserted curved or multi-segment routes, other pin contact models and via spans remain gated. The causal missing-participant case injects a readback fault; it does not characterize native pin deletion. No whole-Board corpus claim
 |===
 

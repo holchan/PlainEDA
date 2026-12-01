@@ -21,6 +21,7 @@ from plaineda.native.allegro.board import (
     copper,
     flash,
     property_dictionary,
+    route_assertions,
     stackups,
     technology,
     vias,
@@ -315,19 +316,8 @@ def validate(board: m.Board) -> m.Board:
     conductor_layers = copper.conductor_layers(board.technology)
     for shape in board.copper.shapes:
         copper.validate(shape, conductor_layers, board.properties.definitions)
+    route_assertions.validate(board)
     for route in board.routing.routes:
-        if any(
-            (
-                route.start_pin,
-                route.end_pin,
-                route.start_via,
-                route.end_via,
-            )
-        ):
-            raise unsupported(
-                "Pin/via endpoint assertions need their native routes.",
-                "routing.routes",
-            )
         if route.layer not in conductor_layers:
             raise unsupported(
                 "Routes may use only explicitly stacked signal conductor layers.", route.layer
