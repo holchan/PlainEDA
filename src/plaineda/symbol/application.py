@@ -202,7 +202,10 @@ def symbol_provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance,
             ),
             owner,
         )
-    collection_member = value.source_type == "symbol-collection"
+    # A Schematic selects the same canonical Symbol structure as a collection.
+    # Keep its captured graph and root so nested File ownership has relationship context.
+    schematic_member = value.source_type in {"schematic", "page"}
+    collection_member = value.source_type == "symbol-collection" or schematic_member
     parts = path[1:] if collection_member else path
     if len(parts) < 2 or (collection_member and field_part(path[0])[0] != "symbols"):
         return explain(graph, root, path, owner)
@@ -251,7 +254,8 @@ def symbol_provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance,
         )
         if isinstance(source(relationship), Inline):
             return explain(graph, root, (*prefix, f"units[index={unit_index}]", *query), owner)
-        return explain(graph, relationship, query, context)
+        context_origins = explain(graph, root, prefix, owner) if schematic_member else ()
+        return (*context_origins, *explain(graph, relationship, query, context))
     mapping = table(lookup(resolved, parts[:1]))
     mapping_index = sequence(resolved.require("mappings")).index(mapping)
     raw_mapping = table(sequence(raw.require("mappings"))[mapping_index])

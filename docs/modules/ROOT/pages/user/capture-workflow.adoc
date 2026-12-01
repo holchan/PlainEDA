@@ -122,6 +122,83 @@ A Symbol explicitly declares its Units.
 Use inline content for a small definition, `file` for an owned split child and `ref` for a shared definition. Whole Symbols and Schematics are copied rather than composed.
 See xref:reference/capture-sources.adoc[source relationships].
 
+=== Find the pin coordinate to edit
+
+From a Schematic, `why` locates the authored pin field in the selected Symbol Unit view.
+To try this without Capture or a workspace, save these four files together in a fresh directory.
+
+`schematic.toml`:
+
+[source,toml]
+----
+schema = "plaineda/schematic/1"
+id = "design"
+name = "Design"
+symbols = [{ file = "symbol.toml" }]
+pages = [{ schema = "plaineda/schematic-page/1", id = "main", name = "Main" }]
+----
+
+`symbol.toml`:
+
+[source,toml]
+----
+schema = "plaineda/symbol/1"
+id = "resistor"
+name = "Resistor"
+units = [{ file = "normal.toml", convert_file = "alternate.toml" }]
+----
+
+`normal.toml`:
+
+[source,toml]
+----
+schema = "plaineda/symbol-unit/1"
+id = "main"
+pins = [{ id = "IN", name = "IN", position = 0, start = [-2, 0], hotspot = [0, 0] }]
+----
+
+`alternate.toml`:
+
+[source,toml]
+----
+schema = "plaineda/symbol-unit/1"
+id = "main"
+convert = true
+pins = [{ id = "IN", name = "IN", position = 0, start = [-7, 0], hotspot = [0, 0] }]
+----
+
+Query the Normal coordinate by semantic keys and by the indices displayed by `inspect --json`, then compare the standalone Symbol:
+
+[source,shell]
+----
+plaineda inspect schematic.toml --json
+plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=normal].pins[id=IN].start'
+plaineda why schematic.toml 'symbols[index=0].units[index=0].views[index=0].pins[index=0].start' --json
+plaineda why symbol.toml 'units[id=main].views[name=normal].pins[id=IN].start'
+plaineda graph schematic.toml --json
+----
+
+All three readings return `[-2, 0]` and locate `pins[id="IN"].start` in `normal.toml`.
+The Schematic explanation also retains the relationship to its private Symbol.
+Replacing the Symbol's `file` with `ref` intentionally shares the Symbol and its required files; the explanation retains that shared relationship even when the Unit is owned by the Symbol.
+Inline Units and shared Unit `ref` declarations use the same pin selectors.
+A forwarding `ref` is resolved from its declaring file; inspect `graph` to see every captured input.
+
+Read the alternate view, edit only its reported `start` field from `[-7, 0]` to `[-3, 0]`, and repeat these commands:
+
+[source,shell]
+----
+plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=convert].pins[id=IN].start' --json
+plaineda why symbol.toml 'units[id=main].views[name=convert].pins[id=IN].start'
+plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=normal].pins[id=IN].start'
+plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=convert].pins[id=IN].clock'
+plaineda validate schematic.toml --portable
+----
+
+The Convert coordinate comes from `alternate.toml` and changes to `[-3, 0]`; Normal stays `[-2, 0]`.
+The omitted `clock` reads `false` with a derived origin, rather than an authored location.
+The view selection follows `convert_file` and the declared representation, regardless of the filename.
+
 === Verify targets after relocation
 
 Relative locators resolve from the file that declares them.
