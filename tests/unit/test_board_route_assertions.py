@@ -6,6 +6,7 @@ from decimal import Decimal as D
 from unittest.mock import patch
 
 from plaineda.board import engine, source
+from plaineda.board import model as m
 from plaineda.board.comparison import compare
 from plaineda.board.ports import BoardObservation, RouteContact
 from plaineda.board.route_assertions import physical, reversed_line, verified_board
@@ -16,6 +17,7 @@ from plaineda.native.allegro.board.port import PROFILE, preflight
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject
 from tests.fixtures.board_route_assertions import asserted_board
 from tests.support import temporary_directory
+from tests.unit.test_board_application import invoke
 from tests.unit.test_board_native import observation
 
 
@@ -207,6 +209,114 @@ class RouteAssertionTests(unittest.TestCase):
                 preflight(reloaded)
                 self.assertEqual(compare(board, reloaded), ())
                 self.assertEqual(compare(board, verified_board(board, measured(board))), ())
+
+    def test_public_native_admission_requires_physical_pin_to_via_pair(self):
+        board = asserted_board()
+        route = board.routing.routes[0]
+        component = board.placement.components[0]
+        line = route.segments[0].geometry
+        other = replace(component, refdes="R2", at=replace(component.at, x=component.at.x + D(5)))
+        logical = replace(
+            board.logical,
+            nets=tuple(
+                replace(net, pins=(*net.pins, "R2.1")) if net.name == route.net else net
+                for net in board.logical.nets
+            ),
+        )
+        pin_pair = replace(
+            board,
+            logical=logical,
+            placement=replace(board.placement, components=(component, other)),
+            routing=replace(board.routing, routes=(replace(route, end_pin="R2.1", end_via=None),)),
+        )
+        via = board.routing.vias[0]
+        start_via = replace(via, at=line.start)
+        locator = m.ViaLocator(start_via.at, via.padstack, via.from_layer, via.to_layer)
+        via_pair = replace(
+            board,
+            placement=replace(
+                board.placement,
+                components=(replace(component, at=replace(component.at, y=component.at.y + D(5))),),
+            ),
+            routing=replace(
+                board.routing,
+                vias=(start_via, via),
+                routes=(replace(route, start_pin="", start_via=locator),),
+            ),
+        )
+        pin_only_without_via = replace(
+            board,
+            routing=replace(
+                board.routing,
+                vias=(replace(via, at=replace(via.at, y=via.at.y + D(1))),),
+                routes=(replace(route, end_via=None),),
+            ),
+        )
+        via_only_without_pin = replace(
+            via_pair,
+            routing=replace(via_pair.routing, routes=(replace(route, start_pin=""),)),
+        )
+        cases = [
+            ("pin-to-pin", pin_pair, "end_pin"),
+            ("via-to-via", via_pair, "start_via"),
+            ("pin-to-copper", pin_only_without_via, "start_pin"),
+            ("via-without-pin", via_only_without_pin, "end_via"),
+            (
+                "pin-only-at-via-end",
+                replace(
+                    pin_pair,
+                    routing=replace(
+                        pin_pair.routing,
+                        routes=(replace(pin_pair.routing.routes[0], start_pin=""),),
+                    ),
+                ),
+                "end_pin",
+            ),
+        ]
+        cases += [
+            (
+                f"{name}-reversed",
+                replace(
+                    candidate,
+                    routing=replace(
+                        candidate.routing,
+                        routes=(
+                            replace(
+                                reversed_line(candidate.routing.routes[0]),
+                                start_pin=candidate.routing.routes[0].end_pin,
+                                end_pin=candidate.routing.routes[0].start_pin,
+                                start_via=candidate.routing.routes[0].end_via,
+                                end_via=candidate.routing.routes[0].start_via,
+                            ),
+                        ),
+                    ),
+                ),
+                "start_via"
+                if name == "via-to-via"
+                else field.replace("start", "END").replace("end", "start").replace("END", "end"),
+            )
+            for name, candidate, field in cases
+        ]
+        cases += [
+            (f"supported-{pin}-{via}-{reverse}", asserted_board(pin, via, reverse), None)
+            for pin, via in ((False, False), (True, False), (False, True), (True, True))
+            for reverse in (False, True)
+        ]
+        for name, candidate, field in cases:
+            with self.subTest(case=name), temporary_directory() as root:
+                manifest = source.write_source(candidate, root / "board.toml")
+                before = {p: p.read_bytes() for p in root.rglob("*.toml")}
+                code, validation = invoke(["validate", str(manifest), "--portable"])
+                self.assertEqual(code, 0)
+                self.assertTrue(validation["valid"])
+                code, inspected = invoke(["inspect", str(manifest)])
+                self.assertEqual(code, 0)
+                result = inspected["native_capabilities"]["preflight"]
+                self.assertEqual(result["status"], "unsupported" if field else "supported")
+                if field:
+                    self.assertEqual(result["code"], "BOARD_UNSUPPORTED_NATIVE_SLICE")
+                    self.assertEqual(result["location"], f"routing.routes[index=0].{field}")
+                self.assertEqual({p: p.read_bytes() for p in before}, before)
 
     def test_source_diff_retains_assertions_and_direction(self):
         both = asserted_board()
