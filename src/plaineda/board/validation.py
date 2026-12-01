@@ -793,7 +793,7 @@ def validate(board: m.Board) -> None:
         locator = m.ViaLocator(value.at, value.padstack, value.from_layer, value.to_layer)
         via_index.setdefault(locator, []).append(value)
 
-    def via(locator: m.ViaLocator, expected_net: str = "") -> None:
+    def via(locator: m.ViaLocator, expected_net: str = "", location: str = "") -> None:
         matches = [
             value
             for value in via_index.get(locator, ())
@@ -803,6 +803,7 @@ def validate(board: m.Board) -> None:
             raise PlainEDAError(
                 "BOARD_INVALID_VIA_LOCATOR",
                 "A structural via assertion must select exactly one matching via.",
+                location,
             )
 
     for index, route in enumerate(board.routing.routes):
@@ -814,37 +815,39 @@ def validate(board: m.Board) -> None:
             point(segment.geometry.end)
             if segment.width is not None:
                 grid(segment.width)
-        for selector, position in (
-            (route.start_pin, route.segments[0].geometry.start),
-            (route.end_pin, route.segments[-1].geometry.end),
+        for field, selector, position in (
+            ("start_pin", route.start_pin, route.segments[0].geometry.start),
+            ("end_pin", route.end_pin, route.segments[-1].geometry.end),
         ):
+            location = f"routing.routes[index={index}].{field}"
             if selector:
                 pin(selector)
                 if membership.get(selector) != route.net:
                     raise PlainEDAError(
                         "BOARD_INVALID_ROUTE_ENDPOINT",
                         "Asserted endpoint pin belongs to another net or has no membership.",
-                        selector,
+                        location,
                     )
                 expected = terminal_positions.get(selector)
                 if expected is None:
                     raise PlainEDAError(
                         "BOARD_INVALID_ROUTE_ENDPOINT",
                         "The asserted pin position cannot be resolved exactly.",
-                        selector,
+                        location,
                     )
                 if expected != position:
                     raise PlainEDAError(
                         "BOARD_INVALID_ROUTE_ENDPOINT",
                         "Route endpoint differs from its asserted pin location.",
-                        selector,
+                        location,
                     )
-        for locator, position in (
-            (route.start_via, route.segments[0].geometry.start),
-            (route.end_via, route.segments[-1].geometry.end),
+        for field, locator, position in (
+            ("start_via", route.start_via, route.segments[0].geometry.start),
+            ("end_via", route.end_via, route.segments[-1].geometry.end),
         ):
+            location = f"routing.routes[index={index}].{field}"
             if locator is not None:
-                via(locator, route.net)
+                via(locator, route.net, location)
                 if locator.from_layer:
                     spans = (
                         stackup.layers[
@@ -866,12 +869,13 @@ def validate(board: m.Board) -> None:
                             "BOARD_INVALID_ROUTE_ENDPOINT",
                             "The asserted via span does not reach the route layer "
                             "in a declared stackup.",
-                            route.layer,
+                            location,
                         )
                 if position != locator.at:
                     raise PlainEDAError(
                         "BOARD_INVALID_ROUTE_ENDPOINT",
                         "Route endpoint differs from its asserted via.",
+                        location,
                     )
     for array in board.routing.via_arrays:
         net(array.net)

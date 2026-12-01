@@ -206,6 +206,63 @@ boundary contact included. Other geometry stays within that proof's conservative
 or reports unverified; it does not qualify native execution or a solver.
 See xref:developer/support.adoc[Implementation support] for native profile limits.
 
+[#board-route-assertions]
+=== Build a route with endpoint assertions
+
+This lesson requires a source checkout and the bounded Allegro profile in
+xref:developer/implementation-status.adoc#board-route-assertions[route endpoint assertions].
+From the checkout root, clone the shipped transformed-component Board into your working directory:
+
+[source,shell]
+----
+plaineda board new "Asserted route" --template docs/examples/board/native-transformed-component/board.toml --output asserted-route/board.toml
+----
+
+Open `asserted-route/board.sources/routing.toml`.
+Under `[[routes]]`, alongside its `net`, `layer`, `start` and `width`, add:
+
+[source,toml]
+----
+start_pin = "R1.1"
+end_via = { at = [25.2, 19.5], padstack = "BOARD_THROUGH", from_layer = "TOP", to_layer = "BOTTOM" }
+----
+
+The existing Board places R1 on BOTTOM and routes from its transformed pin origin
+at `[20.2, 19.5]` to the through via at `[25.2, 19.5]` on `NET_A`.
+Either assertion may be omitted independently.
+Validate, inspect preflight and build the saved source directly:
+
+[source,shell]
+----
+plaineda validate --portable asserted-route/board.toml
+plaineda inspect asserted-route/board.toml
+plaineda why asserted-route/board.toml 'routing.routes[index=0].start_pin'
+plaineda board build asserted-route/board.toml --output asserted-route.brd
+----
+
+Validation succeeds and native preflight reports supported for this bounded case.
+`why` identifies the assertion in the owned routing file.
+Build independently reopens the saved Board and verifies each asserted endpoint
+against the observed pin/path/via branch before publishing the BRD.
+It preserves your source bytes and assertions.
+Changing the pin to `R1.2` fails portable validation at `start_pin` because it belongs to `NET_B`.
+A mismatched via locator fails at `end_via`; a pin asserted on the other conductor
+passes portable geometry validation but fails native preflight at `start_pin`.
+
+To rebuild native edits, extract the saved BRD to a new source package:
+
+[source,shell]
+----
+plaineda board extract asserted-route.brd --output observed-route
+plaineda board build observed-route/board.toml --output observed-route.brd
+----
+
+Extraction observes geometry and connectivity from the BRD alone.
+It cannot recover whether the original author chose to write these optional assertions.
+Keep the original authored package when you want to retain that intent.
+Curved or multi-segment asserted routes, pins off their conductor and other via spans
+remain outside this bounded native assertion profile.
+
 === Checkout examples
 
 The following examples require a source checkout; run these commands from its root.

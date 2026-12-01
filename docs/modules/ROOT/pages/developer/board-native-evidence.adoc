@@ -246,3 +246,27 @@ Parameter changes, conflicting values, unknown dictionary fields and per-object 
 The current bounded native surface and the Module/ViaStructure/dynamic-fillet gates are recorded in xref:developer/support.adoc[Implementation support].
 
 The generated xref:reference/source-format.adoc[field reference] describes the implemented source types.
+
+[#route-endpoint-assertions]
+== Authored route endpoint assertions
+
+The bounded route-assertion gate uses `native-transformed-component`: one straight
+BOTTOM route from the transformed R1.1 SMD origin to a uniquely selected plated
+TOP-to-BOTTOM via on NET_A, with existing static copper.
+Offline controls cover unasserted, pin-only, via-only and both-asserted sources,
+wrong-net pins, mismatched via locators and pins asserted on the other conductor.
+Native controls cover both assertions, neither assertion and reversed authored direction.
+Independent reopen must establish the pin, path and via as reciprocal members of
+one branch with matching net and endpoint positions before comparison carries an assertion.
+A causal readback control withholds the asserted pin from reopened branch children;
+geometry, source intent and net alone must not authorize publication.
+This is a readback fault injection, not a claim about native pin deletion.
+
+Native-only extraction and source-isolated replay exercise the existing transformed
+component, primitive through-via, named-net/static-copper and full residual-state
+audit foundations together. Original authored files retain their bytes and assertions.
+Extracted source represents observed geometry and connectivity without recovering
+optional author intent. No source attachment supplies endpoint proof.
+These cases do not qualify asserted curves or multi-segment paths, other pin contact
+models, via spans or arbitrary Board corpora. Revision and runtime evidence belongs
+with the executed gate outside Product source.

@@ -70,7 +70,9 @@ class BoardPlacementTests(unittest.TestCase):
                 with self.assertRaises(PlainEDAError) as caught:
                     replace(current, routing=m.BoardRouting((asserted,)))
                 self.assertEqual(caught.exception.diagnostic.code, "BOARD_INVALID_ROUTE_ENDPOINT")
-                self.assertIn("R1.1", caught.exception.diagnostic.location)
+                self.assertEqual(
+                    caught.exception.diagnostic.location, "routing.routes[index=0].start_pin"
+                )
 
     def test_native_reader_refuses_geometry_only_mirrors_and_noncanonical_angles(self):
         observed = edited(

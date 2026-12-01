@@ -17,6 +17,7 @@ from plaineda.native.allegro.board import (
     components,
     connections,
     property_dictionary,
+    route_assertions,
     stackups,
     technology,
 )
@@ -698,6 +699,7 @@ class AllegroBoardPort:
                 self.profile.name,
                 differences(factory, observed),
                 defaults,
+                route_assertions.read(board, observed),
             )
         )
 

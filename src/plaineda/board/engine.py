@@ -17,6 +17,7 @@ from plaineda.board.capabilities import Feature
 from plaineda.board.comparison import compare
 from plaineda.board.model import Board, Net, NetClass, ShapePolicy
 from plaineda.board.ports import BoardBuildPlan, BoardObservation, BoardPort
+from plaineda.board.route_assertions import verified_board
 from plaineda.board.source import load, required_features, write_source
 from plaineda.board.unit_conversion import ConvertedBoard, convert_board_units
 from plaineda.core.comparison import Change
@@ -1023,7 +1024,9 @@ def build(
         observed = port.observe_reopened(native, observer)
         audit(observed, port)
         changes = compare(
-            plan.board, observed.board, technology_defaults=observed.technology_defaults
+            plan.board,
+            verified_board(plan.board, observed),
+            technology_defaults=observed.technology_defaults,
         )
         if changes:
             raise PlainEDAError(
