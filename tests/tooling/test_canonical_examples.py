@@ -1,4 +1,4 @@
-"""Example checks reject valid but noncanonical source trees and retain legacy decoding."""
+"""Teaching sources stay editable while generated writers preserve stable semantics."""
 
 import builtins
 import importlib
@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import canonical_examples
+import validate_examples
 
 from plaineda.core.document import dumps, load, sequence, table
 from plaineda.footprint.package import read
@@ -26,37 +27,113 @@ class CanonicalExampleTests(unittest.TestCase):
         self.assertEqual(canonical_examples.validate(root), [])
         return destination
 
-    def test_accepted_legacy_empty_source_is_not_a_canonical_example(self):
+    def validate_authored(self, root):
+        schemas = validate_examples.schemas()
+        with (
+            patch.object(validate_examples, "ROOT", root),
+            patch.object(validate_examples, "schemas", return_value=schemas),
+        ):
+            return validate_examples.validate()
+
+    def test_accepted_legacy_empty_source_keeps_its_authored_bytes(self):
         with temporary_directory() as root:
             directory = self.copy_blank(root)
             path = directory / "footprint.sources/design.toml"
             path.write_text(dumps(load(path).with_field("source", "")), encoding="utf-8")
+            before = canonical_examples.tree(directory)
             read(directory)  # The compatibility decoder accepts it.
-            self.assertTrue(any(
-                "Noncanonical example package" in error
-                for error in canonical_examples.validate(root)
-            ))
+            self.assertEqual(self.validate_authored(root), [])
+            self.assertEqual(canonical_examples.tree(directory), before)
 
-    def test_valid_relocated_owned_file_still_reports_package_layout_drift(self):
-        with temporary_directory() as root:
-            directory = self.copy_blank(root)
-            (directory / "footprint.sources/design.toml").rename(directory / "renamed.toml")
-            path = directory / "footprint.toml"
-            document = load(path)
-            domains = table(document.require("domains")).with_field("design", "renamed.toml")
-            path.write_text(dumps(document.with_field("domains", domains)), encoding="utf-8")
-            read(directory)
-            self.assertTrue(
-                any("renamed.toml" in error for error in canonical_examples.validate(root))
-            )
+    def copy_routed(self, root):
+        directory = root / "docs/examples/board/two-components-routed"
+        shutil.copytree(ROOT / "docs/examples/board/two-components-routed", directory)
+        return directory
 
-    def test_unexplained_file_in_an_official_package_is_detected(self):
+    def comment_sources(self, root):
+        blank = self.copy_blank(root)
+        board = self.copy_routed(root)
+        for path in (
+            blank / "footprint.sources/design.toml",
+            board / "board.sources/routing.toml",
+        ):
+            path.write_bytes(b"# Explain the authored design choice.\n" + path.read_bytes())
+        return board
+
+    def test_teaching_comments_and_neighboring_notes_preserve_authored_bytes(self):
         with temporary_directory() as root:
-            directory = self.copy_blank(root)
-            (directory / "leftover.txt").write_text("stale generated output", encoding="utf-8")
-            self.assertTrue(
-                any("leftover.txt" in error for error in canonical_examples.validate(root))
+            board = self.comment_sources(root)
+            (board / "notes.txt").write_text("Route width teaching notes.", encoding="utf-8")
+            unit = root / "docs/examples/symbol/unit.toml"
+            unit.parent.mkdir(parents=True)
+            unit.write_bytes(
+                b"# Standalone Unit explanation.\n"
+                + (ROOT / "docs/examples/symbol/unit.toml").read_bytes()
             )
+            before = canonical_examples.tree(root / "docs/examples")
+            self.assertEqual(self.validate_authored(root), [])
+            self.assertEqual(canonical_examples.tree(root / "docs/examples"), before)
+
+    def test_commented_relocated_routing_is_valid_and_generated_packages_are_stable(self):
+        with temporary_directory() as root:
+            board = self.comment_sources(root)
+            moved = board / "layout/signal-routing.toml"
+            moved.parent.mkdir()
+            (board / "board.sources/routing.toml").rename(moved)
+            path = board / "board.toml"
+            path.write_text(
+                path.read_text().replace(
+                    "board.sources/routing.toml", "layout/signal-routing.toml"
+                ),
+                encoding="utf-8",
+            )
+            before = canonical_examples.tree(root / "docs/examples")
+            self.assertEqual(self.validate_authored(root), [])
+            for index, source in enumerate(canonical_examples.packages(root)):
+                first = root / f"generated/{index}/first"
+                second = root / f"generated/{index}/second"
+                generated, _ = canonical_examples.render(source, first)
+                repeated, _ = canonical_examples.render(first / source.name, second)
+                self.assertEqual(generated, repeated)
+            self.assertEqual(canonical_examples.tree(root / "docs/examples"), before)
+
+            path.write_text(
+                path.read_text().replace(
+                    "layout/signal-routing.toml", "board.sources/routing.toml"
+                ),
+                encoding="utf-8",
+            )
+            stale = canonical_examples.tree(root / "docs/examples")
+            errors = self.validate_authored(root)
+            self.assertTrue(any("routing.toml" in error for error in errors), errors)
+            self.assertEqual(canonical_examples.tree(root / "docs/examples"), stale)
+
+    def test_standalone_authored_schema_is_still_validated(self):
+        with temporary_directory() as root:
+            path = root / "docs/examples/symbol/unit.toml"
+            path.parent.mkdir(parents=True)
+            path.write_bytes((ROOT / "docs/examples/symbol/unit.toml").read_bytes())
+            self.assertEqual(self.validate_authored(root), [])
+            path.write_text(
+                path.read_text() + "\nunknown_teaching_field = true\n", encoding="utf-8"
+            )
+            errors = self.validate_authored(root)
+            self.assertTrue(any("unknown_teaching_field" in error for error in errors), errors)
+
+    def test_writer_package_drift_is_still_detected(self):
+        with temporary_directory() as root:
+            self.copy_blank(root)
+            writer = canonical_examples.render
+
+            def drift(source, destination):
+                generated, inputs = writer(source, destination)
+                if destination.name == "second":
+                    generated["unexpected.txt"] = b"writer drift"
+                return generated, inputs
+
+            with patch.object(canonical_examples, "render", side_effect=drift):
+                errors = canonical_examples.validate(root)
+            self.assertTrue(any("not a package fixed point" in error for error in errors))
 
     def test_legacy_artwork_fixture_retains_the_same_semantics_as_the_official_package(self):
         legacy = read(ROOT / "tests/fixtures/source-compatibility/legacy-artwork")
@@ -68,9 +145,7 @@ class CanonicalExampleTests(unittest.TestCase):
             source = root / "dual-amplifier"
             shutil.copytree(ROOT / "docs/examples/symbol/dual-amplifier", source)
             expected, _ = canonical_examples.render(source / "symbol.toml", root / "first")
-            repeated, _ = canonical_examples.render(
-                root / "first/symbol.toml", root / "second"
-            )
+            repeated, _ = canonical_examples.render(root / "first/symbol.toml", root / "second")
             self.assertEqual(repeated, expected)
 
     def test_authored_unit_selector_change_is_detected_after_symbol_reload(self):
@@ -89,9 +164,7 @@ class CanonicalExampleTests(unittest.TestCase):
                     else table(row)
                     for row in sequence(document.require("pins"))
                 )
-                unit_path.write_text(
-                    dumps(document.with_field("pins", pins)), encoding="utf-8"
-                )
+                unit_path.write_text(dumps(document.with_field("pins", pins)), encoding="utf-8")
 
             with (
                 patch.object(

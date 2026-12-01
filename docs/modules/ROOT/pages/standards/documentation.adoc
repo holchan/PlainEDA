@@ -66,3 +66,8 @@ Use repository-relative paths instead of a particular user's installation direct
 Use portable repository-relative paths in canonical examples. Label host-specific examples with their platform.
 Include every required field in a complete example. Label fragments when they omit required context.
 Show a realistic result when it helps the reader confirm a command succeeded.
+
+Teaching sources can include explanatory comments and choose their owned File paths.
+Update the declaring locator when moving an owned source; folder containment does not establish ownership.
+Validate authored examples through their schemas, typed models and declared dependencies without rewriting them.
+Check writer semantic equivalence on reload and byte stability between successive generated packages in scratch storage, rather than comparing authored comments or layout with generated output.
