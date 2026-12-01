@@ -49,6 +49,7 @@ The alternate source carries `convert = true`; its filename does not establish i
 Normal and Convert may have different interfaces; neither view silently supplies missing state to the other.
 Retain native numeric fields when changing unrelated facts.
 
+[#repeated-hierarchical-schematic]
 == A repeated hierarchical Schematic
 
 `docs/examples/schematic/two-channels/` declares a Top Page and a reusable Channel Page.
@@ -69,6 +70,9 @@ A standalone Page declares the definitions it needs locally. It never discovers 
 Moving an instance changes its placement. Changing its selected Symbol changes the definition it uses.
 Renaming a Page, Unit, Symbol or terminal key requires updating the references to it.
 An occurrence override changes only the selected hierarchy path; omission preserves inherited behavior, while explicit false, zero or empty text can carry an override.
+
+To create a variant from your existing source at another depth and check owned Pages and deliberately shared Symbols, follow xref:user/capture-workflow.adoc#reuse-a-template[template reuse and relocation checks].
+Verify the resolved shared targets after moving a relative layout; portable validation alone does not establish that they are the original definitions.
 
 == Inspect before rebuilding
 

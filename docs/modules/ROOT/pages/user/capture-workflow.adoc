@@ -40,6 +40,7 @@ Use `reference symbol --schema symbol` or `reference schematic --schema page` fo
 The descriptors and generated xref:reference/source-format.adoc[source reference] share the field/default contracts used by typed validation.
 Use `inspect SOURCE` for a human summary, `inspect SOURCE --json` for the resolved state and xref:reference/capture-sources.adoc[Capture sources] to explore the structure.
 
+[#reuse-a-template]
 == Reuse a template
 
 [source,shell]
@@ -60,6 +61,47 @@ Adjacent manifests keep separate owned bundles so their child sources do not col
 A template preserves its authored internal organization, comments, spacing, numeric spelling and line endings; only the new identity, name and required locators change.
 Source and children are validated and published together with conflict guards.
 
+=== Make a repeated-channel variant at its intended destination
+
+Start with an existing user Schematic source and its declared dependencies.
+The following installed CLI lesson assumes `designs/channels/schematic.toml` has split `top` and `channel` Pages, and a deliberately shared Symbol keyed `resistor`.
+Replace that path and the selectors below with your source's paths and keys.
+The repeated-channel example in xref:user/authoring.adoc#repeated-hierarchical-schematic[Create and change a design] requires a source checkout; it is not a source path supplied by the installed manual.
+
+From the directory containing `designs`, create the variant at another depth:
+
+[source,shell]
+----
+plaineda schematic new "Channel variant" --template designs/channels/schematic.toml --output variants/review/channel-variant.toml
+plaineda refs variants/review/channel-variant.toml
+plaineda why variants/review/channel-variant.toml 'pages[id=channel].name'
+plaineda why variants/review/channel-variant.toml 'symbols[id=resistor].name'
+plaineda graph variants/review/channel-variant.toml
+----
+
+Follow the Page location reported by `why` and change its `name`, for example from `Channel` to `Reviewed channel`, in your text editor.
+Validate the owning Schematic, since the Page may use definitions declared there.
+Read the same field from both roots:
+
+[source,shell]
+----
+plaineda validate variants/review/channel-variant.toml --portable
+plaineda why variants/review/channel-variant.toml 'pages[id=channel].name'
+plaineda why designs/channels/schematic.toml 'pages[id=channel].name'
+plaineda why designs/channels/schematic.toml 'symbols[id=resistor].name'
+plaineda graph designs/channels/schematic.toml
+----
+
+The variant's Page reading changes; the original Page stays unchanged.
+The Page is owned by its `file` declaration, even though both hierarchy occurrences use it.
+The Symbol's `ref` deliberately shares its definition: both roots should still resolve it to the original library.
+Compare the concrete paths in both `why` replies and graphs, not just the Symbol ID or displayed name.
+If a library file forwards to a Symbol file, check both the forwarder and the selected file in `graph`.
+Editing that shared Symbol changes both designs' resolved readings; it is not a private variant edit.
+
+Template creation adjusts copied relative references for the chosen destination.
+For a new variant, choose its final path with `--output` instead of creating it elsewhere and moving only its owned files later.
+
 == Inspect dependencies
 
 [source,shell]
@@ -70,7 +112,7 @@ plaineda validate amplifier.toml --portable
 plaineda diff amplifier.toml reviewed-amplifier.toml
 ----
 
-`graph` shows declared dependency relationships and concrete content digests.
+`graph` shows declared dependency relationships; add `--json` for concrete content digests.
 `refs` labels owned files, shared references and composition sources separately.
 Ordinary validation accepts absolute source references; `--portable` adds a portability check.
 `diff` compares resolved semantic state and returns a nonzero status when changes exist.
@@ -79,6 +121,44 @@ A Schematic explicitly declares its Pages and Symbol definitions.
 A Symbol explicitly declares its Units.
 Use inline content for a small definition, `file` for an owned split child and `ref` for a shared definition. Whole Symbols and Schematics are copied rather than composed.
 See xref:reference/capture-sources.adoc[source relationships].
+
+=== Verify targets after relocation
+
+Relative locators resolve from the file that declares them.
+Moving a Schematic manifest and its owned bundle alone can change where a shared `ref` points.
+Either re-create the variant with `schematic new --template` at the intended destination and reapply your owned edits, or carry the relative layout of all declared targets, including library forwarders and their targets.
+Alternatively, update the moved declarations' locators to reach the intended sources.
+Shared dependencies remain independently owned even when transported alongside a design; do not change `ref` to `file` merely to move it.
+
+Before moving the layout, record the resolved semantic digest, readings and target paths:
+
+[source,shell]
+----
+plaineda validate variants/review/channel-variant.toml --portable --json
+plaineda why variants/review/channel-variant.toml 'symbols[id=resistor].name'
+plaineda graph variants/review/channel-variant.toml
+----
+
+Repeat these commands and `validate --portable` at the moved manifest path.
+For example, after carrying the whole layout into `relocated`, run:
+
+[source,shell]
+----
+plaineda validate relocated/variants/review/channel-variant.toml --portable
+plaineda validate relocated/variants/review/channel-variant.toml --portable --json
+plaineda why relocated/variants/review/channel-variant.toml 'symbols[id=resistor].name'
+plaineda graph relocated/variants/review/channel-variant.toml
+----
+
+An unchanged layout and source content preserve the same variant's `semantic_digest`.
+File digests in `graph --json` describe concrete content; they are distinct from that resolved semantic digest.
+Do not compare a newly named template root's digest as though it were the same variant.
+
+If you instead move only the manifest and its owned bundle to a different depth, an absent library at the newly resolved path gives `SOURCE_NOT_FOUND`.
+Read the diagnostic's attempted path and check the corresponding `ref` declaration in the moved source, then restore the intended dependency or correct the locator.
+A different valid Symbol with the same ID at that path can make `validate --portable` pass while changing the semantic digest and the targets shown by `why` and `graph`.
+Current portable validity does not establish the original target's identity.
+Compare the selected paths, resolved values and digests against your recorded baseline, including each forwarding step, before accepting the relocation.
 
 == Extract native edits
 
