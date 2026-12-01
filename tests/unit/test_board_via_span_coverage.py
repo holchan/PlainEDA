@@ -114,12 +114,17 @@ class ViaSpanCoverageTests(unittest.TestCase):
             package, _ = prepare(root / "context")
             path = package / "board.toml"
             expected = self.invoke(path)
-            with localcontext() as context:
-                context.prec = 2
-                context.traps[Inexact] = context.traps[Rounded] = True
-                self.assertEqual(self.invoke(path), expected)
-                self.assertEqual(context.prec, 2)
-                self.assertFalse(context.flags[Inexact])
+            for inexact, rounded in ((False, False), (False, True), (True, False), (True, True)):
+                with self.subTest(inexact=inexact, rounded=rounded), localcontext() as context:
+                    context.prec = 2
+                    context.traps[Inexact] = context.traps[Rounded] = True
+                    context.clear_flags()
+                    context.flags[Inexact], context.flags[Rounded] = inexact, rounded
+                    flags, traps = dict(context.flags), dict(context.traps)
+                    self.assertEqual(self.invoke(path), expected)
+                    self.assertEqual(context.prec, 2)
+                    self.assertEqual(dict(context.flags), flags)
+                    self.assertEqual(dict(context.traps), traps)
             self.assertEqual(self.invoke(path, QUERY + ".status")["value"], "unverified")
 
     def test_unknown_zone_and_clear_bore_use_same_bounded_geometry(self):
