@@ -103,12 +103,16 @@ def read(board: m.Board, observed: Observation) -> tuple[RouteContact, ...]:
         decoded = geometry(path, observed, board.units)
         if not isinstance(decoded, Path):
             continue
+        directions = (decoded.segments,)
+        if len(decoded.segments) == 1 and isinstance(decoded.segments[0], Line):
+            line = decoded.segments[0]
+            directions += ((Line(line.end, line.start),),)
         matches = [
             route
             for route in board.routing.routes
             if route.net == net_name
             and "ETCH/" + route.layer == attrs.get("layer")
-            and tuple(segment.geometry for segment in route.segments) == decoded.segments
+            and tuple(segment.geometry for segment in route.segments) in directions
         ]
         if len(matches) != 1:
             continue
