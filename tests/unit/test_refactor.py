@@ -880,6 +880,64 @@ class RefactorTests(unittest.TestCase):
                 self.assertIn('"scope"', output.getvalue())
             self.assertEqual(source.read_bytes(), before)
 
+    def test_cli_board_preview_describes_read_sources_and_apply_recomputes_current_inputs(self):
+        with temporary_directory() as root:
+            package = root / "board"
+            shutil.copytree(EXAMPLES / "board/two-components-routed", package)
+            source = package / "board.toml"
+            logical = package / "board.sources/logical.toml"
+            routing = package / "board.sources/routing.toml"
+            arguments = ["refactor", "rename", str(source), "board-net", "SIGNAL", "SIGNAL_MAIN"]
+
+            def command(*options):
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main([*arguments, *options]), 0)
+                return output.getvalue()
+
+            before = authored_tree(package)
+            preview = json.loads(command("--json"))
+            expected = {(str(logical), "nets.1.name"), (str(routing), "routes.0.net")}
+            self.assertEqual({(row["file"], row["field"]) for row in preview["changes"]}, expected)
+            self.assertFalse(preview["applied"])
+            footer = command()
+            self.assertIn("Preview describes the sources read by this invocation.", footer)
+            self.assertIn("Preview again after changing inputs or the selection.", footer)
+            self.assertIn("recomputed and validated from current sources", footer)
+            self.assertIn("input checks and recoverable publication", footer)
+            self.assertEqual(authored_tree(package), before)
+
+            logical.write_bytes(
+                logical.read_bytes() + b'\n[[net_groups]]\nname = "NG_SIGNAL"\nnets = ["SIGNAL"]\n'
+            )
+            current = authored_tree(package)
+            expected.add((str(logical), "net_groups.0.nets.0"))
+            preview = json.loads(command("--json"))
+            self.assertEqual({(row["file"], row["field"]) for row in preview["changes"]}, expected)
+            self.assertEqual(authored_tree(package), current)
+            # Direct apply recomputes even when inputs change after the latest preview.
+            logical.write_bytes(logical.read_bytes() + b"\n# Current input retained by apply.\n")
+            current = authored_tree(package)
+            applied = json.loads(command("--json", "--apply"))
+            self.assertTrue(applied["applied"])
+            self.assertEqual(applied["changes"], preview["changes"])
+            self.assertTrue(
+                all(
+                    row["before"] == "SIGNAL" and row["after"] == "SIGNAL_MAIN"
+                    for row in applied["changes"]
+                )
+            )
+            published = authored_tree(package)
+            self.assertEqual(published.keys(), current.keys())
+            for path, payload in current.items():
+                expected_bytes = (
+                    payload.replace(b'"SIGNAL"', b'"SIGNAL_MAIN"')
+                    if path in {"board.sources/logical.toml", "board.sources/routing.toml"}
+                    else payload
+                )
+                self.assertEqual(published[path], expected_bytes, path)
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["validate", str(source), "--portable"]), 0)
+
     def test_board_layer_cli_renames_rigid_flex_with_or_without_native_imports(self):
         from plaineda.board.source import load as load_board
         from plaineda.native.allegro.board.technology import plan as plan_technology
