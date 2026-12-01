@@ -6,6 +6,43 @@ Analysis is a family of typed study and solver workflows over immutable design s
 A report is a generated result, not an Analysis source definition.
 SI, PI, thermal and SPICE integrations retain their solver-specific semantics while sharing Core references, exact input identity and transaction boundaries.
 
+== Create an editable source
+
+From an empty working directory, use the installed CLI to create a standalone map:
+
+[source,shell]
+----
+plaineda analysis new power-map
+plaineda validate --portable power-map.toml
+plaineda inspect power-map.toml
+plaineda why power-map.toml "blocks[name=core].power"
+----
+
+The command writes UTF-8 TOML and reports the written path. Change the `core` block's
+`power = 1` to `power = 2` in a text editor, then repeat inspection and `why` to read
+2 W and its source location. Creation needs no workspace. The default is `KIND.toml`
+in the current directory; `--output "studies with spaces/dc.toml"` is also relative
+to the current directory, even with a selected workspace. Missing parent directories
+are created. An occupied destination is refused with its bytes intact. `--json` reports
+`created` and `path` for automation. The same commands work in PowerShell and cmd.exe.
+
+Discover kinds and inspect source contracts without writing files:
+
+[source,shell]
+----
+plaineda reference analysis
+plaineda reference analysis --schema plaineda/analysis/1
+plaineda reference analysis --schema board-dc-drop
+plaineda reference analysis --blank board-dc-drop
+plaineda reference analysis --blank thermal-power-map
+----
+
+The family describes five study variants. `analysis new` also creates the referenced
+power-map, port-geometry and dielectric-characterization models from their existing
+blank definitions. Starters can contain placeholder paths and identities; creation
+does not resolve them. Validation and inspection resolve the saved source's inputs.
+Keep `reference analysis --blank KIND` for stdout clients.
+
 == Offline circuit-transient sources
 
 `plaineda/analysis/1` supports `circuit-transient`, `board-dc-drop`, `board-network`, `thermal-power-map` and `em-lumped-ports` sources.
@@ -98,6 +135,34 @@ Its `[source]` table selects signed physical contacts with `positive = "J1.1"`, 
 Its `[sink]` table selects `positive = "R1.2"`, `negative = "R1.1"` and `current = "100 mA"`.
 Contact names use the Board component and physical-pin vocabulary; unknown contacts and coincident endpoints are refused.
 The source contacts and network ports retain their individually declared meanings.
+
+=== Create a scalar DC study
+
+This walkthrough requires a source checkout. Copy the complete
+`docs/examples/board/two-components-routed/` directory to a scratch directory and
+change into the copy. Leave the original example untouched. Beside its `board.toml`, run:
+
+[source,shell]
+----
+plaineda analysis new board-dc-drop
+plaineda validate --portable board-dc-drop.toml
+plaineda inspect board-dc-drop.toml
+plaineda why board-dc-drop.toml continuity.supply_path.status
+plaineda why board-dc-drop.toml continuity.return_path.status
+plaineda why board-dc-drop.toml source.sense.positive
+----
+
+The starter validates unchanged against this Board. Supply J1.1 to R1.2 is
+`connected`; return J1.2 to R1.1 is `separated`. These are independent conductor
+continuity reports. Top-level readiness remains `blocked`, and solved voltage,
+current and loss remain unavailable. The inherited positive sense contact is J1.1;
+its explanation cites the authored `source.positive`.
+
+Every DC study declares exactly one of `board` or `project`, never both or neither.
+Locators are relative to the study file. For another Board, edit `board` and the
+physical contact selectors. To choose a destination explicitly, use
+`plaineda analysis new board-dc-drop --output "studies with spaces/dc.toml"`, then
+adjust its Board locator relative to that directory.
 
 === Scalar regulator sense contacts
 
@@ -219,6 +284,36 @@ The structural selection and resolved signed contacts participate in semantic co
 annotation changes remain visible even when both repeated channels share the same nets.
 Relocating an equivalent complete source graph preserves semantic identity.
 These declarations do not establish physical continuity or qualify native execution.
+
+To adapt the generated DC starter, copy the complete checkout-only
+`tests/fixtures/analysis/occurrence-contact/` directory to scratch and change into
+the copy. Create `board-dc-drop.toml` with `plaineda analysis new board-dc-drop`.
+Replace `board = "board.toml"` with `project = "assembly/project.toml"` and replace
+the sink's two contacts with `hi` and `lo`, adding
+`occurrence = ["top", "X2", "channel", "R1"]` inside `[sink]`.
+Retain the physical force contacts J1.1 and J1.2 and the generated voltage/current.
+Discover the annotation and logical pin IDs, then follow both sink readings:
+
+[source,shell]
+----
+plaineda inspect assembly/schematic.toml
+plaineda inspect assembly/resistor.toml
+plaineda validate --portable board-dc-drop.toml
+plaineda diff board-dc-drop.toml study.toml
+plaineda inspect board-dc-drop.toml
+plaineda why board-dc-drop.toml sink.positive
+plaineda why board-dc-drop.toml sink.negative
+----
+
+Schematic inspection's `occurrence_overrides` gives the full X2 path and R201
+annotation. The referenced `load` Symbol in `resistor.toml` gives pin IDs `hi`/`lo`,
+display names P/N and physical numbers 1/2. The generated study is equivalent to
+the fixture's `study.toml`. Its sink resolves R201.1/VDD and R201.2/GND; both
+explanations cite the annotation, Symbol number mapping and Board net membership.
+Change X2 to X1 to select R101.1 and R101.2 instead. With an occurrence, `R201.1`,
+`P` or `1` in place of `hi` gives `CONTACT_PIN_UNKNOWN`: they are not logical pin
+IDs. Without `sink.occurrence`, a Project study accepts physical `R201.1` and
+`R201.2` contacts. Force contacts always remain physical Board selectors.
 
 === Occurrence-scoped load groups
 
@@ -464,7 +559,39 @@ component = "U1"
 ref = "power-map.toml"
 ----
 
-The complete portable example includes the Board and Footprint closure:
+=== Create a thermal study and map
+
+This starter walkthrough requires a source checkout. Copy the complete
+`docs/examples/analysis/thermal-power-map/board/` directory to scratch and change
+into the copy, beside `board.toml`. Create the two sources:
+
+[source,shell]
+----
+plaineda analysis new thermal-power-map --output "thermal study.toml"
+plaineda analysis new power-map
+plaineda inspect board.toml
+----
+
+Set the generated map's `footprint` from `package-id` to `six-contact`, matching
+U1's Footprint identity shown by Board inspection. Keep the starter's one core
+block, 1 W power and local origin/size. The study's `board = "board.toml"`,
+`power_map.component = "U1"` and `power_map.ref = "power-map.toml"` already
+select these copied inputs. For other destinations, edit both study-relative
+locators and select the matching component and Footprint identity.
+
+[source,shell]
+----
+plaineda validate --portable "thermal study.toml"
+plaineda inspect "thermal study.toml"
+plaineda why "thermal study.toml" "power_map.blocks[name=core].center"
+plaineda why "thermal study.toml" "power_map.blocks[name=core].density"
+----
+
+The core projects to `(9.5, 5.5)` mm in Board XY, with density 1 W/mm2.
+The center explanation locates the map's local rectangle and U1's Board pose.
+These readings describe heat input; temperature output is unavailable.
+
+The complete checkout-only portable example includes the Board and Footprint closure:
 
 [source,shell]
 ----

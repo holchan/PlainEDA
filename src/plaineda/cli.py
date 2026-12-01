@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast, overload
 
+from plaineda.commands import analysis as analysis_commands
 from plaineda.commands import artifacts as artifact_commands
 from plaineda.commands import artwork as artwork_command
 from plaineda.commands import board as board_commands
@@ -141,6 +142,7 @@ def command_interface() -> CommandInterface:
     artifacts = artifact_commands.parsers(sub)
     capture = capture_commands.parsers(sub)
     board = board_commands.parsers(sub)
+    analysis = analysis_commands.parsers(sub)
     new_cmd = sub.add_parser(
         "new", help="Create a new Footprint, Symbol, Schematic, or Board source"
     )
@@ -186,6 +188,7 @@ def command_interface() -> CommandInterface:
         *artifacts,
         *capture,
         *board,
+        *analysis,
         new_cmd,
         *refactor,
     )
@@ -470,6 +473,11 @@ def main(argv: list[str] | None = None, *, checkout: Path | None = None) -> int:
                 if args.command == "footprint"
                 else artifact_commands.run(args, workspace, resolver, checkout, project=project)
             )
+        elif args.command == "analysis":
+            from plaineda.application import Context
+
+            workspace = discover_workspace(Path.cwd(), args.workspace, checkout)
+            return analysis_commands.run(args, Context(_resolver(args, workspace), workspace))
         elif args.command == "reference":
             return reference_command.run(args)
         elif args.command == "docs":

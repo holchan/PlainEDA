@@ -44,6 +44,7 @@ positional arguments:
     symbol             Create symbol sources
     schematic          Create schematic sources
     board              Create and rebuild Board sources
+    analysis           Create editable Analysis sources
     new                Create a new Footprint, Symbol, Schematic, or Board
                        source
     refactor           Review and apply typed semantic-key changes
@@ -758,6 +759,44 @@ options:
   --json                Emit JSON for automation
   --workspace PATH      Select a workspace explicitly
   --library NAME=PATH   Add an explicit library provider
+----
+
+== analysis
+
+[source,text]
+----
+usage: plaineda analysis [-h] [--json] [--workspace PATH]
+                         [--library NAME=PATH]
+                         COMMAND ...
+
+positional arguments:
+  COMMAND
+    new                Create an editable UTF-8 TOML starter
+
+options:
+  -h, --help           show this help message and exit
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
+----
+
+== analysis new
+
+[source,text]
+----
+usage: plaineda analysis new [-h] [--output OUTPUT] [--json]
+                             [--workspace PATH] [--library NAME=PATH]
+                             KIND
+
+positional arguments:
+  KIND                 Analysis study or model kind
+
+options:
+  -h, --help           show this help message and exit
+  --output OUTPUT      Destination TOML file (default: KIND.toml in cwd)
+  --json               Emit JSON for automation
+  --workspace PATH     Select a workspace explicitly
+  --library NAME=PATH  Add an explicit library provider
 ----
 
 == new
