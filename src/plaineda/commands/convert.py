@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
@@ -219,6 +220,22 @@ def _publish_source_conversion(
             }
         )
     )
+    if (
+        in_place
+        and conversion.domain == "board"
+        and conversion.source_units != conversion.target_units
+    ):
+        _publish_board_members(
+            manifest,
+            source_root,
+            report_path,
+            conversion,
+            context,
+            resolver,
+            report_document,
+            preferences,
+        )
+        return
     package_publication = Publication(
         destination,
         state,
@@ -333,8 +350,254 @@ def _publish_source_conversion(
                     f"expected {expected}; reloaded {reloaded}.",
                     change.path,
                 )
+            report_document = report_document.with_field(
+                "generation",
+                freeze(
+                    [
+                        {
+                            "path": str(destination / path.relative_to(package_publication.staged)),
+                            "digest": content_digest(path),
+                        }
+                        for path in sorted(
+                            board_candidate.snapshot.owned_sources(
+                                (package_publication.staged / "board.toml").resolve()
+                            )
+                        )
+                    ]
+                ),
+            )
         report_publication.staged.write_text(dumps(report_document), encoding="utf-8", newline="\n")
         group.commit()
+
+
+def _publish_board_members(
+    manifest: Path,
+    root: Path,
+    report_path: Path,
+    conversion: _SourceConversion,
+    context: Context,
+    resolver: Resolver,
+    report: Table,
+    preferences: Snapshot | None,
+) -> None:
+    """Publish changed Board files without renaming their containing directory."""
+    converted = conversion.converted_board
+    if converted is None:
+        raise PlainEDAError("CONVERSION_STATE_INVALID", "Missing converted Board state.")
+    identity = root.stat().st_dev, root.stat().st_ino
+    owned = conversion.snapshot.owned_sources(manifest)
+    # Fingerprint individual inputs: grouped publication relocates each retained file,
+    # while the containing directory also holds the group's transient writer locks.
+    inputs = dict(conversion.snapshot.publication_inputs)
+    original_entries: set[Path] = set()
+    for path in root.rglob("*"):
+        original_entries.add(path)
+        if path.is_symlink() or path.is_junction():
+            raise PlainEDAError(
+                "SYMLINK_NOT_ALLOWED", "Package entries cannot be links.", str(path)
+            )
+        if path.is_file():
+            inputs[path.resolve()] = content_digest(path)
+    if preferences is not None:
+        inputs.update(preferences.publication_inputs)
+
+    consumer_snapshots: list[Snapshot] = []
+    permitted_entries = set(original_entries)
+    owned_locks: set[Path] = set()
+
+    def guard() -> None:
+        if (root.stat().st_dev, root.stat().st_ino) != identity:
+            raise PlainEDAError("DESTINATION_CHANGED", "The Board directory changed.", str(root))
+        observed: set[Path] = set()
+        for entry in root.rglob("*"):
+            if entry.is_symlink() or entry.is_junction():
+                raise PlainEDAError("INPUT_CHANGED", "A package entry became a link.", str(entry))
+            if entry not in owned_locks:
+                observed.add(entry)
+        if not original_entries <= observed or not observed <= permitted_entries:
+            raise PlainEDAError("INPUT_CHANGED", "The package entries changed.", str(root))
+        conversion.snapshot.verify_bindings()
+        for snapshot in consumer_snapshots:
+            snapshot.verify_bindings()
+        if preferences is not None:
+            preferences.verify_bindings()
+
+    def verify_board(path: Path, *, staged: bool) -> Snapshot:
+        graph = resolver.source_graph(locations=((path.parent, root),) if staged else ())
+        candidate = board_source.load(path, graph)
+        candidate.snapshot.verify()
+        changes = board_comparison.compare_source(converted.board, candidate.value)
+        if changes:
+            change = changes[0]
+            expected = _board_source_value(change.before, change.path, conversion.target_units)
+            reloaded = _board_source_value(change.after, change.path, conversion.target_units)
+            raise PlainEDAError(
+                "CONVERSION_VALIDATION_FAILED",
+                f"Converted Board field {change.path} differs after reload: "
+                f"expected {expected}; reloaded {reloaded}.",
+                change.path,
+            )
+        return candidate.snapshot
+
+    with TemporaryDirectory(prefix=".plaineda-convert-", dir=root.parent) as temporary:
+        staged = Path(temporary) / "package"
+        board_source.write_source(
+            converted.board,
+            staged / manifest.name,
+            final_manifest=manifest,
+            authored_routing=True,
+        )
+        original_manifest = load(manifest)
+        candidate_manifest = load(staged / manifest.name)
+        for name, declaration in original_manifest.entries:
+            generated = candidate_manifest.get(name)
+            if not isinstance(declaration, Table) or not isinstance(generated, Table):
+                continue
+            locator, generated_locator = declaration.get("file"), generated.get("file")
+            if not isinstance(locator, str) or not isinstance(generated_locator, str):
+                continue
+            target = (root / locator).resolve()
+            if not target.is_relative_to(root) or declaration.get("section") is not None:
+                raise PlainEDAError(
+                    "CONVERSION_OWNERSHIP_UNSUPPORTED",
+                    "In-place conversion cannot publish this owned File binding.",
+                    f"{manifest}: {name}.file -> {target}",
+                )
+            written = staged / generated_locator
+            retained = staged / target.relative_to(root)
+            if written != retained:
+                retained.parent.mkdir(parents=True, exist_ok=True)
+                written.replace(retained)
+                candidate_manifest = candidate_manifest.with_field(name, declaration)
+        (staged / manifest.name).write_text(
+            dumps(candidate_manifest), encoding="utf-8", newline="\n"
+        )
+        _preserve_unrelated_files(root, staged, conversion.snapshot, manifest)
+        # A writer can normalize unchanged declarations. Keep their authored bytes.
+        for path in staged.rglob("*.toml"):
+            original = root / path.relative_to(staged)
+            if (
+                original.resolve() in owned
+                and original.is_file()
+                and _same_document(load(original), load(path))
+            ):
+                shutil.copy2(original, path)
+        candidate_snapshot = verify_board(staged / manifest.name, staged=True)
+        candidate_owned = candidate_snapshot.owned_sources((staged / manifest.name).resolve())
+        final_owned = frozenset(root / p.relative_to(staged) for p in candidate_owned)
+        members: list[Publication] = []
+        staged_files: list[Path] = []
+        for path in sorted(staged.rglob("*")):
+            if not path.is_file():
+                continue
+            target = root / path.relative_to(staged)
+            if content_digest(path) == content_digest(target):
+                continue
+            if target.resolve() not in owned and (
+                target.exists() or target.resolve() not in final_owned
+            ):
+                raise PlainEDAError(
+                    "CONVERSION_PATH_COLLISION",
+                    "Conversion would change an unowned file.",
+                    str(target),
+                )
+            inputs.setdefault(target.resolve(), "absent")
+            staged_files.append(path)
+            members.append(
+                Publication(
+                    target,
+                    context.state(root),
+                    replace=True,
+                    inputs=tuple(inputs.items()),
+                    input_guard=guard,
+                )
+            )
+        # Recognize complete co-located Boards by schema, never by folder ownership.
+        for sibling in root.glob("*.toml"):
+            if sibling == manifest:
+                continue
+            try:
+                sibling_document = load(sibling)
+            except PlainEDAError:
+                continue
+            if sibling_document.get("schema") != "plaineda/board/1":
+                continue
+            before = board_source.load(sibling, resolver.source_graph())
+            inputs.update(before.snapshot.publication_inputs)
+            consumer_snapshots.append(before.snapshot)
+            after = board_source.load(
+                staged / sibling.name, resolver.source_graph(locations=((staged, root),))
+            )
+            if board_comparison.compare_source(before.value, after.value):
+                raise PlainEDAError(
+                    "CONVERSION_CONSUMER_CHANGED",
+                    "Conversion changes a co-located Board.",
+                    str(sibling),
+                )
+        for member in members:
+            member.inputs = tuple(inputs.items())
+        report_publication = Publication(
+            report_path,
+            context.state(root),
+            inputs=tuple(inputs.items()),
+            input_guard=guard,
+        )
+        for publication in (*members, report_publication):
+            owned_locks.add(publication.lock)
+            for entry in (publication.destination, *publication.destination.parents):
+                if entry == root:
+                    break
+                if entry.is_relative_to(root):
+                    permitted_entries.add(entry)
+        report = report.with_field(
+            "generation",
+            freeze(
+                [
+                    {"path": str(root / p.relative_to(staged)), "digest": content_digest(p)}
+                    for p in sorted(candidate_owned)
+                ]
+            ),
+        )
+        conversion.snapshot.verify()
+        guard()
+        group = PublicationGroup((*members, report_publication))
+        try:
+            with group:
+                for member, path in zip(members, staged_files, strict=True):
+                    shutil.copy2(path, member.staged)
+                report_publication.staged.write_text(dumps(report), encoding="utf-8", newline="\n")
+
+                def verify_final() -> None:
+                    verify_board(manifest, staged=False)
+                    for publication in (*members, report_publication):
+                        if content_digest(publication.destination) != publication.published:
+                            raise PlainEDAError(
+                                "DESTINATION_CHANGED",
+                                "A published member changed before commit.",
+                                str(publication.destination),
+                            )
+
+                group.commit(verify_final)
+        except PlainEDAError as error:
+            if group.phase != "conflict":
+                raise
+            diagnostic = error.diagnostic
+            raise PlainEDAError(
+                diagnostic.code,
+                diagnostic.message,
+                diagnostic.location,
+                f"Review operation {group.identity} with recover {group.identity} "
+                f'--state "{context.state(root)}" before retrying.',
+            ) from error
+        except OSError as error:
+            blocked = next((m.destination for m in members if m.phase == "aborted"), root)
+            raise PlainEDAError(
+                "CONVERSION_PUBLICATION_FAILED",
+                f"Board member publication failed: {error}",
+                str(blocked),
+                f"Review operation {group.identity} with recover {group.identity} "
+                f'--state "{context.state(root)}" before retrying.',
+            ) from error
 
 
 def run(
@@ -1120,13 +1383,16 @@ def _preserve_unrelated_files(
         if edge.relationship == "asset" and Path(edge.owner).resolve() in owned_sources
     )
     for path in source_root.rglob("*"):
-        if not path.is_file():
-            continue
         if path.is_symlink() or path.is_junction():
             raise PlainEDAError(
                 "SYMLINK_NOT_ALLOWED", "Source package files cannot be links.", str(path)
             )
         target = candidate_root / path.relative_to(source_root)
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        if not path.is_file():
+            continue
         if target.exists():
             if path.resolve() in owned:
                 continue
