@@ -14,7 +14,7 @@ from plaineda.board.source import load as load_board
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import freeze, table
 from plaineda.core.resolution import Resolver
-from plaineda.footprint.artwork import artwork_from_data
+from plaineda.footprint import artwork_io
 from plaineda.footprint.package import read as read_footprint
 from plaineda.footprint.properties import Assignment, Definition, validate_assignments
 from plaineda.schematic.source import load as load_schematic
@@ -105,8 +105,6 @@ def validate(*, canonical: bool = True) -> list[str]:
                         load_page(path)
                 elif tag == "plaineda/schematic/1":
                     pass  # Checked above, including every declared Page and definition.
-                elif tag == "plaineda/artwork/1":
-                    artwork_from_data(table(freeze(data)))
                 elif tag in {"plaineda/board/1", "plaineda/analysis/1"}:
                     if tag == "plaineda/analysis/1":
                         _validate_analysis_source(path, errors)
@@ -140,6 +138,11 @@ def validate(*, canonical: bool = True) -> list[str]:
                             errors.append(f"Missing composition source: {source}")
                     except ValueError as exc:
                         errors.append(str(exc))
+        if data.get("schema") == "plaineda/artwork/1" and not local_errors:
+            try:
+                artwork_io.read(path)
+            except (PlainEDAError, OSError) as exc:
+                errors.append(f"{path.relative_to(ROOT)}: {exc}")
         if data.get("kind") == "footprint" and not local_errors:
             try:
                 read_footprint(path)
