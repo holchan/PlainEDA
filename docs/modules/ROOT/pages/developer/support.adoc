@@ -46,7 +46,7 @@ This is an offline exact-state planning check. It does not launch Allegro or pro
 Native build checks the selected port's preflight again before materialization.
 
 Use xref:developer/implementation-status.adoc[Operation profiles] to find the applicable scope rather than combining independent rows into a broader support claim.
-For Board technology and constraint details, consult the xref:developer/board-technology-matrix.adoc[Technology transport matrix] and xref:developer/board-constraints-matrix.adoc[Constraints transport matrix].
+For Board technology and constraints, follow the xref:domains/board.adoc#layer-conductivity[conductivity instructions] and xref:domains/board.adoc#assign-a-physical-cset-to-a-net[Net and class CSet authoring task], then read the xref:developer/board-native-evidence.adoc#layer-conductivity[conductivity] and xref:developer/board-native-evidence.adoc#constraint-owners-and-effective-spacing[effective-spacing native evidence] for the qualified cases.
 The xref:developer/board-native-evidence.adoc#native-verification-matrix[native verification matrix] owns the detailed Board fixture evidence, integrated routing profiles, Region combinations and thermal FLASH/REGULAR SHAPE pose and unit restrictions.
 
 === Extraction and publication limits

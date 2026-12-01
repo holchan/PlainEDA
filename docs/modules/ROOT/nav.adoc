@@ -115,8 +115,6 @@
 *** xref:developer/support.adoc[]
 *** xref:developer/implementation-status.adoc[]
 *** xref:developer/board-native-evidence.adoc[]
-*** xref:developer/board-technology-matrix.adoc[]
-*** xref:developer/board-constraints-matrix.adoc[]
 *** xref:developer/testing.adoc[]
 *** xref:developer/release.adoc[]
 ** Standards

@@ -104,13 +104,64 @@ Not applicable:: The evidence dimension does not apply to that fixture.
 
 This matrix certifies only the listed fixtures. It does not certify every state in a feature family or the original Board corpus.
 
-== Technology field transport
+[[layer-conductivity]]
+== TOP conductivity: edit and rebuild
 
-The xref:developer/board-technology-matrix.adoc[Board Technology transport matrix] lists every authored field in the shared Board technology model and records its native API route, default behavior, units, setter order, dependencies, probe, comparator, negative case, and gate classification. The matrix distinguishes the bounded TOP/BOTTOM layer override and stackup/zone routes from fields that are conditional, derived, or readable but unsupported. Matrix inclusion is not native conformance evidence.
+Author `conductivity` on TOP as a whole mho/cm value, independent of Board
+length units; see xref:domains/board.adoc#layer-conductivity[Board conductivity].
+The Allegro XSection writer passes a unit-suffixed string such as
+`"580001 mho/cm"`. Fractional conductivity refuses before native mutation
+with `BOARD_NATIVE_CONDUCTIVITY_PRECISION`, because the native setter drops
+fractional parts.
+
+On Allegro 25.1 S010, the bounded TOP fixture edits conductivity to 580001
+mho/cm at both mm/4 and mil/3. Independent reopen observes 580001, extraction
+writes `conductivity = 580001`, and a second Board rebuilt from those sources
+alone reopens with the same value after the first sources and BRD are retired.
+A fresh bootstrap at matching units and accuracy independently establishes the
+default. Restoring that value and extracting leaves only the Board manifest:
+equal defaults canonicalize to absence by value, without recording source
+spelling or field presence in a private attachment.
+
+The existing native gate is
+`test_conductivity_mho_per_cm_native_edit_and_two_unit_source_only_generations`
+in `tests/native/test_board_technology.py`. Its edit, reopen, extract, default
+restoration and source-only generation-two checks qualify this fixture;
+other technology requires its own operation profile and evidence.
 
 The static-copper arc case is a bounded owner proof, not V1 acceptance qualification or installed-corpus certification. The complete Board acceptance oracle remains independently governed by the normative requirements and its current qualification state.
 
-The xref:developer/board-constraints-matrix.adoc[Board Constraints transport matrix] inventories authored constraint fields and records their current transport disposition. Sparse Physical, Spacing and SameNet CSet definitions have verified direct API construction, and optional locks on each of those three generic owners independently survive save/reopen and relocated generation two in. Direct Net associations and direct Physical/Spacing NetClass membership are represented on `logical.nets[*]`; class CSet properties have been proved for all three generic families. Profile-enumerated Physical, Spacing and SameNet per-check `on`/`off` Analysis Modes plus the documented Electrical `Impedance` and `Maximum_Via_Count` check modes have separate native owner routes and generation-two evidence. Other Electrical checks, Electrical CSet values other than Maximum_Via_Count, and the generic `BoardConstraints.assignments` collection remain gated with other typed constraint owners.
+[[constraint-owners-and-effective-spacing]]
+== Constraint owners and effective spacing
+
+Follow xref:domains/board.adoc#assign-a-physical-cset-to-a-net[Assign a Physical CSet to a Net]
+using the checked `generic-csets` package. `logical.nets[VCORE].csets.physical`
+selects `POWER` (0.20 mm); `logical.nets[VCORE].classes.physical` selects
+`POWER_RAILS`, whose separate `constraints.net_classes[].cset` selects
+`CLASS_POWER` (0.30 mm). These authored associations establish distinct owners,
+not Physical precedence. Definitions stay in `constraints.csets`. Moving a
+generic association into typed `constraints.assignments` fails source validation
+with `BOARD_CSET_NET_OWNER_REQUIRED` at `logical.nets[VCORE].csets`; repair it
+by putting the association back on the logical Net.
+
+Board source preserves explicit zero, but Board build preflight refuses zero
+for Physical `width_max`, `dp_neck_gap`, `dp_primary_gap` and `necklength_max`.
+Footprint zero-means-unused evidence does not qualify Board. Omitting the value
+leaves a default or inherited value in effect and is not an equivalent repair.
+
+The separate Allegro 25.1 S010 mm/4 Spacing fixture in
+`tests/native/test_board_effective_cset.py` exercises
+`test_effective_rule_is_causal_and_survives_source_only_generation_two`.
+Changing only the direct `DIRECT_SPACING` TOP `line_line` rule from 0.05 to
+0.30 mm changes effective spacing in both query directions from 0.05 to
+0.30 mm and increases the observed DRC item count from two to three.
+Changing only the `CLASS_SPACING` rule afterward to 0.05 mm preserves the
+0.30 mm direct result and DRC count. Independent fresh reopen and a second
+generation rebuilt from extracted source alone repeat those observations.
+This establishes effective spacing only for that fixture and profile; other
+families, owners and combinations require their own evidence.
+
+Sparse Physical, Spacing and SameNet CSet definitions have verified direct API construction, and optional locks on each of those three generic owners independently survive save/reopen and relocated generation two. Direct Net associations and direct Physical/Spacing NetClass membership are represented on `logical.nets[*]`; class CSet properties have been proved for all three generic families. Profile-enumerated Physical, Spacing and SameNet per-check `on`/`off` Analysis Modes plus the documented Electrical `Impedance` and `Maximum_Via_Count` check modes have separate native owner routes and generation-two evidence. Other Electrical checks, Electrical CSet values other than Maximum_Via_Count, and the generic `BoardConstraints.assignments` collection remain gated with other typed constraint owners.
 
 == Residual comparison
 
