@@ -66,6 +66,55 @@ Root and independent child schema versions remain present, Footprint identities 
 Moving it requires changing that locator; placing an unrelated file beside it changes nothing.
 Complete Board roots never Compose. Copy a complete source package for an independent design.
 
+== Locate a placement assignment
+
+A placement uses the same component fields in all five relationship forms:
+
+* Direct Inline declares `schema = "plaineda/board-placement/1"` under `[placement]`
+  and component rows under `[[placement.components]]`.
+* Explicit Inline puts that same table under `[placement.inline]`, with rows under
+  `[[placement.inline.components]]`.
+* File selects an owned placement with `[placement]` and `file = "board.sources/placement.toml"`.
+* Ref selects an intentionally shared placement with `[placement]` and
+  `ref = "board.sources/placement.toml"`.
+* Compose imports a placement and explicitly assigns the fields to change.
+
+For example, replace the placement relationship in the shipped thermal Board
+(`docs/examples/analysis/thermal-power-map/board/board.toml`, in a source checkout)
+with this declaration to move only U1:
+
+[source,toml]
+----
+[placement]
+compose = [
+  { source = "board.sources/placement.toml" },
+  { set = { "components[refdes=U1].at" = [11, 5] } },
+]
+----
+
+The imported file still declares U1 at `[10, 5]` and supplies U10's unchanged placement.
+The effective U1 point is `[11, 5]`. From that Board's directory, query either its
+natural key or its displayed inspection row:
+
+[source,shell]
+----
+plaineda validate board.toml
+plaineda why board.toml "placement.components[refdes=U1].at"
+plaineda why board.toml "placement.components[index=0].at"
+----
+
+Both explanations cite the effective Compose assignment and retain the imported
+placement as context. A displayed row selects the component in the current inspected
+ordering; it need not have the same row number in the authored placement file.
+Structural indices remain read-only queries, not Compose edit selectors.
+
+Changing the effective point to `[10]` refuses validation with `BOARD_INVALID_POINT`.
+The diagnostic identifies the supplying file and component's `at` field, or the
+Compose operation and assignment that supplied it. Conflicting File/Ref keys and
+extra sibling data on a File or Compose wrapper are located at the declaring
+`placement` field. Missing targets and wrong asserted schemas retain their dependency
+diagnostics. These read operations leave the authored files unchanged.
+
 == Definitions
 
 Components select a declared Footprint definition key.

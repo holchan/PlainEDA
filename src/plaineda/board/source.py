@@ -409,7 +409,19 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
         if row is not None:
             relationship = table(row)
             # Reusable section composition is explicit; complete Board roots never compose.
-            declared = source(relationship)
+            try:
+                declared = source(relationship)
+            except PlainEDAError as error:
+                if name != "placement":
+                    raise
+                diagnostic = error.diagnostic
+                raise PlainEDAError(
+                    diagnostic.code,
+                    diagnostic.message,
+                    f"{graph.owner(relationship, path)}: {name}",
+                    diagnostic.remedy,
+                    diagnostic.report_path,
+                ) from error
             selected = graph.resolve_table(
                 declared,
                 owner=graph.owner(relationship, path),
@@ -519,6 +531,20 @@ def load(path: Path, graph: SourceGraph | None = None) -> Resolved[m.Board]:
         board = from_data(resolved, footprints=tuple(definitions), attachments=tuple(attachments))
     except PlainEDAError as error:
         diagnostic = error.diagnostic
+        if diagnostic.location.startswith("placement.components[") and diagnostic.location.endswith(
+            "].at"
+        ):
+            origins = explain(graph, document, field_path(diagnostic.location), path)
+            supplying = next((origin for origin in reversed(origins) if origin.source), None)
+            if supplying is not None:
+                field = ".".join(supplying.declaration or supplying.field)
+                raise PlainEDAError(
+                    diagnostic.code,
+                    diagnostic.message,
+                    f"{supplying.source}: {field}",
+                    diagnostic.remedy,
+                    diagnostic.report_path,
+                ) from error
         if diagnostic.code != "BOARD_ZONE_INTERIOR_OVERLAP":
             raise
         fields = getattr(error, "locations", ())

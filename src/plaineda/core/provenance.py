@@ -37,6 +37,7 @@ class Provenance:
     field: tuple[str, ...] = ()
     operation: int | None = None
     line: int | None = None
+    declaration: tuple[str, ...] = ()
 
     def document(self) -> Table:
         value = table(freeze({"category": self.category, "field": ".".join(self.field)}))
@@ -56,6 +57,7 @@ def composed(
     operations: Composition,
     *,
     source_origin: Callable[[Origin, Source], tuple[Provenance, ...]] | None = None,
+    declaration_prefix: tuple[str, ...] = (),
 ) -> tuple[Provenance, ...]:
     def reset(origin: Origin) -> bool:
         if origin.source == "blank":
@@ -109,6 +111,9 @@ def composed(
                 else origin.source,
                 origin.path,
                 origin.operation,
+                declaration=(*declaration_prefix, *origin.declaration)
+                if origin.declaration
+                else (),
             )
         )
     return tuple(result)
@@ -201,7 +206,12 @@ def explain(
                 return (*declared, imported)
 
             result = composed(
-                origins, remaining, context, selected.operations, source_origin=imported
+                origins,
+                remaining,
+                context,
+                selected.operations,
+                source_origin=imported,
+                declaration_prefix=local,
             )
             # Resolve nested boundaries even when composition history is available;
             # a later File/Ref target must still belong to the guarded closure.
