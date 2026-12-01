@@ -481,7 +481,16 @@ class Registry:
             raise PlainEDAError(
                 "REFERENCE_UNAVAILABLE", "The domain has no source reference provider.", domain
             )
-        return provider(request)
+        value = provider(request)
+        if request.format is not None:
+            actual = "json-schema" if value.get("$schema") is not None else "typed"
+            if request.format != actual:
+                raise PlainEDAError(
+                    "INVALID_REFERENCE_REQUEST",
+                    "The selected source does not provide the requested reference format.",
+                    request.schema or domain,
+                )
+        return value
 
     def detect(self, document: Table) -> Descriptor:
         for descriptor in self.descriptors:

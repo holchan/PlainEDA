@@ -166,6 +166,11 @@ def command_interface() -> CommandInterface:
         help="Emit JSON Schema or a typed source-structure descriptor",
     )
     selection.add_argument("--blank", metavar="SECTION", help="Emit the section's blank TOML")
+    reference.add_argument(
+        "--format",
+        choices=("typed", "json-schema"),
+        help="Select a schema export format explicitly; requires --schema",
+    )
     commands = (
         init,
         status,

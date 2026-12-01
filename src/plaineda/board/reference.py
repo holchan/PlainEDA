@@ -7,7 +7,7 @@ from plaineda.board._codec import hints
 from plaineda.board.contracts import CONTRACTS
 from plaineda.board.source import blank, section_schema
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, freeze, table
+from plaineda.core.document import Table, freeze, sequence, table, text
 from plaineda.core.geometry import Arc, Circle, Line, Path
 from plaineda.core.source_reference import Field, ReferenceRequest
 from plaineda.core.type_reference import TypeGraph, node, reference
@@ -145,6 +145,84 @@ def type_graph() -> TypeGraph:
     return graph
 
 
+def placement_json_schema(graph: TypeGraph, schema: str) -> Table:
+    """Project the registered placement closure to an offline Draft 2020-12 schema."""
+
+    def project(value: Table) -> Table:
+        target = value.get("ref")
+        if target is not None:
+            escaped = text(target).replace("~", "~0").replace("/", "~1")
+            return Table((("$ref", "#/$defs/" + escaped),))
+        kind = text(value.require("kind"))
+        if kind == "record":
+            members = tuple(table(item) for item in sequence(value.require("fields")))
+            return table(
+                freeze(
+                    {
+                        "type": "object",
+                        "properties": Table(
+                            tuple(
+                                sorted(
+                                    (
+                                        text(member.require("name")),
+                                        project(table(member.require("type"))),
+                                    )
+                                    for member in members
+                                )
+                            )
+                        ),
+                        "required": tuple(
+                            member.require("name")
+                            for member in members
+                            if member.require("required")
+                        ),
+                        "additionalProperties": False,
+                    }
+                )
+            )
+        if kind == "union":
+            # Numeric branches overlap (an integer is also a JSON number).
+            return Table(
+                (
+                    (
+                        "anyOf",
+                        tuple(project(table(item)) for item in sequence(value.require("variants"))),
+                    ),
+                )
+            )
+        if kind in {"array", "point"}:
+            result = Table((("items", project(table(value.require("items")))), ("type", "array")))
+            if kind == "point":
+                length = value.require("length")
+                result = result.with_field("minItems", length).with_field("maxItems", length)
+            return result
+        if kind not in {"string", "boolean", "integer", "decimal"}:
+            raise PlainEDAError(
+                "REFERENCE_TYPE_UNSUPPORTED", "No placement JSON Schema projection.", kind
+            )
+        result = Table((("type", "number" if kind == "decimal" else kind),))
+        if value.get("choices") is not None:
+            result = result.with_field("enum", value.require("choices"))
+        if value.get("const") is not None:
+            result = result.with_field("const", value.require("const"))
+        return result
+
+    records = graph.reachable((schema,))
+    root = project(records[schema])
+    properties = table(root.require("properties"))
+    properties = properties.with_field("schema", Table((("const", schema), ("type", "string"))))
+    return (
+        root.with_field("properties", properties)
+        .with_field("$schema", "https://json-schema.org/draft/2020-12/schema")
+        .with_field(
+            "$defs",
+            Table(
+                tuple((name, project(record)) for name, record in records.items() if name != schema)
+            ),
+        )
+    )
+
+
 def provide(request: ReferenceRequest) -> Table:
     choices = {contract.section: contract for contract in CONTRACTS}
     if request.blank:
@@ -172,7 +250,10 @@ def provide(request: ReferenceRequest) -> Table:
         selected = next(
             contract for contract in graph.contracts if contract.schema == selected.schema
         )
-        return graph.export(selected)
+        exported = graph.export(selected)
+        if request.format == "json-schema" and selected.section == "placement":
+            return placement_json_schema(graph, selected.schema)
+        return exported
     return table(
         freeze(
             {
