@@ -76,7 +76,19 @@ def encode(value: object) -> Value:
 
 
 def decode[T](kind: type[T], document: Table) -> T:
-    return cast(T, value(kind, document))
+    try:
+        return cast(T, value(kind, document))
+    except PlainEDAError as error:
+        diagnostic = error.diagnostic
+        if kind is not m.BoardPlacement or not diagnostic.location.startswith("components["):
+            raise
+        raise PlainEDAError(
+            diagnostic.code,
+            diagnostic.message,
+            f"placement.{diagnostic.location}",
+            diagnostic.remedy,
+            diagnostic.report_path,
+        ) from error
 
 
 def value(kind: object, raw: Value) -> object:
@@ -149,7 +161,20 @@ def value(kind: object, raw: Value) -> object:
         for name, member in selected_members.items():
             selected = document.get(name)
             if selected is not None:
-                values[name] = value(annotations[name], selected)
+                try:
+                    values[name] = value(annotations[name], selected)
+                except PlainEDAError as error:
+                    if kind is not m.Component or name != "at":
+                        raise
+                    diagnostic = error.diagnostic
+                    selector = canonical_json(document.require("refdes"))
+                    raise PlainEDAError(
+                        diagnostic.code,
+                        diagnostic.message,
+                        f"components[refdes={selector}].at",
+                        diagnostic.remedy,
+                        diagnostic.report_path,
+                    ) from error
             elif member.default is MISSING and member.default_factory is MISSING:
                 raise PlainEDAError(
                     "MISSING_FIELD", f"Required field {name!r} is missing.", kind.__name__

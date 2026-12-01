@@ -273,7 +273,11 @@ def _source_query(
                     matches.append(index)
             if len(matches) != 1:
                 return None
-            mapped_part = f"{name}[index={matches[0]}]"
+            mapped_part = (
+                f"{name}[refdes={canonical_json(selected.require('refdes'))}]"
+                if context == "placement" and name == "components" and isinstance(selected, Table)
+                else f"{name}[index={matches[0]}]"
+            )
         mapped.append(mapped_part)
         child = lookup(raw, (mapped_part,))
         if child is None:
