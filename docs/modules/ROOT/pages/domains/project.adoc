@@ -172,6 +172,43 @@ plaineda convert path/to/board.toml --unit mm --accuracy 4 --output converted-bo
 
 The command converts typed dimensional values in the package's TOML sources and writes an explicit loss report. Without `--output`, it converts the package in place through a recoverable publication. With `--output DIRECTORY`, it writes a new package copy and leaves the input unchanged. The Project never chooses where the package is saved. Files unrelated to the package's declared sources are retained.
 
+For an in-place Board conversion, run the command from the package directory:
+
+[source,shell]
+----
+cd path/to/board
+plaineda convert board.toml --unit um
+plaineda validate board.toml --portable
+----
+
+The Board directory keeps its identity, including when another process has that
+working directory open on Windows. PlainEDA stages and reloads the complete candidate,
+then publishes changed owned files and the matching report as one recoverable group.
+It reopens the complete Board through its final source paths before committing the
+group. Unrelated files and empty directories stay in place. Files whose declarations
+are unchanged keep their authored bytes. The report identifies the committed owned
+source generation by path and content fingerprint. Independent readers can observe
+the interval between member publications; the group provides coordinated recovery.
+
+If a member is locked, close the application holding the reported file and retry.
+An unsuccessful publication restores prior files when they have not been edited.
+If the process was interrupted or restoration needs recovery, review its operation
+before applying restoration:
+
+[source,shell]
+----
+plaineda recover --state ../.plaineda
+plaineda recover OPERATION_ID --state ../.plaineda
+plaineda recover OPERATION_ID --state ../.plaineda --apply
+----
+
+Use the operation identity and state path reported by the command; a selected
+Workspace uses its configured state directory instead. Review does not change files.
+Recovery checks the whole group before restoring any member. An intervening editor
+change causes a conflict and preserves that editor's bytes. Resolve the conflict
+explicitly before retrying conversion. A failed or interrupted conversion does not
+commit a success report.
+
 When a Board's target unit and accuracy both equal its source grid, conversion retains
 its authored source bytes and relative owned paths, including a relocated
 `layout/power-traces.toml`, comments and explicit segment widths. Unrelated files and
