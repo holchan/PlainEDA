@@ -836,7 +836,8 @@ usage: plaineda refactor [-h] [--json] [--workspace PATH]
 positional arguments:
   {keys,rename}
     keys               List supported semantic keys and parent scopes
-    rename             Preview a semantic rename; --apply publishes it
+    rename             Preview a semantic rename; --apply recomputes from
+                       current sources
 
 options:
   -h, --help           show this help message and exit
@@ -872,6 +873,11 @@ usage: plaineda refactor rename [-h] [--scope SCOPE] [--within SOURCE]
                                 [--library NAME=PATH]
                                 file kind old new
 
+Preview lists edits for the sources read by that invocation. Preview again
+after changing inputs or the selection. Apply recomputes and validates the
+rename from current sources; input checks and recoverable publication apply
+within that invocation.
+
 positional arguments:
   file
   kind
@@ -883,7 +889,8 @@ options:
   --scope SCOPE        Exact parent scope from refactor keys
   --within SOURCE      Include an explicit consumer or shared source; repeat
                        to extend the closure
-  --apply              Apply the validated preview atomically
+  --apply              Recompute and validate current sources, then publish as
+                       one recoverable group
   --json               Emit JSON for automation
   --workspace PATH     Select a workspace explicitly
   --library NAME=PATH  Add an explicit library provider

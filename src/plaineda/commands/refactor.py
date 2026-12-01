@@ -20,7 +20,16 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
     actions = root.add_subparsers(dest="refactor_command", required=True)
     keys = actions.add_parser("keys", help="List supported semantic keys and parent scopes")
     keys.add_argument("file", type=Path)
-    rename = actions.add_parser("rename", help="Preview a semantic rename; --apply publishes it")
+    rename = actions.add_parser(
+        "rename",
+        help="Preview a semantic rename; --apply recomputes from current sources",
+        description=(
+            "Preview lists edits for the sources read by that invocation. "
+            "Preview again after changing inputs or the selection. "
+            "Apply recomputes and validates the rename from current sources; "
+            "input checks and recoverable publication apply within that invocation."
+        ),
+    )
     rename.add_argument("file", type=Path)
     rename.add_argument("kind")
     rename.add_argument("old")
@@ -35,7 +44,9 @@ def parsers(sub: CommandGroup) -> tuple[argparse.ArgumentParser, ...]:
         help="Include an explicit consumer or shared source; repeat to extend the closure",
     )
     rename.add_argument(
-        "--apply", action="store_true", help="Apply the validated preview atomically"
+        "--apply",
+        action="store_true",
+        help="Recompute and validate current sources, then publish as one recoverable group",
     )
     return root, keys, rename
 
@@ -271,5 +282,10 @@ def run(args: argparse.Namespace, workspace: Workspace | None, resolver: Resolve
                 f"{change.before!r} -> {change.after!r}"
             )
         if not args.apply:
-            print("Sources unchanged. Add --apply to publish this validated rename.")
+            print(
+                "Sources unchanged. Preview describes the sources read by this invocation. "
+                "Preview again after changing inputs or the selection. "
+                "With --apply, the rename is recomputed and validated from current sources; "
+                "input checks and recoverable publication apply within that invocation."
+            )
     return 0

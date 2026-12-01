@@ -11,10 +11,58 @@ plaineda refactor keys symbol.toml
 plaineda refactor rename symbol.toml unit A B
 ----
 
-The second command validates a preview and lists each affected file and field.
-Add `--apply` to publish the reviewed rename.
-The operation validates all selected roots, checks their input digests and publishes the changed files as one recoverable group.
-A validation failure restores the previous source generations. Concurrent user edits are preserved and the operation fails.
+The second command validates a preview and lists each affected file and field
+for the sources it read. Preview leaves the authored sources unchanged.
+Preview again after changing any inputs or the selection, including `--scope`
+and `--within` sources.
+
+Add `--apply` to recompute and validate the rename from the current sources.
+Apply does not consume a saved preview: its change list can differ from an
+earlier preview when inputs or the selection have changed.
+Within that apply invocation, the operation validates all selected roots,
+checks its captured input digests and publishes the changed files as one
+recoverable group. These checks do not bind apply to an earlier preview.
+A validation failure leaves the previous source generations usable;
+recoverable publication restores them if output verification fails.
+Concurrent user edits are preserved and the operation fails.
+
+== Preview again after editing inputs
+
+In a source checkout, copy `docs/examples/board/two-components-routed/` to
+`board/`, keeping its owned `board.sources/` directory. From the directory
+containing that copy, preview the Board net rename:
+
+[source,shell]
+----
+plaineda refactor rename board/board.toml board-net SIGNAL SIGNAL_MAIN
+----
+
+The preview lists two edits: `nets.1.name` in `board.sources/logical.toml`
+and `routes.0.net` in `board.sources/routing.toml`.
+Before applying, append this valid group to `board/board.sources/logical.toml`:
+
+[source,toml]
+----
+[[net_groups]]
+name = "NG_SIGNAL"
+nets = ["SIGNAL"]
+----
+
+Preview again, then apply the current selection and validate the Board:
+
+[source,shell]
+----
+plaineda refactor rename board/board.toml board-net SIGNAL SIGNAL_MAIN
+plaineda refactor rename board/board.toml board-net SIGNAL SIGNAL_MAIN --apply
+plaineda validate board/board.toml --portable
+----
+
+The second preview and apply each list three edits: the two above plus
+`net_groups.0.nets.0` in the logical source. The Board validates with all three
+fields set to `SIGNAL_MAIN`. Both previews leave the source bytes unchanged;
+apply publishes only the affected logical and routing files. The manifest,
+Footprints and other owned files retain their bytes. This is portable source
+validation and requires no native host.
 
 == Select the work
 
@@ -126,6 +174,6 @@ The alias and selected Ref locators change together. Provider qualification is p
 
 Only affected TOML files are written. In each file where all changes replace existing string values, the operation preserves every byte outside the changed literals, including comments, numeric spelling, line endings and the presence or absence of a final newline. Equal strings at unrelated fields stay unchanged.
 A file that needs a map key renamed or an omitted field inserted uses the canonical writer instead; that file's comments and original formatting are not retained. For example, a Footprint layer rename can rewrite the parameters file's display-map key while preserving the split artwork leaf's formatting. Renaming an implicit Schematic root can insert its explicit selection.
-The plan prepares each file's candidate bytes once and uses those same bytes for preview validation, application and output verification. Semantic data and split-source relationships are retained in both cases.
+Each invocation prepares its own plan and candidate bytes from the sources it reads. Within an apply invocation, staged validation, publication and output verification use those same candidate bytes. A separate preview invocation has its own plan. Semantic data and split-source relationships are retained in both cases.
 Unselected consumers can become stale and then fail normal validation; no hidden alias masks that failure.
 See xref:developer/semantic-keys.adoc[Semantic keys and identity audit] for the distinctions behind these operations.
