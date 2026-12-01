@@ -7,14 +7,13 @@ from typing import NoReturn
 from plaineda.analysis.contacts import resolve_contacts
 from plaineda.analysis.model import BoardContact
 from plaineda.application import CapturedProject, capture_project
-from plaineda.core.composition import lookup
 from plaineda.core.diagnostics import PlainEDAError
-from plaineda.core.document import Table, Value, canonical_json, sequence, table
+from plaineda.core.document import Table, Value, canonical_json
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import SourceGraph
 from plaineda.schematic import hierarchy
 from plaineda.schematic.model import primitive_for, symbol_for
-from plaineda.symbol.model import select_mapping
+from plaineda.schematic.terminal_provenance import number_origins
 
 
 def fail(code: str, message: str, path: Path, field: str) -> NoReturn:
@@ -103,33 +102,9 @@ def contacts(
         if override
         else ()
     )
-    symbol_prefix = (
-        (*page_prefix, f"symbols[id={canonical_json(symbol.id)}]")
-        if symbol in page.symbols
-        else (f"symbols[id={canonical_json(symbol.id)}]",)
-    )
-    if not isinstance(instance.definition, str):
-        symbol_prefix = (*instance_prefix, "definition")
 
     def sch_origin(parts: tuple[str, ...]) -> tuple[Provenance, ...]:
         return explain(graph, raw, parts, sch_path)
-
-    symbol_origins = sch_origin(symbol_prefix)
-    instance_symbol_source = False
-    if isinstance(instance.definition, str):
-        definition_origins = sch_origin((*instance_prefix, "definition"))
-        authored_symbol = next(
-            (
-                origin
-                for origin in reversed(definition_origins)
-                if origin.source
-                and isinstance(lookup(graph.document(Path(origin.source)), origin.field), Table)
-            ),
-            None,
-        )
-        if authored_symbol is not None:
-            symbol_origins = (authored_symbol,)
-            instance_symbol_source = True
 
     for side in ("positive", "negative"):
         pin_id = row.require(side)
@@ -188,59 +163,7 @@ def contacts(
                 else (*instance_prefix, "reference")
             )
         )
-        occ_pin = (
-            next((p for p in override.pins if p.pin == pin.id and p.member is None), None)
-            if override
-            else None
-        )
-        inst_pin = next((p for p in instance.pins if p.pin == pin.id), None)
-        if occ_pin is not None and occ_pin.number is not None and override:
-            origins.extend(
-                sch_origin(
-                    (*override_prefix, f"pins[index={override.pins.index(occ_pin)}]", "number")
-                )
-            )
-        elif inst_pin is not None and inst_pin.number is not None:
-            origins.extend(
-                sch_origin(
-                    (*instance_prefix, f"pins[index={instance.pins.index(inst_pin)}]", "number")
-                )
-            )
-        else:
-            mapping = select_mapping(symbol, instance.unit, instance.device)
-            for origin in symbol_origins:
-                if not origin.source:
-                    continue
-                owner = Path(origin.source)
-                definition = table(lookup(graph.document(owner), origin.field))
-                for i, item in enumerate(sequence(definition.get("mappings", ()))):
-                    m = table(item)
-                    if (
-                        mapping is None
-                        or m.get("unit") != mapping.unit
-                        or m.get("designator", "") != mapping.designator
-                    ):
-                        continue
-                    for j, number in enumerate(sequence(m.get("numbers", ()))):
-                        if table(number).get("position") == pin.position:
-                            mapping_path = (
-                                f"mappings[index={i}]",
-                                f"numbers[index={j}]",
-                                "number",
-                            )
-                            if instance_symbol_source:
-                                origins.extend(
-                                    sch_origin((*instance_prefix, "definition", *mapping_path))
-                                )
-                            else:
-                                origins.extend(
-                                    explain(
-                                        graph,
-                                        graph.document(owner),
-                                        (*origin.field, *mapping_path),
-                                        owner,
-                                    )
-                                )
+        origins.extend(number_origins(graph, sch_path, schematic, occurrence, pin.id))
         origins.extend(
             explain(
                 graph,
