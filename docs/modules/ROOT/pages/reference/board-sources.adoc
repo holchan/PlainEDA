@@ -6,6 +6,47 @@
 Its root declares numeric units/accuracy, a source key, a display name and the sections or definitions it uses.
 The generated xref:reference/source-format.adoc[source-format reference] and `reference board --schema board` enumerate exact fields and nested types from the typed models.
 
+== Validate placement shape with JSON Schema
+
+Export the standalone placement schema for an editor or an offline Draft 2020-12 validator:
+
+[source,shell]
+----
+plaineda reference board --schema placement --format json-schema
+----
+
+The export declares Draft 2020-12 and includes only the local `$defs` reached by placement fields.
+It requires `schema = "plaineda/board-placement/1"`; a placement containing only that tag is valid.
+Component records require `refdes`, `footprint` and an `at` point with exactly two numbers.
+Sides use `top` or `bottom`. A pin override requires `pin`.
+Unknown fields are refused at the root and in nested records.
+Validate the JSON representation of the authored TOML, retaining its tables and arrays.
+
+For example, this standalone placement passes the exported schema:
+
+[source,toml]
+----
+schema = "plaineda/board-placement/1"
+
+[[components]]
+refdes = "U1"
+footprint = "six-contact"
+at = [10, 5]
+----
+
+The shipped `docs/examples/analysis/thermal-power-map/board/board.sources/placement.toml`
+uses the same fields for two components with rotation and opposite sides.
+The schema checks authored shape. Run `plaineda validate` on the owning Board to resolve
+Footprint, Module, ViaStructure, pin and net selections and check design relationships.
+For example, changing `six-contact` to a syntactically valid undeclared Footprint name still
+passes JSON Schema, but Board validation refuses the unresolved relationship.
+
+`reference board --schema placement` retains the default typed reference graph;
+`--format typed` selects it explicitly.
+`reference footprint --schema footprint` retains its existing JSON Schema output.
+Explicit formats require `--schema`; unavailable formats are refused.
+The Board JSON Schema export is limited to standalone placement.
+
 == Sections
 
 Each present section uses the same Inline/File/Ref/Compose vocabulary as the other engines.

@@ -11,11 +11,18 @@ from plaineda.core.document import Table, Value, freeze, table
 class ReferenceRequest:
     schema: str | None = None
     blank: str | None = None
+    format: str | None = None
 
     def __post_init__(self) -> None:
         if self.schema is not None and self.blank is not None:
             raise PlainEDAError(
                 "INVALID_REFERENCE_REQUEST", "Select a structure or a blank source."
+            )
+        if self.format is not None and (
+            self.schema is None or self.format not in {"typed", "json-schema"}
+        ):
+            raise PlainEDAError(
+                "INVALID_REFERENCE_REQUEST", "Select --schema with --format typed or json-schema."
             )
 
 

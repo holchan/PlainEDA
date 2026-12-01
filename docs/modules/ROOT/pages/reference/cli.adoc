@@ -270,7 +270,8 @@ options:
 
 [source,text]
 ----
-usage: plaineda reference [-h] [--schema SECTION | --blank SECTION] [--json]
+usage: plaineda reference [-h] [--schema SECTION | --blank SECTION]
+                          [--format {typed,json-schema}] [--json]
                           [--workspace PATH] [--library NAME=PATH]
                           {analysis,board,footprint,schematic,symbol}
 
@@ -282,6 +283,9 @@ options:
   --schema SECTION      Emit JSON Schema or a typed source-structure
                         descriptor
   --blank SECTION       Emit the section's blank TOML
+  --format {typed,json-schema}
+                        Select a schema export format explicitly; requires
+                        --schema
   --json                Emit JSON for automation
   --workspace PATH      Select a workspace explicitly
   --library NAME=PATH   Add an explicit library provider

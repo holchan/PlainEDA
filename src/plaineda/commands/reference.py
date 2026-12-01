@@ -11,7 +11,9 @@ from plaineda.core.source_reference import ReferenceRequest
 
 def run(args: argparse.Namespace) -> int:
     application = registry()
-    value = application.reference(args.domain, ReferenceRequest(args.schema, args.blank))
+    value = application.reference(
+        args.domain, ReferenceRequest(args.schema, args.blank, getattr(args, "format", None))
+    )
     if args.schema or args.json:
         print(canonical_json(value))
     elif args.blank:
