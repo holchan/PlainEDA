@@ -1,17 +1,19 @@
 """Repair addresses follow the captured owners of differing Project members."""
 
+import json
 import shutil
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
 from plaineda import application
+from plaineda.cli import main
 from plaineda.core.composition import lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.resolution import Resolver
 from plaineda.core.source_graph import SourceGraph
-from plaineda.project.validation import pin_mismatch_remedy
-from plaineda.schematic import connectivity, hierarchy, source
 from tests.support import temporary_directory
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/analysis/occurrence-contact"
@@ -64,40 +66,46 @@ def remedy(root, graph=None):
     try:
         application.capture_project(root / "assembly/project.toml", graph)
     except PlainEDAError as error:
-        diagnostic = error.diagnostic
-    else:
-        raise AssertionError("Expected a mismatched Project")
-    if diagnostic.code != "PROJECT_CONNECTIVITY_MISMATCH":
-        raise AssertionError(diagnostic)
-    schematic_path = root / "assembly/schematic.toml"
-    schematic = source.load(schematic_path, graph).value
-    flat = hierarchy.resolve(schematic, connectivity.compile(schematic))
-    references = {
-        o.path: o.reference for o in schematic.occurrence_overrides if o.reference is not None
-    }
-    sch = {
-        f"{references.get(p.occurrence, p.instance)}.{p.number}"
-        for n in flat.nets
-        if "GND" in (*n.names, *n.global_names)
-        for p in n.pins
-        if p.number and not p.excluded and (p.physical or p.global_)
-    }
-    raw = graph.document(root / "assembly/logical.toml")
-    brd = set(lookup(raw, ('nets[name="GND"]', "pins")))
-    return diagnostic, pin_mismatch_remedy(
-        graph,
-        schematic,
-        schematic_path,
-        root / "assembly/board.toml",
-        flat,
-        references,
-        "GND",
-        sch,
-        brd,
-    )
+        if error.diagnostic.code != "PROJECT_CONNECTIVITY_MISMATCH":
+            raise
+        return error.diagnostic, error.diagnostic.remedy
+    raise AssertionError("Expected a mismatched Project")
 
 
 class ProjectPinMismatchLocationsTests(unittest.TestCase):
+    def test_public_cli_validation_and_study_report_the_repair_addresses(self):
+        def invoke(*arguments):
+            output, errors = StringIO(), StringIO()
+            with redirect_stdout(output), redirect_stderr(errors):
+                status = main(
+                    [*map(str, arguments)], checkout=Path(__file__).resolve().parents[2]
+                )
+            return status, output.getvalue(), errors.getvalue()
+
+        with temporary_directory() as root:
+            project = prepare(root, schematic_swap=True)
+            before = {p: p.read_bytes() for p in root.rglob("*.toml")}
+            expected = (
+                "occurrence_overrides[index=1].pins[index=1].number",
+                "nets[index=1].pins[index=2]",
+            )
+            for args in (
+                ("validate", project, "--portable", "--json"),
+                ("why", root / "study.toml", "sink.positive", "--json"),
+            ):
+                status, output, errors = invoke(*args)
+                self.assertEqual(status, 1)
+                reply = json.loads(output or errors)
+                self.assertEqual(reply["error"], "PROJECT_CONNECTIVITY_MISMATCH")
+                self.assertEqual(reply["location"], "GND")
+                for field in expected:
+                    self.assertIn(field, reply["remedy"])
+            status, output, errors = invoke("validate", project, "--portable")
+            self.assertEqual(status, 1)
+            for field in expected:
+                self.assertIn(field, output + errors)
+            self.assertEqual(before, {p: p.read_bytes() for p in before})
+
     def test_occurrence_numbers_and_owned_split_members_follow_reordered_rows(self):
         for reorder in (False, True):
             with self.subTest(reorder=reorder), temporary_directory() as root:

@@ -1203,11 +1203,24 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
             str(project.path),
         )
     if pin_mismatches:
+        from plaineda.project.validation import pin_mismatch_remedy
+
         net_name, sch_set, brd_set = pin_mismatches[0]
         raise PlainEDAError(
             "PROJECT_CONNECTIVITY_MISMATCH",
             f"Net {net_name!r} pin mismatch: schematic={sorted(sch_set)}, board={sorted(brd_set)}.",
             net_name,
+            pin_mismatch_remedy(
+                graph,
+                schematic,
+                schematic_path,
+                board_path,
+                flat,
+                occ_refdes_map,
+                net_name,
+                sch_set,
+                brd_set,
+            ),
         )
 
     report = table(
