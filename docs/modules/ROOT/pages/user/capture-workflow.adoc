@@ -172,13 +172,13 @@ Query the Normal coordinate by semantic keys and by the indices displayed by `in
 [source,shell]
 ----
 plaineda inspect schematic.toml --json
-plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=normal].pins[id=IN].start'
+plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=normal].pins[id=IN].start' --json
 plaineda why schematic.toml 'symbols[index=0].units[index=0].views[index=0].pins[index=0].start' --json
-plaineda why symbol.toml 'units[id=main].views[name=normal].pins[id=IN].start'
+plaineda why symbol.toml 'units[id=main].views[name=normal].pins[id=IN].start' --json
 plaineda graph schematic.toml --json
 ----
 
-All three readings return `[-2, 0]` and locate `pins[id="IN"].start` in `normal.toml`.
+The JSON replies expose `value = [-2, 0]` and locate `pins[id="IN"].start` in `normal.toml`.
 The Schematic explanation also retains the relationship to its private Symbol.
 Replacing the Symbol's `file` with `ref` intentionally shares the Symbol and its required files; the explanation retains that shared relationship even when the Unit is owned by the Symbol.
 Inline Units and shared Unit `ref` declarations use the same pin selectors.
@@ -189,8 +189,8 @@ Read the alternate view, edit only its reported `start` field from `[-7, 0]` to 
 [source,shell]
 ----
 plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=convert].pins[id=IN].start' --json
-plaineda why symbol.toml 'units[id=main].views[name=convert].pins[id=IN].start'
-plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=normal].pins[id=IN].start'
+plaineda why symbol.toml 'units[id=main].views[name=convert].pins[id=IN].start' --json
+plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=normal].pins[id=IN].start' --json
 plaineda why schematic.toml 'symbols[id=resistor].units[id=main].views[name=convert].pins[id=IN].clock'
 plaineda validate schematic.toml --portable
 ----
