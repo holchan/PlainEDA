@@ -5,6 +5,7 @@ from plaineda.core.composition import field_part, lookup, selector_parts
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, sequence, table
 from plaineda.core.provenance import Provenance, explain
+from plaineda.symbol.application import symbol_provenance
 
 
 def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
@@ -13,6 +14,12 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
         raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Provenance requires a source closure.")
     value.snapshot.verify()
     root = graph.document(owner)
+    if (
+        len(path) >= 4
+        and tuple(field_part(part)[0] for part in path[:4]) == ("symbols", "units", "views", "pins")
+        and all(field_part(part)[1] for part in path[:4])
+    ):
+        return symbol_provenance(value, path)
     prefix: tuple[str, ...] = ()
     tail = path
     if value.source_type == "schematic":
