@@ -17,7 +17,8 @@ class BoardWidthLessonTests(unittest.TestCase):
     def test_documented_input_traces_override_and_edited_route_default(self):
         guide = (ROOT / "docs/modules/ROOT/pages/user/examples.adoc").read_text(encoding="utf-8")
         board = guide.split("\n== Boards\n", 1)[1].split("\n== ", 1)[0]
-        blocks = re.findall(r"\[source,toml\]\n----\n(.*?)\n----", board, re.DOTALL)
+        lesson = board.split("=== Trace and edit a route width", 1)[1].split("\n=== ", 1)[0]
+        blocks = re.findall(r"\[source,toml\]\n----\n(.*?)\n----", lesson, re.DOTALL)
         self.assertEqual(len(blocks), 1)
         source = blocks[0] + "\n"
         selector = "routing.routes[index=0].segments[index=0].width"

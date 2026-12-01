@@ -482,6 +482,11 @@ If canonical source and its native working file both changed, choose the directi
 
 Use `graph`, `refs`, `why` and `diff` to understand the source closure and changes.
 Queries can select natural keys (`placement.components[refdes=U1].at`) or structural positions (`routing.routes[index=0].width`).
+The derived `routing.vias[index=0].span_coverage` reading reports the declared span and
+each required REGULAR land's local stackup coverage. It shares the bounded conductor
+proof's land extents and bore bounds with DC and Network. Missing spans or unsupported
+geometry remain unverified with source repair locations; validation remains independent
+of continuity. See xref:user/examples.adoc#via-span-coverage[the routing lesson].
 Positions address the canonical inspected view; `why` maps them to authored records without relying on raw TOML array order.
 Repartitioned or normalized records without one exact authored counterpart are reported as derived.
 For a constant-width line or circular arc, `why routing.routes[net=SIGNAL].segments[index=0].width`
