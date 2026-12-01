@@ -160,6 +160,50 @@ and a study that validates the same Project carry the same diagnostic and repair
 Validation does not require native extraction or native reconstruction evidence.
 Only a source-level cross-domain relationship is established.
 
+=== Locate a Footprint disagreement
+
+Validate the Project to compare the effective Schematic package choices with placement:
+
+[source,shell]
+----
+plaineda validate project.toml --portable
+plaineda validate project.toml --portable --json
+----
+
+`PROJECT_FOOTPRINT_MISMATCH` identifies the effective component reference.
+For a Board disagreement, its repair hint gives the full Schematic occurrence path,
+selected value, literal property key and supplying source field, alongside the
+Board component's `footprint` field. Follow those declarations even when the Page
+or placement lives in a separate owned file.
+For example, R201 can inherit `r0402-inst` from
+`channel.toml:instances[index=0].properties."PCB Footprint"`, while its Board
+choice is in `placement.toml:components[refdes="R201"].footprint`.
+Review and reconcile both declarations, then run validation again.
+
+At each property scope, a nonblank `PCB Footprint` wins over `footprint`.
+Whitespace-only values inherit the next nonblank alias or lower scope;
+occurrence properties precede Page instance properties and the Symbol default.
+The hint follows the winning declaration, including an explicitly authored value
+equal to a lower-scope default.
+
+For a multi-unit component, all nonblank effective unit choices must agree before
+the component is compared with the Board. One nonblank unit can supply the package;
+all blank units report `PROJECT_FOOTPRINT_REQUIRED`.
+A conflict between R201 units at `["top","X2","channel","R1.A"]` and
+`["top","X2","channel","R1.B"]` reports both paths, values and supplying fields
+with `PROJECT_FOOTPRINT_MISMATCH`. Reconcile those Schematic choices first,
+even when the Board matches one of them. Reordering rows does not change the owners.
+
+A Project-backed Analysis query carries the same refusal and repair hint:
+
+[source,shell]
+----
+plaineda why study.toml sink.positive --json
+----
+
+These commands preserve authored input bytes. Separate portable validation of
+the Schematic and Board can succeed while their Project relationship disagrees.
+
 == Converting extracted sources
 
 Use `convert` on a complete extracted package manifest:

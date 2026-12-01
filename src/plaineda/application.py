@@ -831,23 +831,6 @@ def create_source(
     return Result(destination, table(freeze({"path": str(destination.resolve()), "created": True})))
 
 
-def _schematic_footprint(instance: object, symbol: object, override: object = None) -> str:
-    from plaineda.schematic.model import Instance, OccurrenceOverride
-    from plaineda.symbol.model import Symbol
-
-    assert isinstance(instance, Instance) and isinstance(symbol, Symbol)
-    if isinstance(override, OccurrenceOverride):
-        for key in ("PCB Footprint", "footprint"):
-            raw = override.properties.get(key)
-            if isinstance(raw, str) and raw.strip():
-                return raw.strip()
-    for key in ("PCB Footprint", "footprint"):
-        raw = instance.properties.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    return symbol.footprint.strip()
-
-
 def _project_instance_location(
     graph: SourceGraph,
     schematic_path: Path,
@@ -917,6 +900,11 @@ def capture_project(project_path: Path, graph: SourceGraph) -> CapturedProject:
 def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
     from plaineda.footprint.contacts import Pin as FootprintPin
     from plaineda.project.sources import read
+    from plaineda.project.validation import (
+        FootprintSelection,
+        footprint_mismatch_remedy,
+        footprint_selection,
+    )
     from plaineda.schematic import connectivity, hierarchy
     from plaineda.schematic.model import primitive_for, symbol_for
 
@@ -941,7 +929,7 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
 
     occurrences = hierarchy.occurrence_paths(schematic)
     overrides = {override.path: override for override in schematic.occurrence_overrides}
-    sch_footprints: dict[str, str] = {}
+    sch_footprints: dict[str, FootprintSelection] = {}
     sch_component_occurrences: dict[str, tuple[str, ...]] = {}
     sch_pins: dict[str, set[str]] = {}
     sch_unmapped_pins: dict[str, list[str]] = {}
@@ -983,17 +971,19 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
                 refdes,
             )
         seen_units[refdes].add(unit_key)
-        fp = _schematic_footprint(instance, symbol, occ_override)
-        prev_fp = sch_footprints.get(refdes, "")
-        if fp and prev_fp and fp != prev_fp:
+        selection = footprint_selection(schematic, occ_path, instance, symbol, occ_override)
+        fp = selection.value
+        previous = sch_footprints.get(refdes)
+        if fp and previous is not None and fp != previous.value:
             raise PlainEDAError(
                 "PROJECT_FOOTPRINT_MISMATCH",
                 f"Component {refdes} has conflicting footprints across schematic units: "
-                f"{prev_fp!r} vs {fp!r}.",
+                f"{previous.value!r} vs {fp!r}.",
                 refdes,
+                footprint_mismatch_remedy(graph, schematic_path, refdes, (previous, selection)),
             )
         if fp:
-            sch_footprints[refdes] = fp
+            sch_footprints[refdes] = selection
         view = next(
             v
             for u in symbol.units
@@ -1054,7 +1044,8 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
     definitions = {defn.id.value: defn for defn in board.footprints}
     for refdes in sorted(sch_pins):
         brd_comp = brd_components[refdes]
-        sch_fp = sch_footprints.get(refdes, "")
+        selection = sch_footprints.get(refdes)
+        sch_fp = selection.value if selection is not None else ""
         if not sch_fp:
             occ_path = sch_component_occurrences[refdes]
             page_id = occ_path[-2]
@@ -1080,6 +1071,14 @@ def _capture_project(project: Project, graph: SourceGraph) -> CapturedProject:
                 f"Component {refdes} footprint mismatch: schematic={sch_fp!r}, "
                 f"board={brd_comp.footprint!r}.",
                 refdes,
+                footprint_mismatch_remedy(
+                    graph,
+                    schematic_path,
+                    refdes,
+                    (selection,) if selection is not None else (),
+                    board_path=board_path,
+                    board_value=brd_comp.footprint,
+                ),
             )
         defn = definitions[brd_comp.footprint]
         brd_pin_set = {
