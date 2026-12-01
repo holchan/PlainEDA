@@ -3,12 +3,14 @@
 import unittest
 from dataclasses import replace
 from decimal import Decimal as D
+from unittest.mock import patch
 
 from plaineda.board import engine, source
 from plaineda.board.comparison import compare
 from plaineda.board.ports import BoardObservation, RouteContact
 from plaineda.board.route_assertions import physical, reversed_line, verified_board
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.native.allegro.board import route_assertions
 from plaineda.native.allegro.board.audit import differences
 from plaineda.native.allegro.board.port import PROFILE, preflight
 from plaineda.native.allegro.observation import Fields, Foreign, NativeObject
@@ -31,6 +33,111 @@ def measured(board, reverse=False):
 
 
 class RouteAssertionTests(unittest.TestCase):
+    def test_observed_line_direction_preserves_authored_contact_endpoints(self):
+        board = asserted_board()
+        line = board.routing.routes[0].segments[0].geometry
+        pin_at = (line.start.x, line.start.y)
+        via_at = (line.end.x, line.end.y)
+
+        def obj(locator, **fields):
+            return NativeObject(locator, Fields(tuple(fields.items())), None)
+
+        pin = obj("pin", objType="pin", branch=Foreign("branch"), net=Foreign("net"), xy=pin_at)
+        via = obj(
+            "via",
+            objType="via",
+            branch=Foreign("branch"),
+            net=Foreign("net"),
+            xy=via_at,
+            isThrough=True,
+            name="BOARD_THROUGH",
+            startEnd=("ETCH/TOP", "ETCH/BOTTOM"),
+        )
+        branch = obj("branch", children=tuple(Foreign(name) for name in ("path", "pin", "via")))
+        path = obj(
+            "path",
+            objType="path",
+            isEtch=True,
+            branch=Foreign("branch"),
+            net=Foreign("net"),
+            layer="ETCH/BOTTOM",
+            segments=(Foreign("line"),),
+        )
+
+        def raw(endpoints, participant=pin, owner=branch):
+            return replace(
+                observation(),
+                objects=(
+                    path,
+                    participant,
+                    via,
+                    owner,
+                    obj("net", name="NET_A"),
+                    obj("line", objType="line", startEnd=endpoints),
+                ),
+            )
+
+        with patch.object(route_assertions.connections, "pins", return_value={"R1.1": pin}):
+            for reverse in (False, True):
+                requested = asserted_board(reverse=reverse)
+                decoded = measured(requested).board
+                for endpoints in ((pin_at, via_at), (via_at, pin_at)):
+                    with self.subTest(reverse=reverse, endpoints=endpoints):
+                        contacts = route_assertions.read(decoded, raw(endpoints))
+                        self.assertEqual(len(contacts), 2)
+                        self.assertEqual(
+                            compare(
+                                requested,
+                                verified_board(
+                                    requested,
+                                    BoardObservation(
+                                        decoded, PROFILE.name, route_contacts=contacts
+                                    ),
+                                ),
+                            ),
+                            (),
+                        )
+                for participant, owner in (
+                    (
+                        replace(
+                            pin,
+                            attributes=obj(
+                                "pin",
+                                objType="pin",
+                                branch=Foreign("branch"),
+                                net=Foreign("other"),
+                                xy=pin_at,
+                            ).attributes,
+                        ),
+                        branch,
+                    ),
+                    (pin, obj("branch", children=(Foreign("path"), Foreign("via")))),
+                    (
+                        obj(
+                            "pin",
+                            objType="pin",
+                            branch=Foreign("branch"),
+                            net=Foreign("net"),
+                            xy=via_at,
+                        ),
+                        branch,
+                    ),
+                ):
+                    contacts = route_assertions.read(
+                        decoded, raw((via_at, pin_at), participant, owner)
+                    )
+                    with self.assertRaises(PlainEDAError) as caught:
+                        verified_board(
+                            requested,
+                            BoardObservation(decoded, PROFILE.name, route_contacts=contacts),
+                        )
+                    self.assertEqual(
+                        caught.exception.diagnostic.location,
+                        "routing.routes[index=0].end_pin"
+                        if reverse
+                        else "routing.routes[index=0].start_pin",
+                    )
+
     def test_native_single_uniform_etch_line_endpoint_pair_is_undirected(self):
         base = observation()
         path = NativeObject(
