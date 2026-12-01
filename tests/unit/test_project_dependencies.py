@@ -11,6 +11,7 @@ import pytest
 
 from plaineda.application import Context, capture_project, registry
 from plaineda.core.diagnostics import PlainEDAError
+from plaineda.core.document import digest
 from plaineda.core.project import load_project
 from plaineda.core.resolution import Provider, Resolver
 from plaineda.core.source_graph import Edge, SourceGraph
@@ -31,6 +32,7 @@ def command(path, action, cwd, *, machine=True, portable=False, expected_status=
     result = subprocess.run(
         [
             sys.executable,
+            *([] if __debug__ else ["-O"]),
             "-B",
             str(ROOT / "plaineda.py"),
             "--_run",
@@ -128,6 +130,7 @@ def test_optional_designs_are_traversed_but_assembly_requires_both(assembly, chi
     assert caught.value.diagnostic.location == str(assembly)
     report = command(assembly, "graph", assembly.parent)
     assert len(report["inputs"]) == len(captured.snapshot.inputs)
+    assert set(report["design_semantic_digests"]) == ({child} if child else set())
 
 
 def test_valid_designs_with_component_disagreement_still_expose_dependencies(assembly, tmp_path):
@@ -296,3 +299,117 @@ def test_nonproject_dependency_dispatch_keeps_domain_codec_behavior(assembly):
         assert actual.domain == expected.domain
         assert actual.document == expected.document
         assert actual.snapshot == expected.snapshot
+
+
+@pytest.fixture
+def routed_assembly(assembly):
+    board = assembly.with_name("board.toml")
+    board.write_text(
+        board.read_text(encoding="utf-8") + '\n[routing]\nfile = "routing.toml"\n',
+        encoding="utf-8",
+    )
+    assembly.with_name("routing.toml").write_text(
+        'schema = "plaineda/board-routing/1"\n'
+        '[[routes]]\nnet = "VDD"\nlayer = "TOP"\nstart = [10, 0]\n'
+        'width = 0.20\nsegments = [{kind = "line", to = [30, 0]}]\n',
+        encoding="utf-8",
+    )
+    return assembly
+
+
+def design_digests(assembly):
+    return {
+        role: command(assembly.with_name(f"{role}.toml"), "graph", assembly.parent)[
+            "semantic_digest"
+        ]
+        for role in ("schematic", "board")
+    }
+
+
+def test_project_graph_labels_manifest_and_matches_standalone_designs(routed_assembly):
+    assembly = routed_assembly
+    context = Context(Resolver(()))
+    before = registry().dependencies(assembly, context)
+    report = command(assembly, "graph", assembly.parent)
+    assert report == command(assembly, "refs", assembly.parent)
+    assert report["semantic_digest_scope"] == "project_manifest"
+    assert report["semantic_digest"] == digest(before.document)
+    assert report["snapshot_digest"] == before.snapshot.digest
+    assert report["design_semantic_digests"] == design_digests(assembly)
+    assert not {"valid", "components", "nets"} & report.keys()
+    assert str(assembly.with_name("routing.toml")) in {p["path"] for p in report["inputs"]}
+    assert command(assembly, "validate", assembly.parent)["valid"] is True
+
+
+def test_route_width_comment_and_project_preference_have_distinct_scopes(routed_assembly):
+    assembly = routed_assembly
+    before = command(assembly, "graph", assembly.parent)
+    route = assembly.with_name("routing.toml")
+    route.write_text(route.read_text(encoding="utf-8").replace("0.20", "0.30"), encoding="utf-8")
+    width = command(assembly, "graph", assembly.parent)
+    assert width == command(assembly, "refs", assembly.parent)
+    assert command(assembly, "validate", assembly.parent)["valid"] is True
+    assert width["snapshot_digest"] != before["snapshot_digest"]
+    assert width["semantic_digest"] == before["semantic_digest"]
+    assert width["design_semantic_digests"]["board"] != before["design_semantic_digests"]["board"]
+    assert (
+        width["design_semantic_digests"]["schematic"]
+        == before["design_semantic_digests"]["schematic"]
+    )
+    assert width["design_semantic_digests"] == design_digests(assembly)
+    route.write_text(route.read_text(encoding="utf-8") + "\n# route review\n", encoding="utf-8")
+    comment = command(assembly, "graph", assembly.parent)
+    assert comment["snapshot_digest"] != width["snapshot_digest"]
+    assert comment["semantic_digest"] == width["semantic_digest"]
+    assert comment["design_semantic_digests"] == width["design_semantic_digests"]
+    changed_inputs = {
+        p["path"] for p, q in zip(comment["inputs"], width["inputs"], strict=True) if p != q
+    }
+    assert changed_inputs == {str(route)}
+    assembly.write_text(assembly.read_text(encoding="utf-8") + 'units = "mil"\n', encoding="utf-8")
+    preference = command(assembly, "graph", assembly.parent)
+    assert preference["snapshot_digest"] != comment["snapshot_digest"]
+    assert preference["semantic_digest"] != comment["semantic_digest"]
+    assert preference["design_semantic_digests"] == comment["design_semantic_digests"]
+    assert command(assembly, "validate", assembly.parent)["valid"] is True
+
+
+def test_relocated_relative_closure_preserves_design_digests(routed_assembly, tmp_path):
+    assembly = routed_assembly
+    before = command(assembly, "graph", assembly.parent)
+    destination = tmp_path / "relocated"
+    shutil.copytree(assembly.parent.parent, destination)
+    relocated = destination / "assembly/project.toml"
+    report = command(relocated, "graph", tmp_path)
+    assert report == command(relocated, "refs", tmp_path)
+    assert report["snapshot_digest"] != before["snapshot_digest"]
+    assert report["semantic_digest"] == before["semantic_digest"]
+    assert report["design_semantic_digests"] == before["design_semantic_digests"]
+    assert report["design_semantic_digests"] == design_digests(assembly)
+    assert report["design_semantic_digests"] == design_digests(relocated)
+
+
+def test_physical_pin_swap_changes_schematic_digest_without_graph_verdict(routed_assembly):
+    assembly = routed_assembly
+    before = command(assembly, "graph", assembly.parent)
+    schematic = assembly.with_name("schematic.toml")
+    schematic.write_text(
+        schematic.read_text(encoding="utf-8").replace(
+            'reference = "R201"',
+            'reference = "R201", pins = [{pin = "hi", number = "2"}, {pin = "lo", number = "1"}]',
+        ),
+        encoding="utf-8",
+    )
+    report = command(assembly, "graph", assembly.parent)
+    assert report == command(assembly, "refs", assembly.parent)
+    assert not {"valid", "components", "nets"} & report.keys()
+    assert report["snapshot_digest"] != before["snapshot_digest"]
+    assert report["semantic_digest"] == before["semantic_digest"]
+    assert (
+        report["design_semantic_digests"]["schematic"]
+        != before["design_semantic_digests"]["schematic"]
+    )
+    assert report["design_semantic_digests"]["board"] == before["design_semantic_digests"]["board"]
+    assert report["design_semantic_digests"] == design_digests(assembly)
+    diagnostic = command(assembly, "validate", assembly.parent, expected_status=1)
+    assert diagnostic["error"] == "PROJECT_CONNECTIVITY_MISMATCH"

@@ -325,6 +325,11 @@ def source_operation(
         )
         if action not in {"graph", "refs"} or value.domain != "project":
             output = output.with_field("valid", True)
+        else:
+            output = output.with_field("semantic_digest_scope", "project_manifest").with_field(
+                "design_semantic_digests",
+                table(freeze({role: digest(state) for role, state in value.design_semantics})),
+            )
         if action in {"graph", "refs"}:
             output = output.with_field(
                 "edges",

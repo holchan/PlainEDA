@@ -264,6 +264,7 @@ class Loaded:
     path: Path | None = None
     graph: SourceGraph | None = field(default=None, compare=False, repr=False)
     inspection: Table | Callable[[], Table] | None = None
+    design_semantics: tuple[tuple[Literal["schematic", "board"], Table], ...] = ()
 
     @cached_property
     def display(self) -> Table:
@@ -510,14 +511,21 @@ class Registry:
 
     def dependencies(self, source: Path, context: Context, *, portable: bool = False) -> Loaded:
         """Read declared inputs independently of cross-domain assembly agreement."""
+        from plaineda.board.source import data as board_state
         from plaineda.project.sources import read
+        from plaineda.schematic.comparison import state as schematic_state
 
         graph = context.resolver.source_graph(portable=portable)
         path = self._manifest(source, context, graph)
         project = project_at_root(path, graph)
         if project is None:
             return self._load_manifest(path, context, graph)
-        read(project, graph)
+        sources = read(project, graph)
+        designs: list[tuple[Literal["schematic", "board"], Table]] = []
+        if sources.schematic is not None:
+            designs.append(("schematic", schematic_state(sources.schematic)))
+        if sources.board is not None:
+            designs.append(("board", board_state(sources.board)))
         document = graph.resolve_table(path, allow_compose=False)
         return Loaded(
             "project",
@@ -527,6 +535,7 @@ class Registry:
             source_type="project",
             path=path,
             graph=graph,
+            design_semantics=tuple(designs),
         )
 
     def validate(
