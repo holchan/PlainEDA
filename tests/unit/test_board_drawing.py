@@ -125,13 +125,32 @@ class BoardDrawingTests(unittest.TestCase):
                 ("layer", "BOARD GEOMETRY/SILKSCREEN_TOP"),
                 ("text", "REV A"),
                 ("xy", (D("10"), D("12"))),
+                ("textBlock", "1"),
                 ("height", D("1.2")),
             )
         )
         text = NativeObject("text", fields, None)
-        observed = Observation("design", ("LAYOUT", "BOARD"), (root, text), (), ())
+        block = Fields(
+            (
+                ("objType", "paramTextBlock"),
+                ("name", "1"),
+                ("width", D("0.8")),
+                ("height", D("1.2")),
+            )
+        )
+        observed = Observation(
+            "design", ("LAYOUT", "BOARD"), (root, text), (("paramTextBlock:1", block),), ()
+        )
         expected = m.BoardDrawing(
-            texts=(m.Text("REV A", P("10", "12"), "BOARD GEOMETRY/SILKSCREEN_TOP", D("1.2")),)
+            texts=(
+                m.Text(
+                    "REV A",
+                    P("10", "12"),
+                    "BOARD GEOMETRY/SILKSCREEN_TOP",
+                    D("1.2"),
+                    width=D("0.8"),
+                ),
+            )
         )
         self.assertEqual(read(observed, Units("mm", 4)), expected)
         for properties in (None, ()):
