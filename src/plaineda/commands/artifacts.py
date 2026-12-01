@@ -374,7 +374,16 @@ def human(value: Loaded, action: str, output: Table, path: Path) -> str:
         unit = output.get("unit", "")
         frame = output.get("frame", "")
         selected = output.get("value")
-        display = canonical_json(selected) if frame and selected is not None else _display(selected)
+        structured_coverage = (
+            value.domain == "board"
+            and isinstance(selected, Table)
+            and selected.get("basis") == "bounded-land-and-bore-stackup-coverage"
+        )
+        display = (
+            canonical_json(selected)
+            if (frame or structured_coverage) and selected is not None
+            else _display(selected)
+        )
         rows.append(
             f"{output.require('field')} = {display}"
             + (f" {unit}" if unit else "")

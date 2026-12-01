@@ -17,14 +17,26 @@ from typing import cast
 
 from plaineda.analysis.model import BoardContact
 from plaineda.board import model as board_model
+from plaineda.board.conductor_coverage import (
+    Box,
+    CoverageUnavailable,
+    Metal,
+    box_contact,
+    centered,
+    intersection,
+    metal_pieces,
+    rectangle,
+    stackup_coverage,
+    via_metals,
+)
 from plaineda.board.placement import component_pin_position
 from plaineda.board.source_selectors import copper_positions, inspected_routing
 from plaineda.core.composition import field_part, field_path, selector_parts
 from plaineda.core.document import Table, canonical_json, freeze, sequence, table
-from plaineda.core.geometry import Circle, Geometry, Line
+from plaineda.core.geometry import Line
 from plaineda.core.provenance import Provenance, explain
 from plaineda.core.source_graph import SourceGraph
-from plaineda.footprint.contacts import Pad, Padstack
+from plaineda.footprint.contacts import Padstack
 from plaineda.footprint.sources import Sources
 
 
@@ -43,179 +55,11 @@ def copper_indexes(board: board_model.Board) -> dict[int, int]:
     return copper_positions(board)
 
 
-_ReturnBox = tuple[Decimal, Decimal, Decimal, Decimal]
-
-
-@dataclass(frozen=True)
-class _ReturnMetal:
-    owner: str
-    layer: str
-    net: str
-    box: _ReturnBox
-    holes: tuple[_ReturnBox, ...] = ()
-    possible_holes: tuple[_ReturnBox, ...] | None = None
-    possible_box: _ReturnBox | None = None
-    stroke_radius: Decimal | None = None
-    stroke_axis: int = 0
-    coverage: tuple[str, ...] = ()
-
-
 @dataclass(frozen=True)
 class _ReturnPiece:
-    metal: _ReturnMetal
-    box: _ReturnBox
+    metal: Metal
+    box: Box
     index: int
-
-
-class _ReturnContinuityUnavailable(Exception):
-    def __init__(self, reason: str, fields: tuple[str, ...]) -> None:
-        super().__init__(reason, fields)
-        self.reason = reason
-        self.fields = fields
-
-
-def _return_intersection(first: _ReturnBox, second: _ReturnBox) -> _ReturnBox:
-    return (
-        max(first[0], second[0]),
-        max(first[1], second[1]),
-        min(first[2], second[2]),
-        min(first[3], second[3]),
-    )
-
-
-def _return_box_contact(first: _ReturnBox, second: _ReturnBox, *, boundary: bool) -> bool:
-    left, bottom, right, top = _return_intersection(first, second)
-    if boundary:
-        return left <= right and bottom <= top
-    return left < right and bottom < top
-
-
-def _return_subtract(box: _ReturnBox, hole: _ReturnBox) -> list[_ReturnBox]:
-    left, bottom, right, top = _return_intersection(box, hole)
-    if left >= right or bottom >= top:
-        return [box]
-    outer_left, outer_bottom, outer_right, outer_top = box
-    tiles = (
-        (outer_left, outer_bottom, left, outer_top),
-        (right, outer_bottom, outer_right, outer_top),
-        (left, outer_bottom, right, bottom),
-        (left, top, right, outer_top),
-    )
-    return [tile for tile in tiles if tile[0] < tile[2] and tile[1] < tile[3]]
-
-
-def _return_rectangle(geometry: Geometry) -> _ReturnBox | None:
-    if isinstance(geometry, Circle):
-        return None
-    if not geometry.closed or len(geometry.segments) != 4:
-        return None
-    if any(not isinstance(segment, Line) for segment in geometry.segments):
-        return None
-    segments = cast(tuple[Line, ...], geometry.segments)
-    points = tuple(segment.start for segment in segments)
-    left, right = min(point.x for point in points), max(point.x for point in points)
-    bottom, top = min(point.y for point in points), max(point.y for point in points)
-    corners = {(left, bottom), (left, top), (right, bottom), (right, top)}
-    if left == right or bottom == top or {(point.x, point.y) for point in points} != corners:
-        return None
-    if any(
-        segment.start.x != segment.end.x and segment.start.y != segment.end.y
-        for segment in segments
-    ):
-        return None
-    if any(
-        segment.end != segments[(index + 1) % 4].start for index, segment in enumerate(segments)
-    ):
-        return None
-    return left, bottom, right, top
-
-
-def _return_centered(
-    anchor: tuple[Decimal, Decimal], width: Decimal, height: Decimal
-) -> _ReturnBox:
-    x, y = anchor
-    return x - width / 2, y - height / 2, x + width / 2, y + height / 2
-
-
-def _return_metal_pieces(metal: _ReturnMetal, *, definite: bool) -> tuple[_ReturnBox, ...]:
-    if definite and metal.coverage:
-        return ()
-    pieces = [metal.box if definite or metal.possible_box is None else metal.possible_box]
-    holes = metal.holes if definite or metal.possible_holes is None else metal.possible_holes
-    for hole in holes:
-        pieces = [piece for current in pieces for piece in _return_subtract(current, hole)]
-    # A void can split a single owner into edge-connected tiles. Those tiles
-    # remain one conductor, so the graph links them independently below.
-    return tuple(pieces)
-
-
-def _coverage_contact(metal: _ReturnMetal, box: _ReturnBox) -> bool:
-    if metal.stroke_radius is not None:
-        # Distance from the finite centerline to the rectangle includes round
-        # caps exactly, without admitting the bounding box's square corners.
-        radius = metal.stroke_radius
-        left, bottom, right, top = metal.box
-        if metal.stroke_axis == 0:
-            bottom = top = (bottom + top) / 2
-        else:
-            left = right = (left + right) / 2
-        dx = max(left - box[2], box[0] - right, Decimal(0))
-        dy = max(bottom - box[3], box[1] - top, Decimal(0))
-        return dx * dx + dy * dy <= radius * radius
-    return any(
-        _return_box_contact(piece, box, boundary=True)
-        for piece in _return_metal_pieces(metal, definite=False)
-    )
-
-
-def _stackup_coverage(
-    board: board_model.Board, metals: tuple[_ReturnMetal, ...], via_owners: set[str]
-) -> tuple[_ReturnMetal, ...]:
-    stacks = {stack.name: stack.layers for stack in board.technology.effective_stackups}
-    if "PRIMARY" not in stacks:
-        raise _ReturnContinuityUnavailable("unsupported-stackup", ("technology.stackups",))
-    decisions: list[tuple[str, ...]] = []
-    for metal in metals:
-        fields: list[str] = []
-        remaining = [metal.possible_box or metal.box]
-        for index, zone in enumerate(board.technology.zones):
-            field = f"technology.zones[index={index}]"
-            bounds = _return_rectangle(zone.boundary)
-            if bounds is not None:
-                remaining = [tile for box in remaining for tile in _return_subtract(box, bounds)]
-            if metal.layer in stacks.get(zone.stackup, ()):
-                continue
-            if bounds is None or _coverage_contact(metal, bounds):
-                fields.extend(
-                    (
-                        metal.owner,
-                        field + ".boundary",
-                        field + ".stackup",
-                        f"technology.stackups[name={canonical_json(zone.stackup)}].layers",
-                    )
-                )
-        if metal.layer not in stacks["PRIMARY"] and any(
-            _coverage_contact(metal, box) for box in remaining
-        ):
-            fields.extend((metal.owner, 'technology.stackups[name="PRIMARY"].layers'))
-        decisions.append(tuple(dict.fromkeys(fields)))
-    # A barrel cannot establish a definite cross-layer connection if any of
-    # its required lands lacks coverage, even when the other land is intact.
-    via_fields = {
-        owner: tuple(
-            dict.fromkeys(
-                field
-                for metal, fields in zip(metals, decisions, strict=True)
-                if metal.owner == owner
-                for field in fields
-            )
-        )
-        for owner in via_owners
-    }
-    return tuple(
-        replace(metal, coverage=via_fields.get(metal.owner, fields))
-        for metal, fields in zip(metals, decisions, strict=True)
-    )
 
 
 def _return_link(graph: dict[int, set[int]], first: int, second: int) -> None:
@@ -257,7 +101,7 @@ def _return_path(
 
 
 def _return_graph(
-    metals: tuple[_ReturnMetal, ...],
+    metals: tuple[Metal, ...],
     via_owners: frozenset[str],
     plated_vias: frozenset[str],
     *,
@@ -271,7 +115,7 @@ def _return_graph(
     pieces: list[_ReturnPiece] = []
     by_owner_layer: dict[tuple[str, str], list[int]] = defaultdict(list)
     for metal in metals:
-        for index, box in enumerate(_return_metal_pieces(metal, definite=definite)):
+        for index, box in enumerate(metal_pieces(metal, definite=definite)):
             piece_index = len(pieces)
             pieces.append(_ReturnPiece(metal, box, index))
             by_owner_layer[(metal.owner, metal.layer)].append(piece_index)
@@ -282,9 +126,9 @@ def _return_graph(
             second = pieces[second_index]
             if first.metal.layer != second.metal.layer:
                 continue
-            touching = _return_box_contact(first.box, second.box, boundary=not definite)
+            touching = box_contact(first.box, second.box, boundary=not definite)
             if first.metal.owner == second.metal.owner:
-                left, bottom, right, top = _return_intersection(first.box, second.box)
+                left, bottom, right, top = intersection(first.box, second.box)
                 if left <= right and bottom <= top and (left < right or bottom < top):
                     _return_link(graph, first_index, second_index)
             elif touching:
@@ -312,35 +156,35 @@ def _return_pin_metals(
     board: board_model.Board,
     *,
     only: frozenset[str] | None = None,
-) -> tuple[_ReturnMetal, ...]:
+) -> tuple[Metal, ...]:
     definitions = {definition.id.value: definition.footprint for definition in board.footprints}
     membership = {pin: net.name for net in board.logical.nets for pin in net.pins}
-    metals: list[_ReturnMetal] = []
+    metals: list[Metal] = []
     for component in board.placement.components:
         footprint = definitions.get(component.footprint)
         if footprint is None:
-            raise _ReturnContinuityUnavailable(
+            raise CoverageUnavailable(
                 "unsupported-contact", (f"placement.components[{component.refdes}]",)
             )
         if component.pin_overrides:
-            raise _ReturnContinuityUnavailable(
+            raise CoverageUnavailable(
                 "unsupported-contact", (f"placement.components[{component.refdes}].pin_overrides",)
             )
         sources = Sources.resolved(footprint)
         if sources.vias or sources.artworks:
-            raise _ReturnContinuityUnavailable(
+            raise CoverageUnavailable(
                 "unsupported-conductors", (f"placement.components[{component.refdes}]",)
             )
         recipes = {recipe.name: recipe for recipe in sources.padstacks}
         for pin in sources.pins:
             owner = f"{component.refdes}.{pin.number}"
             if pin.kind != "NUMBERED" or owner not in membership:
-                raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
+                raise CoverageUnavailable("unsupported-contact", (owner,))
             if only is not None and owner not in only:
                 continue
             recipe = recipes.get(pin.padstack.value)
             if not isinstance(recipe, Padstack):
-                raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
+                raise CoverageUnavailable("unsupported-contact", (owner,))
             if (
                 pin.mirrored
                 or pin.rotation
@@ -348,10 +192,10 @@ def _return_pin_metals(
                 or recipe.usage != "SMD"
                 or recipe.drill.kind != "NONE"
             ):
-                raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
+                raise CoverageUnavailable("unsupported-contact", (owner,))
             pads = tuple(pad for pad in recipe.pads if pad.category == "REGULAR")
             if len(pads) != 1:
-                raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
+                raise CoverageUnavailable("unsupported-contact", (owner,))
             pad = pads[0]
             if (
                 pad.shape != "RECTANGLE"
@@ -359,10 +203,10 @@ def _return_pin_metals(
                 or pad.offset.y
                 or pad.selector.upper() not in {"TOP", "BOTTOM"}
             ):
-                raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
+                raise CoverageUnavailable("unsupported-contact", (owner,))
             anchor = component_pin_position(board, component, footprint, pin)
             if anchor is None:
-                raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
+                raise CoverageUnavailable("unsupported-contact", (owner,))
             width = footprint.units.convert(pad.width, board.units)
             height = footprint.units.convert(pad.height, board.units)
             if int(component.rotation / 90) % 2:
@@ -371,11 +215,11 @@ def _return_pin_metals(
             if component.side is board_model.Side.BOTTOM:
                 layer = "BOTTOM" if layer == "TOP" else "TOP"
             metals.append(
-                _ReturnMetal(
+                Metal(
                     owner,
                     layer,
                     membership[owner],
-                    _return_centered((anchor.x, anchor.y), width, height),
+                    centered((anchor.x, anchor.y), width, height),
                 )
             )
     return tuple(metals)
@@ -438,6 +282,10 @@ def provenance(
             )
         elif field.startswith(("copper.", "routing.", "technology.")):
             origins.extend(application.provenance(projected, field_path(field)))
+            if field.startswith("routing.vias["):
+                reading = application.read(projected, (*field_path(field)[:2], "span_coverage"))
+                if reading is not None:
+                    origins.extend(reading.origins)
         else:
             component = next(
                 (
@@ -519,7 +367,7 @@ def _contact_path_document(
             ("routing.via_arrays", board.routing.via_arrays),
         ):
             if values:
-                raise _ReturnContinuityUnavailable("unsupported-conductors", (field,))
+                raise CoverageUnavailable("unsupported-conductors", (field,))
         canonical_indexes = copper_indexes(board)
         inspected_routes, inspected_vias = inspected_routing(board)
 
@@ -532,14 +380,7 @@ def _contact_path_document(
             if layer.function is not board_model.LayerFunction.DIELECTRIC
         )
         if set(stack_layers) != {"TOP", "BOTTOM"}:
-            raise _ReturnContinuityUnavailable("unsupported-stackup", ("technology.stackups",))
-        for via, field in inspected_vias:
-            if not via.from_layer or not via.to_layer:
-                raise _ReturnContinuityUnavailable("unresolved-span", (field,))
-            if via.from_layer not in stack_layers or via.to_layer not in stack_layers:
-                raise _ReturnContinuityUnavailable("unsupported-span", (field,))
-            if {via.from_layer, via.to_layer} != {"TOP", "BOTTOM"}:
-                raise _ReturnContinuityUnavailable("unsupported-span", (field,))
+            raise CoverageUnavailable("unsupported-stackup", ("technology.stackups",))
         pin_metals = _return_pin_metals(board)
         terminal_layers = {metal.owner: metal.layer for metal in pin_metals}
         metals = list(pin_metals)
@@ -548,70 +389,33 @@ def _contact_path_document(
         via_nets: dict[str, str] = {}
         for via, owner in inspected_vias:
             via_nets[owner] = via.net
-            recipe = next((item for item in board.padstacks if item.name == via.padstack), None)
-            if not isinstance(recipe, Padstack):
-                raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
-            if (
-                recipe.usage != "THROUGH_VIA"
-                or recipe.drill.kind != "CIRCLE_DRILL"
-                or recipe.drill.offset.x
-                or recipe.drill.offset.y
-                or recipe.plural_via
-                or recipe.drill.manufacturing.actual
-                or recipe.drill.manufacturing.counter
-                or recipe.drill.manufacturing.backdrill
-                or recipe.drill.manufacturing.multidrill
-            ):
-                raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
-            pads: dict[str, Pad] = {}
-            for pad in recipe.pads:
-                if pad.category == "REGULAR" and pad.selector.upper() in {"TOP", "BOTTOM"}:
-                    pads[pad.selector.upper()] = pad
-            if (
-                len(recipe.pads) != 2
-                or set(pads) != {"TOP", "BOTTOM"}
-                or any(
-                    pad.shape != "RECTANGLE" or pad.offset.x or pad.offset.y
-                    for pad in pads.values()
-                )
-            ):
-                raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
+            unresolved_span = not via.from_layer or not via.to_layer
+            if unresolved_span and via.net == contacts[0].net:
+                raise CoverageUnavailable("unresolved-span", (owner,))
+            # Foreign unknown spans still participate in possible short detection;
+            # they cannot invalidate an independently clear supply elsewhere.
+            lands = via_metals(board, via, owner, possible_span=unresolved_span)
             via_owners.add(owner)
+            recipe = next(item for item in board.padstacks if item.name == via.padstack)
             if recipe.drill.plating == "PLATED":
                 plated_vias.add(owner)
-            elif recipe.drill.plating != "NON_PLATED":
-                raise _ReturnContinuityUnavailable("unsupported-plating", (owner,))
-            for layer, pad in pads.items():
-                width = pad.width
-                height = pad.height
-                hole_side = recipe.drill.width
-                if min(width, height) <= hole_side:
-                    raise _ReturnContinuityUnavailable("unsupported-contact", (owner,))
-                box = _return_centered((via.at.x, via.at.y), width, height)
-                bore = _return_centered((via.at.x, via.at.y), hole_side, hole_side)
-                possible_bore = _return_centered(
-                    (via.at.x, via.at.y),
-                    hole_side * Decimal("0.7"),
-                    hole_side * Decimal("0.7"),
-                )
-                metal = _ReturnMetal(owner, layer, via.net, box, (bore,), (possible_bore,))
-                metals.append(metal)
+            metals.extend(lands)
         for index, shape in enumerate(board.copper.shapes):
             field = shape_field(index)
             if shape.kind is not board_model.ShapeKind.STATIC or shape.parameters is not None:
-                raise _ReturnContinuityUnavailable("unresolved-fill", (field,))
-            box = _return_rectangle(shape.boundary)
+                raise CoverageUnavailable("unresolved-fill", (field,))
+            box = rectangle(shape.boundary)
             if box is None:
-                raise _ReturnContinuityUnavailable("unsupported-geometry", (field,))
-            holes: list[_ReturnBox] = []
+                raise CoverageUnavailable("unsupported-geometry", (field,))
+            holes: list[Box] = []
             for void_index, void in enumerate(shape.voids):
-                hole = _return_rectangle(void)
+                hole = rectangle(void)
                 if hole is None:
-                    raise _ReturnContinuityUnavailable(
+                    raise CoverageUnavailable(
                         "unsupported-geometry", (f"{field}.voids[index={void_index}]",)
                     )
                 holes.append(hole)
-            metals.append(_ReturnMetal(field, shape.layer, shape.net, box, tuple(holes)))
+            metals.append(Metal(field, shape.layer, shape.net, box, tuple(holes)))
         for route, owner in inspected_routes:
             for segment in route.segments:
                 if (
@@ -621,11 +425,11 @@ def _contact_path_document(
                     or segment.static_fillet
                     or segment.route_tab
                 ):
-                    raise _ReturnContinuityUnavailable("unsupported-route", (owner,))
+                    raise CoverageUnavailable("unsupported-route", (owner,))
                 width = segment.width if segment.width is not None else route.width
                 start, end = segment.geometry.start, segment.geometry.end
                 if start.x != end.x and start.y != end.y:
-                    raise _ReturnContinuityUnavailable("unsupported-route", (owner,))
+                    raise CoverageUnavailable("unsupported-route", (owner,))
                 radius = width / 2
                 inner = (
                     (min(start.x, end.x), start.y - radius, max(start.x, end.x), start.y + radius)
@@ -638,7 +442,7 @@ def _contact_path_document(
                     )
                 )
                 metals.append(
-                    _ReturnMetal(
+                    Metal(
                         owner,
                         route.layer,
                         route.net,
@@ -659,9 +463,9 @@ def _contact_path_document(
                 if (
                     first.layer == second.layer
                     and first.owner != second.owner
-                    and _return_box_contact(first.holes[0], second.holes[0], boundary=True)
+                    and box_contact(first.holes[0], second.holes[0], boundary=True)
                 ):
-                    raise _ReturnContinuityUnavailable(
+                    raise CoverageUnavailable(
                         "unsupported-drill-overlap", (first.owner, second.owner)
                     )
         all_metals = tuple(
@@ -682,8 +486,8 @@ def _contact_path_document(
             for metal in metals
         )
         if any(metal.layer not in stack_layers for metal in all_metals):
-            raise _ReturnContinuityUnavailable("unsupported-layer", ("copper.shapes", "routing"))
-        all_metals = _stackup_coverage(board, all_metals, via_owners)
+            raise CoverageUnavailable("unsupported-layer", ("copper.shapes", "routing"))
+        all_metals = stackup_coverage(board, all_metals, via_owners)
         lower, lower_pieces, lower_by_owner, lower_collisions = _return_graph(
             all_metals, frozenset(via_owners), frozenset(plated_vias), definite=True
         )
@@ -739,7 +543,7 @@ def _contact_path_document(
                     continue
                 via_on_layer = lower_by_owner.get((via_owner, layer), ())
                 if any(
-                    _return_box_contact(piece.box, lower_pieces[v].box, boundary=False)
+                    box_contact(piece.box, lower_pieces[v].box, boundary=False)
                     for piece in pieces
                     for v in via_on_layer
                 ):
@@ -753,9 +557,7 @@ def _contact_path_document(
                             continue
                         shape_opposite = lower_by_owner.get((owner, opposite_layer), ())
                         if any(
-                            _return_box_contact(
-                                lower_pieces[v].box, lower_pieces[s].box, boundary=False
-                            )
+                            box_contact(lower_pieces[v].box, lower_pieces[s].box, boundary=False)
                             for v in lower_by_owner.get((via_owner, opposite_layer), ())
                             for s in shape_opposite
                         ):
@@ -906,12 +708,12 @@ def _contact_path_document(
                     next(metal for metal in metals if metal.owner == contact.authored)
                     for contact in contacts
                 )
-                first_matches_start = _return_box_contact(
+                first_matches_start = box_contact(
                     terminal_metals[0].box, first.box, boundary=False
-                ) and _return_box_contact(terminal_metals[1].box, second.box, boundary=False)
-                second_matches_start = _return_box_contact(
+                ) and box_contact(terminal_metals[1].box, second.box, boundary=False)
+                second_matches_start = box_contact(
                     terminal_metals[0].box, second.box, boundary=False
-                ) and _return_box_contact(terminal_metals[1].box, first.box, boundary=False)
+                ) and box_contact(terminal_metals[1].box, first.box, boundary=False)
                 aligned = first_matches_start or second_matches_start
                 if aligned:
                     terminal_shapes = (
@@ -931,7 +733,7 @@ def _contact_path_document(
                                 }
                             )
                         )
-                    if _return_box_contact(first.box, second.box, boundary=False):
+                    if box_contact(first.box, second.box, boundary=False):
                         displaced = tuple(
                             sorted(
                                 metal.owner
@@ -962,5 +764,5 @@ def _contact_path_document(
         return table(
             freeze({**result, "terminals": terminals, "status": "separated", "reason": reason})
         )
-    except _ReturnContinuityUnavailable as refusal:
+    except CoverageUnavailable as refusal:
         return unavailable(refusal.reason, *refusal.fields)

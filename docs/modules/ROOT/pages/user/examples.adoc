@@ -113,6 +113,99 @@ origin still at `routing.routes[index=0].width`.
 Keeping an explicit segment width would make that assignment control the segment
 instead of inheriting later changes to the route default.
 
+[#via-span-coverage]
+=== Check a via at a stackup boundary
+
+In a fresh directory, save this complete source as `via-board.toml`.
+The via has two 0.6 mm REGULAR lands and an explicit TOP-to-BOTTOM span.
+Its left land edge is X = 2.45 mm; the FLEX zone ends at that edge.
+
+[source,toml]
+----
+schema = "plaineda/board/1"
+id = "via-coverage-lesson"
+name = "Via coverage lesson"
+units = "mm"
+accuracy = 4
+
+[technology]
+schema = "plaineda/board-technology/1"
+
+[[technology.stackups]]
+name = "PRIMARY"
+layers = ["TOP", "BOTTOM"]
+
+[[technology.stackups]]
+name = "FLEX"
+layers = ["TOP"]
+
+[[technology.zones]]
+name = "FLEX_ZONE"
+stackup = "FLEX"
+boundary = { type = "path", closed = true, start = [2, 6.5], segments = [{kind="line",to=[2.45,6.5]}, {kind="line",to=[2.45,7.3]}, {kind="line",to=[2,7.3]}, {kind="line",to=[2,6.5]}] }
+
+[[padstacks]]
+schema = "plaineda/footprint-padstack/1"
+name = "THROUGH"
+usage = "THROUGH_VIA"
+drill = { kind = "CIRCLE_DRILL", diameter = 0.2, plating = "PLATED" }
+pads = [
+  {selector="TOP", category="REGULAR", shape="RECTANGLE", width=0.6, height=0.6, offset_x=0, offset_y=0},
+  {selector="BOTTOM", category="REGULAR", shape="RECTANGLE", width=0.6, height=0.6, offset_x=0, offset_y=0},
+]
+
+[logical]
+schema = "plaineda/board-logical/1"
+nets = [{name="GND"}]
+
+[routing]
+schema = "plaineda/board-routing/1"
+vias = [{net="GND", at=[2.75,6.9], padstack="THROUGH", from_layer="TOP", to_layer="BOTTOM"}]
+----
+
+From that directory, validate and query the Board:
+
+[source,shell]
+----
+plaineda validate --portable via-board.toml
+plaineda board why via-board.toml 'routing.vias[index=0].span_coverage'
+plaineda --json board why via-board.toml 'routing.vias[index=0].span_coverage'
+----
+
+Portable validation succeeds: an authored span is legal even when local copper coverage
+is unverified. Both readings show `declared_span` with `from_layer = TOP` and
+`to_layer = BOTTOM`, and `required_lands` with each layer's `status`, `extent` and
+applicable `stackups`. TOP is confirmed. BOTTOM is unverified because FLEX does not
+carry it, including at boundary contact. The origins locate the via's position and span,
+the REGULAR lands and drill, the zone boundary and assignment, and the stackup layer lists.
+A bare `stackup` field on a via does not describe this derived decision.
+
+Change both X = 2.45 values in the zone boundary to 2.4499 and query again.
+The land now clears FLEX; BOTTOM is confirmed by PRIMARY.
+Restore the touching edge and add BOTTOM to FLEX's `layers`: coverage is confirmed on
+both sides. Moving the zone only to the via center is insufficient: the land already
+extends into it. Unassigned stackups do not affect local coverage.
+
+Delete `from_layer` and `to_layer` from the via and repeat the query.
+The result is explicitly unverified with reason `unresolved-span`, names the
+`missing_span_fields` and gives a repair at the via row. Unsupported land or bore geometry also withholds confirmation and locates
+its supplying recipe; a center-only estimate never confirms it.
+
+For an existing Board-bound DC or Network study, run `plaineda inspect dc.toml` or
+`plaineda inspect network.toml` after querying the Board. The shared bounded conductor
+proof uses these local coverage decisions before counting a definite via connection.
+Coverage confirmed by the query is not a continuity proof: terminal contact, plating,
+other conductors and possible shorts are separate checks. A missing span remains
+unverified on its net; a separate path can stay connected when its conductor extent
+is independently clear of the uncertain foreign via.
+
+This source-only reading currently covers explicit TOP/BOTTOM spans, centered rectangular
+REGULAR lands and the supported centered circular bore bounds used by the contact proof.
+Rectangular zone boundaries are checked against the full supported land extent, with
+boundary contact included. Other geometry stays within that proof's conservative bounds
+or reports unverified; it does not qualify native execution or a solver.
+See xref:developer/support.adoc[Implementation support] for native profile limits.
+
 === Checkout examples
 
 The following examples require a source checkout; run these commands from its root.

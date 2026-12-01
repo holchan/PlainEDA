@@ -22,7 +22,7 @@ from plaineda.application import (
 from plaineda.board import engine, source
 from plaineda.board._codec import route as decode_route
 from plaineda.board.model import Board, Route
-from plaineda.core.composition import field_part, lookup
+from plaineda.core.composition import field_part, field_path, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, Value, canonical_json, freeze, sequence, table
 from plaineda.core.project import preference_snapshot
@@ -349,12 +349,50 @@ def _ordered_physical_route(route: Route) -> Route:
 
 
 def read(value: Loaded, path: tuple[str, ...]) -> FieldReading | None:
-    """Read derived native capabilities or effective segment widths."""
+    """Read derived native capabilities, via coverage or effective segment widths."""
     if path and path[0] == "native_capabilities":
         selected = lookup(value.display, path)
         if selected is None:
             return None
         return FieldReading(selected, (Provenance("default/derived", field=path),))
+    if (
+        len(path) >= 3
+        and path[0] == "routing"
+        and field_part(path[1])[0] == "vias"
+        and field_part(path[1])[1]
+        and path[2] == "span_coverage"
+    ):
+        from plaineda.board.source_selectors import inspected_routing
+        from plaineda.board.via_coverage import span_coverage
+
+        row = lookup(value.document, path[:2])
+        if row is None:
+            return None
+        if value.graph is None or value.path is None:
+            raise PlainEDAError("MISSING_SOURCE_CONTEXT", "Reading requires a source closure.")
+        graph, owner = value.graph, value.path
+        graph.snapshot().verify()
+        board = source.load(owner, graph).value
+        rows = sequence(table(value.document.require("routing")).get("vias", ()))
+        index = next(index for index, item in enumerate(rows) if item is row)
+        via, via_owner = inspected_routing(board)[1][index]
+        coverage = span_coverage(board, via, via_owner)
+        # Geometry fields use the same inspected Board view as all other readings.
+        fields = [str(field) for field in sequence(coverage.require("fields"))]
+        recipe_path = (f"padstacks[name={canonical_json(via.padstack)}]",)
+        recipe_row = lookup(value.document, recipe_path)
+        if isinstance(recipe_row, Table):
+            for pad_index, pad in enumerate(sequence(recipe_row.get("pads", ()))):
+                if isinstance(pad, Table) and pad.get("category") == "REGULAR":
+                    fields.append(f"{recipe_path[0]}.pads[index={pad_index}]")
+        origins = tuple(
+            dict.fromkeys(
+                origin for field in fields for origin in provenance(value, field_path(field))
+            )
+        )
+        selected = lookup(coverage, path[3:])
+        graph.snapshot().verify()
+        return FieldReading(selected, origins) if selected is not None else None
     if (
         len(path) != 4
         or field_part(path[0]) != ("routing", "")

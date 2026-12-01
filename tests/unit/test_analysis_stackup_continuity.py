@@ -232,6 +232,22 @@ class StackupContinuityTests(unittest.TestCase):
         self.assertIn("technology.zones[index=0].boundary", result["fields"])
         self.assertTrue(any(field.startswith("copper.shapes[") for field in result["fields"]))
 
+    def test_foreign_omitted_span_retains_clear_supply_but_possible_short_is_unverified(self):
+        path = self.package / "board.toml"
+        document = tomllib.loads(path.read_text(encoding="utf-8"), parse_float=D)
+        document["routing"]["vias"][0].pop("from_layer")
+        document["routing"]["vias"][0].pop("to_layer")
+        self.write(path, document)
+        dc, _ = self.reports()
+        self.assertEqual(dc["supply_path"]["status"], "connected")
+        self.assertEqual(dc["return_path"]["reason"], "unresolved-span")
+        # Same uncertain foreign via moved onto the supply must still withhold proof.
+        document["routing"]["vias"][0]["at"] = [D("11"), D("5")]
+        self.write(path, document)
+        dc, _ = self.reports()
+        self.assertEqual(dc["supply_path"]["status"], "unverified")
+        self.assertEqual(dc["supply_path"]["reason"], "possible-distinct-net-contact")
+
     def test_primary_and_unassigned_stackups(self):
         original, _ = self.reports()
         document = tomllib.loads(self.technology.read_text(encoding="utf-8"), parse_float=D)
