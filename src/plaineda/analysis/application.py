@@ -48,12 +48,14 @@ from plaineda.application import (
     Context,
     Descriptor,
     ExtractRequest,
+    FieldReading,
     Loaded,
     Result,
     SourceType,
 )
 from plaineda.board import source as board_source
 from plaineda.core.comparison import Change
+from plaineda.core.composition import field_part, lookup
 from plaineda.core.diagnostics import PlainEDAError
 from plaineda.core.document import Table, canonical_json, freeze, sequence, table
 from plaineda.core.provenance import Provenance, explain
@@ -707,6 +709,33 @@ def provenance(value: Loaded, path: tuple[str, ...]) -> tuple[Provenance, ...]:
     return explain(graph, graph.document(owner), path, owner)
 
 
+def read(value: Loaded, path: tuple[str, ...]) -> FieldReading | None:
+    """Attach resolved units and frames to individual thermal block readings."""
+    display = value.display
+    if display.get("schema") == power_map.SCHEMA:
+        view, local_path = display, path
+    elif display.get("kind") == "thermal-power-map" and path[:1] == ("power_map",):
+        view, local_path = table(display.require("power_map")), path[1:]
+    else:
+        return None
+    if len(local_path) < 2:
+        return None
+    field, selector = field_part(local_path[0])
+    leaf, _ = field_part(local_path[1])
+    if field != "blocks" or not selector or leaf not in {"center", "corners", "density"}:
+        return None
+    selected = lookup(view, local_path)
+    if selected is None:
+        return None
+    coordinate = leaf in {"center", "corners"}
+    return FieldReading(
+        selected,
+        provenance(value, path),
+        str(view.require("length_unit" if coordinate else "density_unit")),
+        str(view.require("frame")) if coordinate else "",
+    )
+
+
 def summary(value: Loaded) -> tuple[tuple[str, str], ...]:
     document = value.display
     if document.get("schema") == power_map.SCHEMA:
@@ -819,6 +848,7 @@ def descriptors() -> tuple[Descriptor, ...]:
             manifests=("study.toml",),
             summary=summary,
             provenance=provenance,
+            read=read,
             reference=provide,
             differ=compare_sources,
         ),
