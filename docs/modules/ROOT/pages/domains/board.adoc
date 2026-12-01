@@ -43,7 +43,10 @@ Layer definitions preserve independently authored thickness, material, electrica
 The bounded Allegro profile supports explicit `thickness`, `width`, `conductivity` and `si_ignore` on TOP/BOTTOM signal layers.
 Values are always read from the reopened Board, including manual Allegro changes.
 Supported nondefault layer values are acquired independently of the Board's origin.
-Layer `conductivity` is a unit-independent value in mho/cm; it does not scale with the Board's design units.
+
+[[layer-conductivity]]
+Layer `conductivity` is a whole mho/cm value independent of the Board's length units.
+The Allegro XSection writer passes a string with the unit suffix, for example `"580001 mho/cm"`.
 The current Allegro route supports whole mho/cm values only because the native API drops fractional parts; fractional values refuse before native mutation.
 
 Board Technology extraction compares live XSection values with a fresh native bootstrap at matching units and accuracy.
@@ -55,14 +58,14 @@ It also supports `PRIMARY` ordered TOP/BOTTOM plus one named secondary stackup c
 Names and stackup associations are read from the reopened Board, including intervening Allegro edits.
 Curved, self-intersecting or larger boundaries, an omitted zone name, multiple zones, bend radius and other stackup memberships require further native routes.
 Other nondefault technology requires an additional native capability; it is never silently replaced by factory values.
-The xref:developer/board-technology-matrix.adoc[field transport matrix] records every authored technology and policy field, its native route, dependencies, and current evidence classification.
+See xref:developer/board-native-evidence.adoc#layer-conductivity[the conductivity evidence] for the TOP edit, independent reopen, extraction, default restoration and source-only rebuild checks at mm/4 and mil/3.
 
 Constraint definitions, assignments and explicit overrides remain separate.
 The source model distinguishes physical/electrical/spacing/same-net families, global modes, net classes, regions and class-table scopes.
 Effective inherited values are derived.
 TCFX, DCFX and PRM are native transports chosen by the adapter, not canonical source.
 The Allegro profile builds and extracts sparse Physical, Spacing and SameNet CSet definitions through direct CSet APIs, including persistent locks on those three generic families. Rule values equal to the attested 25.1 S010 profile defaults canonicalize to absence; common and layer-scoped values retain equivalent expanded meaning. Generic CSet selection belongs to its natural owner: `logical.nets[*].csets` for a direct Net association, and `constraints.net_classes[*].cset` for a class association. Both are read from and written to their exact native owners. Direct Net classes are assigned under `logical.nets[*].classes`. A bounded Electrical route preserves one locked CSet assigned directly to one named Net, with an optional non-negative integer `Maximum_Via_Count`; its native proof establishes persistence and reconstruction, not effective DRC behavior. Other typed Board assignment owners, Electrical values beyond that integer, other Electrical owners, modes other than the documented `Impedance` and `Maximum_Via_Count` checks, and typed `ConstraintValues`/override/Region owners remain gated.
-The xref:developer/board-constraints-matrix.adoc[Board Constraints transport matrix] records each modeled field and its current native gate. A matrix row is a field inventory; the native evidence page records the fixture that qualifies each promoted route.
+See xref:developer/board-native-evidence.adoc#constraint-owners-and-effective-spacing[constraint owner and effective-spacing evidence] for the exercised Allegro fixture and its limits.
 
 Board and Footprint CSet definitions use the same `plaineda/constraints/1` rule model.
 Each Net owns at most one CSet name per generic family in `logical.nets[*].csets`; `physical`, `spacing`, and `same_net` make the family explicit even when two families reuse a name. Definitions stay in `constraints.csets`.
@@ -131,39 +134,92 @@ region = "REGION_A"
 
 Offline ClassPair planning accepts one named Spacing or SameNet CSet for unordered endpoints between directly populated Spacing NetClasses. A self-pair requires its Spacing NetClass to have a direct Net member. Scope may be global or one named Region, and the same endpoints may have one owner in each scope. Allegro 25.1 S010 independent reopen, extraction and source-only generation two cover the Spacing CSet cases, including regional A/A and global/regional coexistence. SameNet CSet relations pass offline planning but are outside that independent reopen evidence. Physical, Electrical, mixed-domain and other scope forms remain fail-closed. See xref:developer/implementation-status.adoc#board-class-class-spacing-owner[ClassPair operation support] for the installed profile's complete scope. Region-Class and spatial refresh are separate behaviors.
 
-The checked `docs/examples/board/generic-csets/` package keeps definitions in `constraints.toml` and the owner-local association beside the logical Net in `logical.toml`. Its essential source is:
+[[assign-a-physical-cset-to-a-net]]
+=== Assign a Physical CSet to a Net
 
+Copy the checked `docs/examples/board/generic-csets/` package with its owned
+`board.sources/` files, then validate and inspect the copy:
+
+[source,shell]
+----
+plaineda validate generic-csets/board.toml
+plaineda --json inspect generic-csets/board.toml
+----
+
+The example uses millimetres. Its manifest links `constraints.toml` and
+`logical.toml` under `board.sources/`; read `native_capabilities.preflight`
+in the inspection response before native build.
+
+First, define `POWER` in `constraints.csets` with a `width_min` of 0.20 mm.
+The independent `CLASS_POWER` definition has a 0.30 mm minimum; the Physical
+NetClass `POWER_RAILS` names it in `constraints.net_classes[].cset`.
+
+.board.sources/constraints.toml (Physical definitions and class)
 [source,toml]
 ----
-[[nets]]
-name = "VCORE"
-
-[nets.csets]
-physical = "POWER"
-spacing = "CLEARANCE"
-same_net = "LOCAL"
-
 [[csets]]
-family = "physical"
 name = "POWER"
+family = "physical"
+locked = true
 
 [csets.rules]
 width_min = 0.2
 
 [[csets]]
-family = "spacing"
-name = "CLEARANCE"
+name = "CLASS_POWER"
+family = "physical"
 
 [csets.rules]
-shape_shape = 0.3
+width_min = 0.3
 
-[[csets]]
-family = "same_net"
-name = "LOCAL"
-
-[csets.rules]
-shape_shape = 0.2
+[[net_classes]]
+name = "POWER_RAILS"
+cset = "CLASS_POWER"
+domain = "physical"
 ----
+
+Second, select `POWER` on the logical Net `VCORE` in `nets[].csets.physical`.
+Its separate `nets[].classes.physical` membership selects `POWER_RAILS`.
+
+.board.sources/logical.toml (Physical associations)
+[source,toml]
+----
+[[nets]]
+name = "VCORE"
+
+[nets.classes]
+physical = "POWER_RAILS"
+
+[nets.csets]
+physical = "POWER"
+----
+
+These are two explicit associations: VCORE directly names `POWER` (0.20 mm)
+and its class names `CLASS_POWER` (0.30 mm). They do not establish an effective
+value or a precedence rule. The full example also selects Spacing and SameNet
+CSets. The complete package is
+`docs/examples/board/generic-csets/board.toml`.
+
+The independent typed `constraints.sets` and `constraints.assignments` fields
+round-trip through Board source. A typed set uses `minimum_width`, while a
+generic CSet uses `rules.width_min`. A typed assignment's `set` selects its
+declared typed set, `target` selects a semantic owner, and optional `family`
+disambiguates the set name. These typed source structures have no supported
+native assignment transport in the current Allegro profile.
+
+Do not move the generic `POWER` association into `constraints.assignments`.
+While `POWER` remains in `constraints.csets`, a typed assignment targeting
+VCORE fails source validation with `BOARD_CSET_NET_OWNER_REQUIRED` at
+`logical.nets[VCORE].csets`. Keep that association on the logical Net.
+
+The Footprint profile characterizes zero-means-unused for four Physical CSet rules, but that meaning has not been verified for Board. Board source validation preserves an explicit zero; Board build preflight refuses it for `width_max`, `dp_neck_gap`, `dp_primary_gap`, and `necklength_max` until a Board-specific native oracle is available. Omitting one of these values is not an equivalent conversion because it leaves the Board default or inherited value in effect.
+
+For the separately exercised Spacing fixture, the direct TOP rule determines
+0.30 mm effective spacing after a direct-only edit; a later class-only edit
+leaves that result unchanged. See
+xref:developer/board-native-evidence.adoc#constraint-owners-and-effective-spacing[the causal native observations]
+for the initial value, DRC observations, reopen and source-only reconstruction.
+Other families and owners require their own evidence.
 
 == Definitions and placement
 
