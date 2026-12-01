@@ -419,6 +419,8 @@ The bounded transform evidence covers asymmetric off-axis pins at 15, 37.5, 123 
 `native-component-routing` demonstrates a complete connected source package.
 Independent native verification checks the pin, route, via and copper as members of one branch, including generation two.
 A bounded direct straight route may also assert its placed SMD pin and/or its uniquely selected plated TOP-to-BOTTOM via.
+The physical route must join that SMD origin to the through via even when only one endpoint is asserted.
+Pin-to-pin and via-to-via assertions are outside this native slice and refuse at an authored endpoint field.
 The pin must coincide with the endpoint on its component-side conductor and belong to the route net.
 Independent reopen proves the path and asserted participants share one branch, with reciprocal membership, matching coordinates and net.
 The adapter matches forward or reversed native direction before verifying each authored endpoint.
