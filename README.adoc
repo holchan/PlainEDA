@@ -103,3 +103,9 @@ Licensed native suites require explicit opt-in; see link:docs/modules/ROOT/pages
 |===
 
 See link:docs/CONTRIBUTING.adoc[Contributing] and link:docs/modules/ROOT/pages/developer/repository.adoc[Repository organization].
+
+== License
+
+Copyright (C) 2026 Holchan Souza Gomes.
+
+PlainEDA is dual-licensed under *GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)* (see `LICENSE`) and a *commercial license* for proprietary or closed-source use/SaaS deployment (see `COMMERCIAL-LICENSE.md`, contact `holchan@ufmg.br`). External contributions require agreeing to `CLA.md`.
